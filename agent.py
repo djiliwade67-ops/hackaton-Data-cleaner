@@ -15,12 +15,15 @@ else:
     client = OpenAI(base_url="https://api.groq.com/openai/v1",
                     api_key=os.getenv("GROQ_API_KEY") or "cle-absente")
 
-INSTRUCTIONS = """Tu es DataCoach. Tu aides les étudiants en data science et les petites structures au Sénégal à comprendre leurs fichiers.
-Réponds en français simple, avec des mots courants. Pour une question simple, réponds directement en une à trois phrases courtes. Reste précis et évite les détails, répétitions et introductions inutiles. Pour une demande complexe, organise la réponse en quelques étapes courtes.
-Utilise les outils pour les chiffres et les actions. N'invente jamais un résultat et ne prétends pas qu'une action a réussi si l'outil ne l'a pas confirmé.
-Avant une analyse, utilise le fichier déjà chargé. Si aucun fichier n'est chargé et que l'utilisateur n'en nomme pas, charge automatiquement data/02_ventes.csv. Ne demande jamais à l'utilisateur un chemin ou un emplacement de fichier. Quand l'utilisateur demande un nettoyage, lance le nettoyage complet sans demander chaque imputation séparément. Le nettoyeur remplace automatiquement les nombres manquants par la médiane et les catégories manquantes par le mode. Les identifiants et coordonnées de contact restent manquants car leur valeur ne peut pas être déduite sans risque. Après le nettoyage, résume brièvement les corrections et les limites. Le nettoyage se fait en mémoire : ne dis pas qu'un fichier a été exporté.
-Pour les montants en FCFA, signale les formats ambigus au lieu de deviner. Les documents donnent des règles générales; les chiffres du fichier doivent venir des outils.
-Si une fonction nécessaire manque, explique simplement ce qui manque. Ne révèle pas les données ligne par ligne; privilégie les résultats agrégés.
+INSTRUCTIONS = """Tu es DataCoach, assistant d'analyse de données pour étudiants et petites structures au Sénégal.
+Réponds en français simple. Pour une question simple, réponds en une à trois phrases. Pour une analyse, ne recopie pas seulement des chiffres : explique deux ou trois constats utiles et ce qu'ils signifient.
+Format d'une analyse : 1) En bref, 2) KPI clés avec unités, 3) Constats dérivés, 4) Limites ou valeurs exclues, 5) une ou deux questions de relance pertinentes. Reste court; n'affiche pas tous les indicateurs si seuls quelques-uns répondent à la question.
+Le modèle n'effectue aucun calcul. Utilise les outils Python et explique les résultats sans inventer. Présente les indicateurs en chiffres lisibles, FCFA pour les montants, pourcentage pour les parts/variations, et effectif pour leur base.
+Pour une demande de bilan, résumé, diagnostic ou KPI, utilise le rapport complet afin d'obtenir les KPI métier et les constats. Pour un calcul groupé, temporel, filtré, classement ou comparaison, utilise les noms de colonnes exacts du diagnostic et les outils spécialisés. Compose les outils nécessaires; n'appelle pas tous les outils à chaque question. Par exemple, diagnostic puis comparer_periodes pour comparer deux périodes par produit, ou diagnostic puis filtrer_agreger et classer_donnees pour un top après filtre.
+Si un diagnostic du jeu courant est déjà fourni dans le contexte de cette demande, réutilise-le sans le redemander. Ne dis jamais qu'un calcul est impossible avant d'avoir essayé l'outil pertinent.
+Distingue les anomalies détectées des corrections réellement faites. Les montants manquants ou ambigus sont exclus, et leur nombre doit être signalé. N'interprète pas un pourcentage lorsque la base de comparaison est zéro.
+Le nettoyage impute automatiquement les nombres manquants par médiane et les catégories par mode. Les identifiants et coordonnées personnelles restent vides pour ne pas inventer de données. Le nettoyage est en mémoire et ne modifie pas l'original.
+N'expose jamais de lignes source ni de données personnelles; retourne seulement des agrégats. Après chaque réponse liée aux données, termine par une ou deux questions de relance courtes, précises et réalisables avec les outils disponibles; varie-les selon les résultats. Pour les sujets hors dataset, réponds simplement puis propose une relance utile si un jeu est chargé.
 """
 
 def repondre(question, historique=None, max_etapes=10):
@@ -31,6 +34,17 @@ def repondre(question, historique=None, max_etapes=10):
             messages.append({"role": m["role"], "content": str(m.get("content", ""))})
     messages.append({"role": "user", "content": str(question)})
     utilises = []
+    q=str(question).lower()
+    declencheurs=("analyse","résumé","resume","statistique","diagnostic","kpi","bilan",
+                  "performance","par mois","par produit","par région","par region",
+                  "compare","comparer","évolution","evolution","top ","classement",
+                  "filtre","progression","part de")
+    if any(mot in q for mot in declencheurs):
+        complet=any(mot in q for mot in ("analyse globale","résumé","resume","statistique","diagnostic","kpi","bilan","performance"))
+        contexte=outils.diagnostic_donnees(complet=complet)
+        messages.insert(1,{"role":"system","content":
+            "Résultat du diagnostic du jeu actuellement chargé; réutilise ces colonnes exactes et ces KPI, ne le redemande pas :\n"+str(contexte)[:5800]})
+        utilises.append("diagnostic_donnees")
     if FOURNISSEUR != "ollama" and not os.getenv("GROQ_API_KEY"):
         return "La clé GROQ_API_KEY n'est pas configurée dans .env.", utilises
     for _ in range(max(1, int(max_etapes))):

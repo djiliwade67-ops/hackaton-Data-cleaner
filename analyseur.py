@@ -450,7 +450,146 @@ def repondre_question(df, question):
             "note": "Les statistiques utilisent les valeurs numériques interprétables; les cellules manquantes ou ambiguës sont exclues.",
         }
 
-    demande_ventes = any(mot in q for mot in ("vente", "ventes", "chiffre affaires", "montant total"))
+    demande_ventes = any(mot in q for mot in ("vente", "ventes", "chiffre affaires", "chiffre d affaires", "montant total"))
+    demande_total = any(mot in q for mot in ("total", "somme", "chiffre affaires", "chiffre d affaires", "revenu"))
+    demande_moyenne = any(mot in q for mot in ("moyenne", "moyen"))
+    demande_comptage = any(mot in q for mot in ("nombre", "combien", "effectif"))
+    date_col = next(
+        (col for col in df.columns if "date" in noms[col]),
+        next((col for col in df.columns if pd.api.types.is_datetime64_any_dtype(df[col])), None),
+    )
+
+    # Regroupement temporel générique : même outil, période choisie selon la question.
+    periode = None
+    if any(mot in q for mot in ("mois", "mensuel", "mensuellement")):
+        periode = "M"
+    elif any(mot in q for mot in ("annee", "annuel", "annuellement")):
+        periode = "Y"
+    elif any(mot in q for mot in ("trimestre", "trimestriel")):
+        periode = "Q"
+    if demande_ventes and periode and date_col and colonnes_montant:
+        formats_date = (
+            "%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d",
+            "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y",
+            "%d/%m/%y", "%d-%m-%y",
+        )
+        def lire_date(valeur):
+            if pd.isna(valeur):
+                return pd.NaT
+            if isinstance(valeur, pd.Timestamp):
+                return valeur
+            texte = str(valeur).strip()
+            for format_date in formats_date:
+                resultat = pd.to_datetime(texte, format=format_date, errors="coerce")
+                if pd.notna(resultat):
+                    return resultat
+            return pd.to_datetime(texte, dayfirst=True, errors="coerce")
+
+        dates = pd.to_datetime(df[date_col].map(lire_date), errors="coerce")
+        montants = df[colonnes_montant[0]].map(convertir_montant)
+        donnees = pd.DataFrame({
+            "periode": dates.dt.to_period(periode),
+            "montant": montants,
+            "categorie": df.iloc[:, 0].astype(str),
+        })
+        demande_groupe = any(mot in q for mot in ("par", "selon", "chaque"))
+        colonne_groupe = next(
+            (col for col in colonnes
+             if col != date_col and col not in colonnes_montant
+             and noms[col] and f" {noms[col]} " in f" {q} "),
+            None,
+        ) if demande_groupe else None
+
+        if colonne_groupe:
+            donnees["categorie"] = df[colonne_groupe].fillna("Valeur manquante").astype(str)
+            donnees = donnees.dropna(subset=["periode"])
+            periodes = pd.period_range(donnees["periode"].min(), donnees["periode"].max(), freq=periode)
+            par_categorie = {}
+            progressions = []
+            for categorie in donnees["categorie"].drop_duplicates():
+                sous = donnees[donnees["categorie"] == categorie]
+                totaux_categorie = {}
+                for p in periodes:
+                    lignes = sous[sous["periode"] == p]
+                    if lignes.empty:
+                        valeur = 0.0
+                    elif lignes["montant"].notna().any():
+                        valeur = float(lignes["montant"].sum())
+                    else:
+                        valeur = None
+                    totaux_categorie[str(p)] = round(valeur, 2) if valeur is not None else None
+
+                par_categorie[str(categorie)] = totaux_categorie
+                for precedent, courant in zip(list(periodes)[:-1], list(periodes)[1:]):
+                    avant = totaux_categorie[str(precedent)]
+                    apres = totaux_categorie[str(courant)]
+                    if avant is not None and apres is not None and apres > avant:
+                        hausse = round(apres - avant, 2)
+                        pourcentage = round(hausse / avant * 100, 2) if avant > 0 else None
+                        progressions.append({
+                            "produit": str(categorie),
+                            "de": str(precedent),
+                            "a": str(courant),
+                            "hausse_fcfa": hausse,
+                            "hausse_pourcentage": pourcentage,
+                        })
+
+            progressions.sort(key=lambda x: x["hausse_fcfa"], reverse=True)
+            return {
+                "calcul": f"totaux de ventes par {colonne_groupe} et par période",
+                "colonne_date": str(date_col),
+                "colonne_montant": str(colonnes_montant[0]),
+                "devise": "FCFA",
+                "totaux_par_groupe_et_periode": par_categorie,
+                "plus_forte_progression": progressions[0] if progressions else None,
+                "progressions_positives": progressions,
+                "montants_manquants_ou_ambigus": int(montants.isna().sum()),
+                "note": "Les périodes sans ligne de vente valent zéro. Les montants manquants dans une période existante restent non calculés.",
+            }
+
+        groupe = donnees.dropna(subset=["periode"]).groupby("periode")["montant"]
+        totaux = groupe.sum(min_count=1).dropna().sort_index()
+        effectifs = groupe.count().reindex(totaux.index)
+        return {
+            "calcul": f"total des ventes par période ({periode})",
+            "colonne_date": str(date_col),
+            "colonne_montant": str(colonnes_montant[0]),
+            "totaux_par_periode": {str(k): round(float(v), 2) for k, v in totaux.items()},
+            "ventes_par_periode": {str(k): int(v) for k, v in effectifs.items()},
+            "devise": "FCFA",
+            "montants_manquants_ou_ambigus": int(montants.isna().sum()),
+            "note": "Les totaux excluent les montants manquants ou ambigus.",
+        }
+
+    # Regroupement par catégorie si la question nomme une colonne.
+    colonne_groupe = next(
+        (col for col in colonnes if col != colonnes_montant[0] and
+         noms[col] and f" {noms[col]} " in f" {q} "),
+        None,
+    ) if colonnes_montant else None
+    if demande_ventes and colonne_groupe and any(mot in q for mot in ("par", "selon", "chaque")) and colonnes_montant:
+        montants = df[colonnes_montant[0]].map(convertir_montant)
+        donnees = pd.DataFrame({
+            "groupe": df[colonne_groupe].fillna("Valeur manquante").astype(str),
+            "montant": montants,
+        })
+        regroupement = donnees.groupby("groupe")["montant"]
+        if demande_comptage and not demande_total and not demande_moyenne:
+            resultat = regroupement.count()
+            cle = "ventes_par_groupe"
+        elif demande_moyenne:
+            resultat = regroupement.mean()
+            cle = "moyenne_par_groupe_fcfa"
+        else:
+            resultat = regroupement.sum(min_count=1)
+            cle = "totaux_par_groupe_fcfa"
+        return {
+            "calcul": f"{cle} selon {colonne_groupe}",
+            "colonne_groupe": str(colonne_groupe),
+            cle: {str(k): round(float(v), 2) for k, v in resultat.dropna().sort_values(ascending=False).items()},
+            "devise": "FCFA" if cle != "ventes_par_groupe" else None,
+        }
+
     if demande_ventes and colonnes_montant:
         col = colonnes_montant[0]
         valeurs = df[col].map(convertir_montant)

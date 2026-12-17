@@ -1,136 +1,199 @@
-"""Outils DataCoach reliés aux moteurs écrits par l'équipe."""
+"""Interface des dix outils de DataCoach."""
 from importlib import import_module
 from pathlib import Path
+import pandas as pd
+import calculs
 
-RACINE = Path(__file__).resolve().parent
-DATA = (RACINE / "data").resolve()
-DOCS = (RACINE / "documents").resolve()
-_ETAT = {"tableau": None, "nom": None, "journal": []}
+RACINE=Path(__file__).resolve().parent
+DATA=(RACINE/"data").resolve()
+DOCS=(RACINE/"documents").resolve()
+_ETAT={"tableau":None,"original":None,"nom":None,"journal":[],"graphique":None}
+LIMITE_SORTIE=5800
 
-def _fonction(module, nom):
-    cible = getattr(import_module(module), nom, None)
-    if not callable(cible):
-        raise RuntimeError(f"La fonction {module}.{nom} n'est pas encore définie.")
-    return cible
 
-def _texte(valeur):
-    if isinstance(valeur, str):
-        return valeur
-    if isinstance(valeur, dict):
-        return "\n".join(f"{k}: {v}" for k, v in valeur.items())
-    if isinstance(valeur, (list, tuple)):
-        return "\n".join(map(str, valeur))
-    return str(valeur)
+def formater_tableau(lignes,colonnes,limite=LIMITE_SORTIE):
+    """Formate un tableau texte; tronque sans exposer les lignes brutes."""
+    sortie=[" | ".join(map(str,colonnes)),"-+-".join("-"*max(3,len(str(c))) for c in colonnes)]
+    ajoutes=0
+    for ligne in lignes:
+        valeurs=ligne if not isinstance(ligne,dict) else [ligne.get(c,"") for c in colonnes]
+        texte=" | ".join("" if v is None or (not isinstance(v,(str,bytes)) and pd.isna(v)) else str(v) for v in valeurs)
+        if sum(len(x)+1 for x in sortie)+len(texte)>limite: break
+        sortie.append(texte); ajoutes+=1
+    if ajoutes<len(lignes): sortie.append(f"... {len(lignes)-ajoutes} lignes omises")
+    return "\n".join(sortie)
+
+
+def _table(retour):
+    if isinstance(retour,dict) and "columns" in retour and "rows" in retour:
+        texte=formater_tableau(retour["rows"],retour["columns"])
+        if retour.get("interpretation"):
+            texte+="\n"+str(retour["interpretation"])
+        return texte
+    if isinstance(retour,dict):
+        return "\n".join(f"{k}: {v}" for k,v in retour.items())
+    return str(retour)
+
+
+def _run(fn,*args,**kwargs):
+    try: return _table(fn(*args,**kwargs))
+    except (KeyError,ValueError,TypeError) as e: return f"Paramètre à vérifier : {e}"
+    except Exception as e: return f"Calcul impossible ({type(e).__name__})."
+
+
+def _df():
+    if _ETAT["tableau"] is None: charger_fichier()
+    if _ETAT["tableau"] is None: raise ValueError("Aucun fichier chargé.")
+    return _ETAT["tableau"]
+
 
 def charger_fichier(chemin="data/02_ventes.csv"):
-    """Charge le CSV/Excel dans data/ avec le chargeur de l'analyseur."""
-    chemin = chemin or "data/02_ventes.csv"
-    fichier = (RACINE / str(chemin)).resolve()
-    if not fichier.is_relative_to(DATA):
-        return "Par sécurité, le fichier doit être dans le dossier data/."
-    if not fichier.is_file():
-        return f"Fichier introuvable dans data/ : {fichier.name}"
-    if fichier.suffix.lower() not in (".csv", ".xlsx", ".xls"):
-        return "Format accepté : CSV ou Excel."
+    """Charge un CSV ou Excel du dossier autorisé data/."""
+    fichier=(RACINE/str(chemin or "data/02_ventes.csv")).resolve()
+    if not fichier.is_relative_to(DATA): return "Le fichier doit se trouver dans data/."
+    if not fichier.is_file(): return f"Fichier introuvable : {fichier.name}"
     try:
-        # analyseur.charger_fichier détecte aussi le séparateur des CSV (dont ;).
-        tableau = _fonction("analyseur", "charger_fichier")(str(fichier))
-        if tableau is None or tableau.empty:
-            return "Le fichier ne contient aucune donnée."
-        _ETAT.update(tableau=tableau, original=tableau.copy(deep=True),
-                     nom=fichier.name, journal=[])
-        return f"Fichier chargé : {_ETAT['nom']} ({len(tableau)} lignes, {len(tableau.columns)} colonnes)."
-    except Exception as erreur:
-        return f"Chargement impossible ({type(erreur).__name__}). Vérifie le format du fichier."
+        df=import_module("analyseur").charger_fichier(str(fichier))
+        if df.empty: return "Le fichier ne contient aucune donnée."
+        _ETAT.update(tableau=df,original=df.copy(deep=True),nom=fichier.name,journal=[])
+        return f"Fichier chargé : {fichier.name} — {len(df)} lignes, {len(df.columns)} colonnes."
+    except Exception as e: return f"Chargement impossible ({type(e).__name__})."
 
-def diagnostic_donnees():
-    """Profil du tableau avec l'analyseur et le contrôle du nettoyeur."""
-    if _ETAT["tableau"] is None:
-        charger_fichier()
-    df = _ETAT["tableau"]
+
+def diagnostic_donnees(complet=False):
+    """Donne schéma et qualité; complet ajoute le rapport synthétique."""
     try:
-        analyse = _fonction("analyseur", "analyser_donnees")(df)
-        nettoyage = _fonction("nettoyeur", "diagnostiquer")(df)
-        return "Fichier : " + _ETAT["nom"] + "\n" + _texte({
-            "analyse": analyse, "contrôle_qualité": nettoyage})
-    except Exception as erreur:
-        return f"Diagnostic impossible ({type(erreur).__name__})."
+        df=_df(); a=import_module("analyseur")
+        _,classes=a.preparer_donnees(df); diag=a.analyser_donnees(df)
+        lignes=[{"colonne":str(c),"type":str(df[c].dtype),
+                 "classification":next((t for t,cs in classes.items() if c in cs),"inconnu"),
+                 "manquantes":int(diag["valeurs_manquantes"].get(c,0))}
+                for c in df.columns]
+        out=f"Fichier: {_ETAT['nom']} | lignes: {len(df)} | doublons: {diag['doublons']}\n"
+        out+=formater_tableau(lignes,["colonne","type","classification","manquantes"])
+        out+="\nAlertes: "+"; ".join(map(str,diag["alertes"]))
+        controle=import_module("nettoyeur").diagnostiquer(df)
+        if isinstance(controle,dict):
+            out+="\nContrôle du nettoyeur: cellules manquantes="+str(controle.get("total_valeurs_manquantes","n/a"))
+            out+="; doublons="+str(controle.get("doublons","n/a"))
+        atypiques=a.detecter_anomalies(df)
+        if atypiques:
+            anomalies=[{"colonne":str(c),"nombre":int(v.get("nombre",0)),
+                        "pourcentage":v.get("pourcentage"),"methode":v.get("methode")}
+                       for c,v in atypiques.items()]
+            out+="\nValeurs atypiques à vérifier (non supprimées):\n"
+            out+=formater_tableau(anomalies,["colonne","nombre","pourcentage","methode"])
+        if complet:
+            r=calculs.rapport(df)
+            out+="\nAnalyses possibles: "+"; ".join(map(str,r.get("analyses_proposees",[])))
+            stats=r.get("statistiques_numeriques",{})
+            if stats:
+                lignes_stats=[{"colonne":str(c),**valeurs} for c,valeurs in stats.items()]
+                colonnes_stats=["colonne","count","mean","std","min","mediane","max","sum"]
+                presentes=[c for c in colonnes_stats if c=="colonne" or any(c in ligne for ligne in lignes_stats)]
+                out+="\nStatistiques: (indicateurs descriptifs)\n"+formater_tableau(lignes_stats,presentes)
+            kpis=r.get("kpis",{})
+            if kpis.get("kpi"):
+                out+="\nKPI métier: (montants ambigus exclus)\n"
+                out+=formater_tableau(kpis["kpi"],["indicateur","valeur","unite"])
+            if kpis.get("constats"):
+                out+="\nConstats: "+"; ".join(map(str,kpis["constats"]))
+            out+="\nLimites: "+"; ".join(map(str,r.get("limites",[])))
+        return out[:LIMITE_SORTIE]
+    except Exception as e: return f"Diagnostic impossible ({type(e).__name__})."
+
 
 def nettoyer_donnees():
-    """Nettoie le tableau avec le nettoyeur et garde son journal."""
-    if _ETAT["tableau"] is None:
-        charger_fichier()
-    if _ETAT["tableau"] is None:
-        return "Aucun tableau n'a pu être chargé."
+    """Nettoie une copie du tableau et retourne le journal des corrections."""
     try:
-        propre, journal = _fonction("nettoyeur", "nettoyer_donnees")(_ETAT["tableau"])
-        _ETAT.update(tableau=propre, journal=journal)
-        return "Nettoyage terminé en mémoire; le fichier original est intact. Corrections : " + _texte(journal)
-    except Exception as erreur:
-        return f"Nettoyage impossible ({type(erreur).__name__})."
-
-def questionner_donnees(question):
-    """Calcule une réponse chiffrée avec analyseur.repondre_question."""
-    if _ETAT["tableau"] is None:
-        charger_fichier()
-    if _ETAT["tableau"] is None:
-        return "Le fichier de démonstration n'a pas pu être chargé."
-    try:
-        resultat = _fonction("analyseur", "repondre_question")(
-            _ETAT["tableau"], question
-        )
-        return _texte(resultat)
-    except Exception as erreur:
-        return f"Analyse impossible ({type(erreur).__name__})."
+        df=_df(); propre,journal=import_module("nettoyeur").nettoyer_donnees(df)
+        _ETAT.update(tableau=propre,journal=journal)
+        colonnes=["date","action","colonne","nombre","methode","statut"]
+        return "Nettoyage terminé en mémoire; original intact.\n"+formater_tableau(journal,colonnes)
+    except Exception as e: return f"Nettoyage impossible ({type(e).__name__})."
 
 
-def visualiser_donnees(type_graphique, colonne_x, colonne_y="", titre=""):
-    """Crée une figure avec la fonction creer_graphique de l'analyseur."""
-    if _ETAT["tableau"] is None:
-        charger_fichier()
-    if _ETAT["tableau"] is None:
-        return "Aucun tableau n'a pu être chargé."
-    alias = {"barres": "barres", "ligne": "ligne", "histogramme": "histogramme"}
-    try:
-        figure = _fonction("analyseur", "creer_graphique")(
-            _ETAT["tableau"], colonne=colonne_x, mesure=colonne_y or None,
-            type_graphique=alias.get(type_graphique, type_graphique))
-        _ETAT["graphique"] = figure
-        return f"Graphique créé pour {colonne_x}" + (f" et {colonne_y}" if colonne_y else "") + "."
-    except Exception as erreur:
-        return f"Graphique impossible ({type(erreur).__name__}). Vérifie les colonnes et le type de graphique."
+def agreger_donnees(colonne_mesure,operation="sum",colonnes_groupe=None,
+                    colonne_date="",periode="",part=False):
+    return _run(calculs.agreger,_df(),colonne_mesure,operation,colonnes_groupe or [],
+                colonne_date or None,periode or None,part)
+
+
+def classer_donnees(colonne_groupe,colonne_mesure="montant_total",limite=5,
+                    sens="top",mode="classement",colonne_date="",periode=""):
+    return _run(calculs.classer,_df(),colonne_mesure,colonne_groupe,limite,sens,
+                mode,colonne_date or None,periode or None)
+
+
+def comparer_periodes(colonne_date,colonne_mesure,periode_1,periode_2,
+                      colonne_groupe="",frequence="mois"):
+    return _run(calculs.comparer_periodes,_df(),colonne_date,colonne_mesure,
+                periode_1,periode_2,colonne_groupe or None,frequence)
+
+
+def filtrer_agreger(colonne_mesure,operation="sum",colonne_filtre="",
+                    valeur_filtre="",colonne_groupe="",operateur="=",filtres=None):
+    return _run(calculs.filtrer_agreger,_df(),colonne_mesure,operation,
+                colonne_filtre or None,valeur_filtre or None,colonne_groupe or None,
+                operateur,filtres)
+
+
+def serie_temporelle(colonne_date,colonne_mesure,frequence="mois",
+                     colonne_groupe="",creer_graphique=False):
+    df=_df()
+    retour=_run(calculs.serie_temporelle,df,colonne_date,colonne_mesure,
+                frequence,colonne_groupe or None)
+    if creer_graphique:
+        try:
+            _ETAT["graphique"]=import_module("analyseur").creer_graphique(
+                df,colonne_groupe or colonne_date,colonne_mesure,type_graphique="ligne")
+            retour+="\nGraphique créé et conservé pour l'interface."
+        except Exception as e: retour+=f"\nGraphique impossible ({type(e).__name__})."
+    return retour
+
+
+def correlations(seuil=0.7):
+    return _run(calculs.correlations,_df(),seuil)
+
 
 def chercher_dans_documents(mots):
-    """Recherche des paragraphes dans les fiches locales."""
-    cles = [m.lower() for m in str(mots).split() if len(m) > 2]
-    resultats = []
+    """Recherche des passages dans les fiches locales."""
+    cles=[m.lower() for m in str(mots).split() if len(m)>2]; trouves=[]
     for f in DOCS.glob("*"):
-        if f.suffix.lower() not in (".md", ".txt") or not f.is_file():
-            continue
+        if f.suffix.lower() not in (".md",".txt") or not f.is_file(): continue
         try:
-            paragraphes = f.read_text(encoding="utf-8-sig").split("\n\n")
-        except (OSError, UnicodeError):
-            continue
-        for paragraphe in paragraphes:
-            score = sum(paragraphe.lower().count(m) for m in cles)
-            if score:
-                resultats.append((score, f.name, paragraphe.strip()))
-    resultats.sort(key=lambda x: (-x[0], x[1]))
-    return "\n---\n".join(f"[{nom}] {paragraphe}" for _, nom, paragraphe in resultats[:4]) or "Aucune fiche correspondante."
+            for p in f.read_text(encoding="utf-8-sig").split("\n\n"):
+                score=sum(p.lower().count(m) for m in cles)
+                if score: trouves.append((score,f.name,p.strip()))
+        except (OSError,UnicodeError): pass
+    trouves.sort(key=lambda x:(-x[0],x[1]))
+    return "\n---\n".join(f"[{n}] {p}" for _,n,p in trouves[:4]) or "Aucune fiche correspondante."
 
-def executer(nom, arguments):
-    fonction = FONCTIONS.get(nom)
-    return fonction(**arguments) if fonction else f"Outil inconnu : {nom}"
 
-DESCRIPTIONS = [
- {"type":"function","function":{"name":"charger_fichier","description":"Charge un CSV ou Excel du dossier data/. Si aucun nom n’est donné, charge automatiquement data/02_ventes.csv; ne demande pas de chemin à l’utilisateur.","parameters":{"type":"object","properties":{"chemin":{"type":"string","description":"Nom/chemin, par exemple data/02_ventes.csv"}},"required":[]}}},
- {"type":"function","function":{"name":"diagnostic_donnees","description":"Utilise analyseur.analyser_donnees et nettoyeur.diagnostiquer pour examiner le tableau : dimensions, valeurs manquantes, doublons et types.","parameters":{"type":"object","properties":{}}}},
- {"type":"function","function":{"name":"nettoyer_donnees","description":"Nettoie en mémoire le tableau chargé avec nettoyeur.nettoyer_donnees. Impute automatiquement les nombres par médiane et les catégories par mode, puis renvoie le journal. À utiliser sur demande explicite.","parameters":{"type":"object","properties":{}}}},
- {"type":"function","function":{"name":"questionner_donnees","description":"Répond aux questions et calcule des résumés statistiques (effectif, moyenne, écart-type, minimum, médiane, maximum et total), y compris pour les montants FCFA.","parameters":{"type":"object","properties":{"question":{"type":"string","description":"Question sur le fichier"}},"required":["question"]}}},
- {"type":"function","function":{"name":"chercher_dans_documents","description":"Recherche une règle dans les fiches locales DataCoach.","parameters":{"type":"object","properties":{"mots":{"type":"string","description":"Mots-clés de la question"}},"required":["mots"]}}},
- {"type":"function","function":{"name":"visualiser_donnees","description":"Crée un graphique à partir du tableau chargé, à la demande de l'utilisateur. Utilise les noms de colonnes exacts obtenus au diagnostic. Types possibles : barres, ligne ou histogramme.","parameters":{"type":"object","properties":{"type_graphique":{"type":"string","enum":["barres","ligne","histogramme"],"description":"Type de graphique souhaité"},"colonne_x":{"type":"string","description":"Nom exact de la colonne pour l'axe horizontal"},"colonne_y":{"type":"string","description":"Nom exact de la colonne numérique à représenter, si nécessaire"},"titre":{"type":"string","description":"Titre court du graphique"}},"required":["type_graphique","colonne_x"]}}},
+DESCRIPTIONS=[
+ {"type":"function","function":{"name":"charger_fichier","description":"Charge un CSV ou Excel placé sous data/. Sans chemin, charge data/02_ventes.csv.","parameters":{"type":"object","properties":{"chemin":{"type":"string"}}}}},
+ {"type":"function","function":{"name":"diagnostic_donnees","description":"À appeler avant tout calcul groupé ou temporel. Retourne les noms exacts, types, classifications, manquants, doublons et alertes. complet=true ajoute le rapport, les KPI métier et les constats dérivés.","parameters":{"type":"object","properties":{"complet":{"type":"boolean"}}}}},
+ {"type":"function","function":{"name":"nettoyer_donnees","description":"Nettoie le tableau en mémoire et retourne le journal des imputations et corrections. N'écrase pas l'original.","parameters":{"type":"object","properties":{}}}},
+ {"type":"function","function":{"name":"agreger_donnees","description":"Agrège sum, mean, count, nunique, median, min, max ou std, globalement ou par plusieurs colonnes/périodes. part=true retourne le pourcentage du total.","parameters":{"type":"object","properties":{"colonne_mesure":{"type":"string"},"operation":{"type":"string","enum":["sum","mean","count","count_rows","nunique","median","min","max","std"]},"colonnes_groupe":{"type":"array","items":{"type":"string"}},"colonne_date":{"type":"string"},"periode":{"type":"string","enum":["jour","mois","trimestre","annee"]},"part":{"type":"boolean"}},"required":["colonne_mesure"]}}},
+ {"type":"function","function":{"name":"classer_donnees","description":"Retourne top/bottom N de groupes par mesure; mode=non_vendus trouve les groupes absents d'une période AAAA-MM.","parameters":{"type":"object","properties":{"colonne_groupe":{"type":"string"},"colonne_mesure":{"type":"string"},"limite":{"type":"integer","minimum":1,"maximum":100},"sens":{"type":"string","enum":["top","bottom"]},"mode":{"type":"string","enum":["classement","non_vendus"]},"colonne_date":{"type":"string"},"periode":{"type":"string"}},"required":["colonne_groupe"]}}},
+ {"type":"function","function":{"name":"comparer_periodes","description":"Compare deux périodes (mois AAAA-MM, trimestre AAAAQn, année AAAA), globalement ou par groupe; retourne valeurs, delta, pct et sens. colonne_groupe vide = total global.","parameters":{"type":"object","properties":{"colonne_date":{"type":"string"},"colonne_mesure":{"type":"string"},"periode_1":{"type":"string"},"periode_2":{"type":"string"},"colonne_groupe":{"type":"string"},"frequence":{"type":"string","enum":["jour","mois","trimestre","annee"]}},"required":["colonne_date","colonne_mesure","periode_1","periode_2"]}}},
+ {"type":"function","function":{"name":"filtrer_agreger","description":"Applique plusieurs filtres (égalité, contient, comparaison numérique ou période AAAA-MM), puis agrège globalement ou par groupe.","parameters":{"type":"object","properties":{"colonne_mesure":{"type":"string"},"operation":{"type":"string","enum":["sum","mean","count","count_rows","nunique","median","min","max","std"]},"colonne_filtre":{"type":"string"},"valeur_filtre":{"type":"string"},"colonne_groupe":{"type":"string"},"operateur":{"type":"string","enum":["=","contient",">",">=","<","<=","periode"]},"filtres":{"type":"array","items":{"type":"object","properties":{"colonne":{"type":"string"},"operateur":{"type":"string","enum":["=","contient",">",">=","<","<=","periode"]},"valeur":{"type":"string"}},"required":["colonne","operateur","valeur"]}}},"required":["colonne_mesure"]}}},
+ {"type":"function","function":{"name":"serie_temporelle","description":"Calcule l'évolution par jour/mois/trimestre/année, globalement ou par groupe. creer_graphique=true crée aussi une figure; les mois utilisent AAAA-MM.","parameters":{"type":"object","properties":{"colonne_date":{"type":"string"},"colonne_mesure":{"type":"string"},"frequence":{"type":"string","enum":["jour","mois","trimestre","annee"]},"colonne_groupe":{"type":"string"},"creer_graphique":{"type":"boolean"}},"required":["colonne_date","colonne_mesure"]}}},
+ {"type":"function","function":{"name":"correlations","description":"Retourne les corrélations numériques dépassant le seuil; une corrélation ne prouve pas la causalité.","parameters":{"type":"object","properties":{"seuil":{"type":"number","minimum":0,"maximum":1}}}}},
+ {"type":"function","function":{"name":"chercher_dans_documents","description":"Recherche une règle ou explication dans les fiches locales.","parameters":{"type":"object","properties":{"mots":{"type":"string"}},"required":["mots"]}}}
 ]
-FONCTIONS = {"charger_fichier":charger_fichier, "diagnostic_donnees":diagnostic_donnees,
-             "nettoyer_donnees":nettoyer_donnees, "questionner_donnees":questionner_donnees,
-             "chercher_dans_documents":chercher_dans_documents,
-             "visualiser_donnees":visualiser_donnees}
+FONCTIONS={
+ "charger_fichier":charger_fichier,"diagnostic_donnees":diagnostic_donnees,
+ "nettoyer_donnees":nettoyer_donnees,"agreger_donnees":agreger_donnees,
+ "classer_donnees":classer_donnees,"comparer_periodes":comparer_periodes,
+ "filtrer_agreger":filtrer_agreger,"serie_temporelle":serie_temporelle,
+ "correlations":correlations,"chercher_dans_documents":chercher_dans_documents,
+}
+
+
+def executer(nom,arguments):
+    fonction=FONCTIONS.get(nom)
+    if fonction is None: return f"Outil inconnu : {nom}"
+    try: return fonction(**arguments)
+    except (KeyError,ValueError,TypeError) as e: return f"Paramètre à vérifier : {e}"
+    except Exception as e: return f"Erreur de l'outil ({type(e).__name__})."
