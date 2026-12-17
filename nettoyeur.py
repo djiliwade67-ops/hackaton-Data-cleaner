@@ -253,47 +253,109 @@ def corriger_formats(df, journal):
 # 6. TRAITEMENT DES VALEURS MANQUANTES
 # ============================================================
 
+def _convertir_nombre_local(valeur):
+    """Lit nombres locaux et montants FCFA sans modifier les valeurs ambiguës."""
+    if pd.isna(valeur):
+        return float("nan")
+    texte = str(valeur).strip().replace("\u00a0", " ")
+    texte = re.sub(r"(?i)fcfa|cfa", "", texte)
+    texte = re.sub(r"(?i)(?<=\d)f\b", "", texte)
+    texte = re.sub(r"[^0-9,.-]", "", texte)
+    if not texte or texte in ("-", ".", ","):
+        return float("nan")
+
+    if "," in texte and "." in texte:
+        if texte.rfind(",") > texte.rfind("."):
+            texte = texte.replace(".", "").replace(",", ".")
+        else:
+            texte = texte.replace(",", "")
+    elif "," in texte or "." in texte:
+        separateur = "," if "," in texte else "."
+        morceaux = texte.split(separateur)
+        if len(morceaux) > 2:
+            if all(len(morceau) == 3 for morceau in morceaux[1:]):
+                texte = "".join(morceaux)
+            else:
+                return float("nan")
+        elif len(morceaux) == 2:
+            # Pour des montants FCFA, 15.000 ou 1,750 désignent ici des milliers.
+            if len(morceaux[1]) == 3:
+                texte = "".join(morceaux)
+            else:
+                texte = texte.replace(separateur, ".")
+    try:
+        return float(texte)
+    except ValueError:
+        return float("nan")
+
+
 def traiter_valeurs_manquantes(df, journal):
-    """Remplace les valeurs numériques manquantes par la médiane."""
-
+    """Impute les nombres par médiane et catégories par valeur la plus fréquente."""
     for colonne in df.columns:
-
         nombre = int(df[colonne].isna().sum())
-
         if nombre == 0:
             continue
 
-        if pd.api.types.is_numeric_dtype(df[colonne]):
-            mediane = df[colonne].median()
+        nom = str(colonne).lower()
+        sensible = any(mot in nom for mot in (
+            "id", "code", "reference", "référence", "email", "mail",
+            "telephone", "téléphone", "phone", "adresse",
+        ))
+        if sensible:
+            _ajouter_action(
+                journal, "Valeurs manquantes conservées", colonne, nombre,
+                "Identifiant ou coordonnée : aucune valeur ne peut être déduite sans risque",
+                "non_corrige"
+            )
+            continue
 
-            if pd.notna(mediane):
-                df[colonne] = df[colonne].fillna(mediane)
+        serie = df[colonne]
+        numerique = pd.api.types.is_numeric_dtype(serie)
+        conversion = None
 
-                _ajouter_action(
-                    journal,
-                    "Remplacement des valeurs manquantes",
-                    colonne,
-                    nombre,
-                    f"Remplacement par la médiane ({mediane})"
+        if not numerique:
+            existantes = serie.dropna()
+            candidats = existantes.map(_convertir_nombre_local)
+            proportion = float(candidats.notna().mean()) if len(candidats) else 0.0
+            if proportion >= 0.8:
+                conversion = pd.Series(
+                    serie.map(_convertir_nombre_local),
+                    index=serie.index,
+                    dtype="float64",
                 )
+                numerique = True
 
+        if numerique:
+            cible = conversion if conversion is not None else serie
+            mediane = cible.median()
+            if pd.notna(mediane):
+                df[colonne] = cible.fillna(mediane)
+                methode = f"Remplacement par la médiane ({mediane:g})"
+                if conversion is not None:
+                    methode += " après conversion du format numérique/FCFA"
+                _ajouter_action(
+                    journal, "Imputation des valeurs manquantes",
+                    colonne, nombre, methode
+                )
             else:
                 _ajouter_action(
-                    journal,
-                    "Valeurs manquantes conservées",
-                    colonne,
-                    nombre,
-                    "Aucune valeur numérique disponible",
-                    "non_corrige"
+                    journal, "Valeurs manquantes conservées", colonne, nombre,
+                    "Aucune valeur numérique disponible", "non_corrige"
                 )
+            continue
 
+        modes = serie.mode(dropna=True)
+        if not modes.empty:
+            mode = modes.iloc[0]
+            df[colonne] = serie.fillna(mode)
+            _ajouter_action(
+                journal, "Imputation des valeurs manquantes",
+                colonne, nombre, f"Remplacement par le mode ({mode})"
+            )
         else:
             _ajouter_action(
-                journal,
-                "Valeurs manquantes conservées",
-                colonne,
-                nombre,
-                "Aucune valeur inventée automatiquement",
+                journal, "Valeurs manquantes conservées", colonne, nombre,
+                "La colonne ne contient aucune valeur pour calculer un mode",
                 "non_corrige"
             )
 

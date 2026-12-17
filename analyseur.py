@@ -358,3 +358,145 @@ def rapport_automatique(df):
                     "Les anomalies de prix sont comparées par unité et produit lorsque les groupes sont assez grands.",
                     "Les valeurs atypiques sont signalées, jamais supprimées automatiquement."]}
 
+def repondre_question(df, question):
+    """Calcule des réponses chiffrées sans modifier le tableau, dont les ventes en FCFA."""
+    import unicodedata
+
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError("df doit être un DataFrame pandas.")
+    if df.empty:
+        return {"message": "Le tableau est vide."}
+
+    def normaliser(texte):
+        valeur = unicodedata.normalize("NFKD", str(texte).lower())
+        valeur = "".join(c for c in valeur if not unicodedata.combining(c))
+        return re.sub(r"[^a-z0-9]+", " ", valeur).strip()
+
+    def convertir_montant(valeur):
+        if pd.isna(valeur):
+            return float("nan")
+        texte = str(valeur).strip().replace(" ", " ")
+        texte = re.sub(r"(?i)fcfa|cfa", "", texte)
+        texte = re.sub(r"(?i)(?<=\d)f\b", "", texte)
+        texte = re.sub(r"[^0-9,.-]", "", texte)
+        if not texte or texte in ("-", ".", ","):
+            return float("nan")
+        if "," in texte and "." in texte:
+            if texte.rfind(",") > texte.rfind("."):
+                texte = texte.replace(".", "").replace(",", ".")
+            else:
+                texte = texte.replace(",", "")
+        elif "," in texte or "." in texte:
+            separateur = "," if "," in texte else "."
+            morceaux = texte.split(separateur)
+            if len(morceaux) > 2:
+                if all(len(m) == 3 for m in morceaux[1:]):
+                    texte = "".join(morceaux)
+                else:
+                    return float("nan")
+            elif len(morceaux) == 2:
+                # FCFA utilise couramment le séparateur de milliers.
+                if len(morceaux[1]) == 3:
+                    texte = "".join(morceaux)
+                else:
+                    texte = texte.replace(separateur, ".")
+        try:
+            return float(texte)
+        except ValueError:
+            return float("nan")
+
+    colonnes = list(df.columns)
+    noms = {col: normaliser(col) for col in colonnes}
+    colonnes_montant = [
+        col for col in colonnes
+        if any(mot in noms[col] for mot in ("montant", "amount", "chiffre affaires", "revenue", "vente", "prix"))
+    ]
+    colonnes_montant.sort(
+        key=lambda col: (("montant" in noms[col] and "total" in noms[col]), "montant" in noms[col]),
+        reverse=True,
+    )
+
+    q = normaliser(question)
+    demande_stats = any(mot in q for mot in (
+        "statistique", "statistiques", "resume", "resumer", "description",
+        "moyenne", "ecart type", "min", "maximum", "mediane"
+    ))
+    if demande_stats:
+        statistiques = {}
+        colonnes_exclues = ("id", "code", "telephone", "phone", "date", "reference")
+        for col in df.columns:
+            nom = normaliser(col)
+            if any(mot in nom for mot in colonnes_exclues):
+                continue
+            if not (pd.api.types.is_numeric_dtype(df[col]) or col in colonnes_montant):
+                continue
+            valeurs = df[col].map(convertir_montant).dropna()
+            if valeurs.empty:
+                continue
+            statistiques[str(col)] = {
+                "effectif": int(valeurs.count()),
+                "valeurs_manquantes_ou_ambigues": int(df[col].map(convertir_montant).isna().sum()),
+                "moyenne": round(float(valeurs.mean()), 2),
+                "ecart_type": round(float(valeurs.std()), 2) if valeurs.count() > 1 else None,
+                "minimum": round(float(valeurs.min()), 2),
+                "mediane": round(float(valeurs.median()), 2),
+                "maximum": round(float(valeurs.max()), 2),
+                "total": round(float(valeurs.sum()), 2),
+                "unite": "FCFA" if col in colonnes_montant else None,
+            }
+        return {
+            "nombre_lignes": int(len(df)),
+            "statistiques": statistiques,
+            "note": "Les statistiques utilisent les valeurs numériques interprétables; les cellules manquantes ou ambiguës sont exclues.",
+        }
+
+    demande_ventes = any(mot in q for mot in ("vente", "ventes", "chiffre affaires", "montant total"))
+    if demande_ventes and colonnes_montant:
+        col = colonnes_montant[0]
+        valeurs = df[col].map(convertir_montant)
+        valides = valeurs.dropna()
+        return {
+            "nombre_ventes": int(len(df)),
+            "montant_total_fcfa": round(float(valides.sum()), 2) if not valides.empty else None,
+            "montants_comptabilises": int(valides.count()),
+            "montants_manquants_ou_ambigus": int(valeurs.isna().sum()),
+            "colonne_montant": str(col),
+            "note": "Le total additionne les montants interprétables; les montants manquants ou ambigus ne sont pas inventés.",
+        }
+
+    colonnes_citees = [
+        col for col in colonnes
+        if noms[col] and f" {noms[col]} " in f" {q} "
+    ]
+    col_mesure = next((col for col in colonnes_citees if col in colonnes_montant), None)
+    if col_mesure is None:
+        col_mesure = next((col for col in colonnes_citees if any(
+            mot in noms[col] for mot in ("quantite", "montant", "prix", "total", "vente")
+        )), None)
+
+    if col_mesure is None and colonnes_montant:
+        col_mesure = colonnes_montant[0]
+    if col_mesure is not None:
+        valeurs = df[col_mesure].map(convertir_montant).dropna()
+        if valeurs.empty:
+            return {"message": f"Aucune valeur numérique exploitable dans {col_mesure}."}
+        if any(mot in q for mot in ("moyenne", "moyen")):
+            resultat, calcul = float(valeurs.mean()), "moyenne"
+        elif any(mot in q for mot in ("maximum", "max", "plus eleve", "plus grand")):
+            resultat, calcul = float(valeurs.max()), "maximum"
+        elif any(mot in q for mot in ("minimum", "min", "plus faible", "plus petit")):
+            resultat, calcul = float(valeurs.min()), "minimum"
+        else:
+            resultat, calcul = float(valeurs.sum()), "total"
+        return {
+            "calcul": calcul, "colonne": str(col_mesure),
+            "resultat": round(resultat, 2),
+            "unite": "FCFA" if col_mesure in colonnes_montant else None,
+            "valeurs_manquantes": int(df[col_mesure].map(convertir_montant).isna().sum()),
+        }
+
+    return {
+        "message": "Je n'ai pas reconnu le calcul. Précise le nom d'une colonne ou demande le nombre de ventes et leur montant total.",
+        "colonnes_disponibles": [str(col) for col in colonnes],
+    }
+

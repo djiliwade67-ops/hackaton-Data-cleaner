@@ -1,0 +1,27 @@
+﻿JEU DE DONNÉES FICTIVES — CONCOURS
+
+Contenu :
+1. 01_clients.csv
+2. 02_ventes.csv
+3. 03_produits.csv
+4. 04_paiements.csv
+5. 05_commandes.csv
+
+Erreurs volontairement présentes :
+- doublons ;
+- cellules vides ;
+- montants sous plusieurs écritures (FCFA, CFA, espaces, points, virgules) ;
+- dates sous plusieurs formats ;
+- statuts avec majuscules/minuscules différentes ;
+- valeurs anormales à vérifier (ex. stock négatif).
+
+Toutes les données sont inventées. Aucune donnée réelle n'est utilisée.
+Les fichiers utilisent le séparateur point-virgule (;) et l'encodage UTF-8.
+Pour Excel : utiliser Données > À partir d'un fichier texte/CSV si les colonnes
+ne se séparent pas automatiquement, puis choisir le séparateur « point-virgule ».
+
+Suggestion de démonstration :
+- Fichier principal : 02_ventes.csv
+- Fichier de secours : 01_clients.csv
+
+Conserver les fichiers originaux avant toute opération de nettoyage.
