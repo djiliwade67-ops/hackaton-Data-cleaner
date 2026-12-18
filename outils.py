@@ -1,4 +1,5 @@
 """Interface des dix outils de DataCoach."""
+from contextvars import ContextVar
 from importlib import import_module
 from pathlib import Path
 import pandas as pd
@@ -7,8 +8,58 @@ import calculs
 RACINE=Path(__file__).resolve().parent
 DATA=(RACINE/"data").resolve()
 DOCS=(RACINE/"documents").resolve()
-_ETAT={"tableau":None,"original":None,"nom":None,"journal":[],"graphique":None}
 LIMITE_SORTIE=5800
+
+# --- État par session -------------------------------------------------------
+# Chaque conversation web possède son propre tableau. Le mode console reste sur
+# la session "local" (avec chargement du fichier de démonstration).
+_SESSION=ContextVar("session_datacoach",default="local")
+_ETATS={}
+
+
+def _nouvel_etat():
+    return {"tableau":None,"original":None,"nom":None,"journal":[],"graphique":None}
+
+
+class _EtatSession:
+    """Se comporte comme le dictionnaire d'origine, mais pour la session courante."""
+    def _e(self):
+        return _ETATS.setdefault(_SESSION.get(),_nouvel_etat())
+    def __getitem__(self,cle): return self._e()[cle]
+    def __setitem__(self,cle,valeur): self._e()[cle]=valeur
+    def update(self,**valeurs): self._e().update(**valeurs)
+    def get(self,cle,defaut=None): return self._e().get(cle,defaut)
+
+
+_ETAT=_EtatSession()
+
+
+def utiliser_session(identifiant):
+    """Active la session pour le contexte courant; retourne le jeton à restituer."""
+    return _SESSION.set(str(identifiant))
+
+
+def quitter_session(jeton):
+    _SESSION.reset(jeton)
+
+
+def etat_session(identifiant):
+    """Retourne l'état d'une session sans le créer (None si absente)."""
+    return _ETATS.get(str(identifiant))
+
+
+def supprimer_session(identifiant):
+    _ETATS.pop(str(identifiant),None)
+
+
+def charger_depuis_chemin(chemin):
+    """Charge un fichier déjà validé (import utilisateur) dans la session courante."""
+    chemin=Path(chemin)
+    df=import_module("analyseur").charger_fichier(str(chemin))
+    if df.empty: raise ValueError("Le fichier ne contient aucune donnée.")
+    if len(df.columns)<1: raise ValueError("Le fichier ne contient aucune colonne.")
+    _ETAT.update(tableau=df,original=df.copy(deep=True),nom=chemin.name,journal=[],graphique=None)
+    return df
 
 
 def formater_tableau(lignes,colonnes,limite=LIMITE_SORTIE):
@@ -42,13 +93,15 @@ def _run(fn,*args,**kwargs):
 
 
 def _df():
-    if _ETAT["tableau"] is None: charger_fichier()
-    if _ETAT["tableau"] is None: raise ValueError("Aucun fichier chargé.")
+    if _ETAT["tableau"] is None and _SESSION.get()=="local": charger_fichier()
+    if _ETAT["tableau"] is None: raise ValueError("Aucun fichier chargé : l'utilisateur doit d'abord importer un CSV ou Excel.")
     return _ETAT["tableau"]
 
 
 def charger_fichier(chemin="data/02_ventes.csv"):
     """Charge un CSV ou Excel du dossier autorisé data/."""
+    if _SESSION.get()!="local":
+        return "Le fichier est importé par l'utilisateur depuis l'interface; aucun chargement n'est possible ici."
     fichier=(RACINE/str(chemin or "data/02_ventes.csv")).resolve()
     if not fichier.is_relative_to(DATA): return "Le fichier doit se trouver dans data/."
     if not fichier.is_file(): return f"Fichier introuvable : {fichier.name}"
@@ -145,8 +198,12 @@ def serie_temporelle(colonne_date,colonne_mesure,frequence="mois",
                 frequence,colonne_groupe or None)
     if creer_graphique:
         try:
+            # analyseur ne lit pas les montants « 25 000 FCFA » : on convertit la mesure
+            # avec la même logique que les calculs, sur une copie.
+            traces=df.copy()
+            traces[colonne_mesure]=calculs._num(df,colonne_mesure)
             _ETAT["graphique"]=import_module("analyseur").creer_graphique(
-                df,colonne_groupe or colonne_date,colonne_mesure,type_graphique="ligne")
+                traces,colonne_groupe or colonne_date,colonne_mesure,type_graphique="ligne")
             retour+="\nGraphique créé et conservé pour l'interface."
         except Exception as e: retour+=f"\nGraphique impossible ({type(e).__name__})."
     return retour
