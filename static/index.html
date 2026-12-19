@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DataCoach</title>
+<link rel="stylesheet" href="/static/css/interface-01.css">
+<link rel="stylesheet" href="/static/css/interface-02.css">
+<link rel="stylesheet" href="/static/css/interface-03.css">
+<link rel="stylesheet" href="/static/css/interface-04.css">
+<link rel="stylesheet" href="/static/css/interface-05.css">
+<link rel="stylesheet" href="/static/css/interface-06.css">
+<link rel="stylesheet" href="/static/css/interface-07.css">
+<link rel="stylesheet" href="/static/css/interface-08.css">
+<link rel="stylesheet" href="/static/css/interface-09.css">
+<link rel="stylesheet" href="/static/css/interface-10.css">
+<link rel="stylesheet" href="/static/css/interface-11.css">
+<link rel="stylesheet" href="/static/css/interface-12.css">
+<link rel="stylesheet" href="/static/css/application.css">
+<link rel="stylesheet" href="/static/css/overview.css">
+<link rel="stylesheet" href="/static/css/brief.css">
+<link rel="stylesheet" href="/static/css/chat-modern.css">
+</head>
+<body>
+<div id="dc-v3" data-theme="light" data-view="chat" data-device="desktop">
+ <div class="v3-app">
+  <header class="v3-toolbar">
+   <div class="v3-brand"><span class="v3-logo"><i data-lucide="chart-no-axes-combined"></i></span><strong>DataCoach</strong></div>
+   <div class="v3-toolbar-end">
+    <span id="mode" class="mode-label">Mode local</span>
+    <button id="back-chat" class="v3-button v3-secondary" hidden><i data-lucide="message-circle"></i> <span id="back-chat-label">Conversation</span></button>
+    <button id="lang-toggle" class="v3-button v3-icon lang-pill" aria-label="Passer l'interface en anglais" title="FR / EN">EN</button>
+    <button id="theme" class="v3-button v3-icon" aria-label="Changer le thème"><i data-lucide="moon"></i><span id="theme-label">Sombre</span></button>
+    <button id="new-top" class="v3-button v3-icon" aria-label="Nouvelle conversation"><i data-lucide="square-pen"></i></button>
+   </div>
+  </header>
+  <div id="file-memory" hidden>
+   <label for="active-source" id="source-count">Fichier actif</label>
+   <select id="active-source" aria-label="Fichier actif"></select>
+   <button id="add-source" class="v3-button v3-secondary">+ Ajouter</button>
+   <button id="compare-files" class="v3-button v3-secondary">Comparer</button>
+   <button id="forget-source" class="v3-button v3-ghost" title="Retirer le fichier actif et ses messages">Retirer</button>
+  </div>
+  <div id="error" role="alert" class="error-banner" hidden></div>
+  <section id="chat-screen" class="v3-chat-screen v5-chat-screen">
+   <aside class="v3-history v5-history">
+    <button id="new-chat" class="v3-button v3-new v5-new"><i data-lucide="plus"></i> <span id="new-chat-label">Nouvelle conversation</span></button>
+    <div class="v5-history-group">
+     <span id="history-group-label" class="v3-history-label">Conversation active</span>
+     <button id="history-active" class="v3-conversation" hidden><i data-lucide="message-square"></i><span id="history-name"></span></button>
+     <p id="no-history">Aucune analyse pour le moment.</p>
+    </div>
+    <div class="v5-sidebar-bottom">
+     <div class="v5-sidebar-file"><i data-lucide="database"></i><span><strong id="memory-title">Mémoire de cet onglet</strong><small id="memory-sub">Effacée au rechargement</small></span></div>
+    </div>
+   </aside>
+   <div class="v3-chat-main v5-chat-main">
+    <div id="chat-context" class="v5-conversation-top" hidden>
+     <div><span class="v5-chat-status"><b></b> <span id="chat-status-label">Analyse disponible</span></span><h1 id="chat-title">Analyse des données</h1><p id="chat-subtitle"></p></div>
+     <button id="open-dashboard" class="v3-button v3-secondary"><i data-lucide="layout-dashboard"></i> <span id="open-dashboard-label">Voir les résultats</span></button>
+    </div>
+    <div id="welcome" class="v3-welcome v5-welcome">
+     <div class="v5-welcome-logo"><span class="v3-logo v3-logo-large"><i data-lucide="chart-no-axes-combined"></i></span></div>
+     <h1 id="welcome-heading"><span id="welcome-line1">Que souhaitez-vous</span><br><span id="welcome-line2">analyser aujourd'hui ?</span></h1>
+     <p id="welcome-sub">Importez un fichier ou posez une question. Demandez des graphiques directement dans le chat.</p>
+     <div class="v5-starter-grid live-starters">
+      <button id="import-main" class="v5-starter v5-starter-featured">
+       <span class="v5-starter-icon v5-green"><i data-lucide="file-spreadsheet"></i></span><span><strong id="starter-import-title">Analyser un fichier</strong><small id="starter-import-sub">CSV ou Excel · jusqu'à 20 Mo</small></span><i data-lucide="arrow-up-right"></i>
+      </button>
+      <button id="sample-main" class="v5-starter">
+       <span class="v5-starter-icon"><i data-lucide="layout-dashboard"></i></span><span><strong id="starter-sample-title">Essayer un exemple</strong><small id="starter-sample-sub">Jeux de données de démonstration.</small></span><i data-lucide="arrow-up-right"></i>
+      </button>
+     </div>
+     <div id="welcome-tips" class="dc-chip-row"></div>
+     <div id="sample-picker" class="sample-picker" hidden>
+      <label id="sample-picker-label" for="sample-choice">Jeu de données</label><select id="sample-choice"></select>
+      <button id="sample-confirm" class="v3-button v3-secondary">Joindre</button>
+     </div>
+    </div>
+    <div id="full-thread" class="v3-thread v5-thread" aria-live="polite" hidden></div>
+    <div id="full-suggestions" class="v5-full-suggestions" hidden><span id="suggestions-title">Questions à approfondir</span><div id="full-prompts" class="v5-prompt-grid"></div><div id="quick-chart-chips" class="dc-chip-row"></div></div>
+    <div class="v5-composer-wrap">
+     <button id="reuse-question" type="button" class="v3-button v3-secondary" hidden>Reprendre ma dernière question</button>
+     <div id="attachment" class="v3-attachment v5-attachment gpt-file" hidden><span class="gpt-file-icon"><i data-lucide="file-spreadsheet"></i></span><div><strong id="attachment-name"></strong><small id="attachment-info"></small></div><button id="remove-file" class="v3-button v3-icon" aria-label="Retirer le fichier"><i data-lucide="x"></i></button></div>
+     <input id="file-input" type="file" accept=".csv,.xlsx,.xls" hidden>
+     <form id="home-form" class="v3-composer v5-composer gpt-composer">
+      <button type="button" id="attach" class="gpt-plus" aria-label="Joindre un fichier"><i data-lucide="plus"></i></button>
+      <textarea id="home-input" aria-label="Message" rows="1" placeholder="Demander à DataCoach"></textarea>
+      <span id="composer-mode" class="gpt-mode">Local</span>
+      <button type="submit" id="home-send" class="gpt-send" aria-label="Envoyer"><i data-lucide="arrow-up"></i></button>
+     </form>
+     <p id="privacy-note" class="v3-disclaimer">Les fichiers sont analysés localement. Le mode IA transmet les questions et agrégats au fournisseur configuré.</p>
+    </div>
+   </div>
+  </section>
+  <section id="processing" class="v3-processing" hidden>
+   <div class="v3-processing-inner">
+    <span class="v3-logo v3-logo-large"><i data-lucide="chart-no-axes-combined"></i></span>
+    <h1>Analyse en cours</h1><p id="processing-file"></p>
+    <div class="live-progress" role="status" aria-label="Traitement en cours"><span></span></div>
+    <p>Lecture, contrôle qualité, calcul des indicateurs et génération du rapport.</p>
+    <small>Les résultats s'affichent lorsque le moteur Python a terminé.</small>
+   </div>
+  </section>
+  <section id="dashboard-screen" class="v3-dashboard-screen" hidden>
+   <div id="dashboard-layout" class="v3-dash-layout">
+    <main class="v3-dashboard">
+     <div class="v3-dash-heading">
+      <div><div class="v3-breadcrumb"><i data-lucide="file-spreadsheet"></i><span id="dash-file"></span></div><h1 id="dash-title"></h1><p id="dash-period"></p></div>
+      <div class="v3-head-actions"><button id="report-top" class="v3-button v3-secondary"><i data-lucide="file-text"></i> Rapport</button></div>
+     </div>
+     <nav class="v3-tabs" aria-label="Sections du rapport">
+      <button data-tab="overview" aria-current="page"><i data-lucide="layout-dashboard"></i> Synthèse</button>
+      <button data-tab="quality"><i data-lucide="shield-check"></i> Qualité <span id="quality-count" class="v3-tab-count"></span></button>
+      <button data-tab="report"><i data-lucide="file-text"></i> Rapport</button>
+      <button type="button" id="go-chat" class="dash-chat-tab"><i data-lucide="message-circle"></i> <span id="go-chat-label">Chat</span></button>
+     </nav>
+     <section data-panel="overview" class="v4-overview">
+      <div class="v4-context">
+       <div><span class="v4-state-dot"></span><strong id="quality-state"></strong><button data-tab="quality" class="v4-text-link">Examiner <i data-lucide="chevron-right"></i></button></div>
+       <div class="live-filters"><label>Secteur <select id="sector"></select></label><label id="scenario-label">Scénario <select id="scenario"><option value="current">Données observées</option><option value="without">Sans doublons suspects</option></select></label></div>
+      </div>
+      <div id="metrics" class="v4-score-grid"></div>
+      <div id="charts" class="insight-grid"></div>
+      <section class="next-steps"><h2>À retenir</h2><p id="dashboard-summary"></p><div id="actions"></div></section>
+     </section>
+     <section data-panel="quality" hidden>
+      <div class="v3-quality-header"><div><h2>Qualité des données</h2><p>Les valeurs manquantes restent vides. Le fichier d’origine est conservé.</p></div><button id="export-clean" class="v3-button v3-secondary">Exporter le CSV nettoyé</button></div>
+      <div id="quality-kpis"></div>
+      <div class="review-grid">
+       <section class="review-panel"><h2>Quelles colonnes sont utilisables ?</h2><p>Chiffres et dates du scénario sélectionné, du moins complet au plus complet.</p><div id="coverage-list"></div></section>
+       <section class="review-panel"><h2>Que faut-il vérifier ?</h2><p>Une même ligne peut déclencher plusieurs alertes.</p><div id="quality-list"></div></section>
+      </div>
+      <div class="v3-panel v3-review">
+        <h2>Correspondance des colonnes</h2>
+        <p>Vérifiez le rôle métier avant de recalculer. Une correction crée une nouvelle analyse.</p>
+        <div id="mapping-list" class="v3-journal"></div>
+        <button id="apply-mapping" class="v3-button v3-secondary">Appliquer les correspondances</button>
+      </div>
+      <details class="v3-panel v3-review"><summary>Voir les transformations effectuées</summary><div id="journal" class="v3-journal"></div></details>
+     </section>
+     <section data-panel="report" class="v5-report-page" hidden>
+      <div class="v5-report-toolbar"><div class="v5-report-file"><span class="v5-report-icon"><i data-lucide="file-text"></i></span><div><strong>Rapport d'aide à la décision</strong><small id="report-file"></small></div></div><div class="v5-report-tools"><button id="print" class="v3-button v3-primary"><i data-lucide="file-text"></i> Imprimer / PDF</button></div></div>
+      <div id="report-document" class="v5-report-document">
+       <header class="v5-report-cover"><div class="v5-report-brand"><strong>DataCoach</strong><span class="v5-report-status">Rapport de décision</span></div><h1 id="report-title"></h1><p id="report-period"></p><div id="report-meta" class="v5-report-meta"></div></header>
+       <div class="v5-report-body">
+        <section class="brief-intro"><h2>En bref</h2><p id="report-summary"></p><div id="report-metrics"></div></section>
+        <div id="report-findings"></div>
+        <section class="brief-trust"><h2>Peut-on se fier aux résultats ?</h2><div id="report-actions"></div></section>
+        <details class="brief-more"><summary>Autres pistes, indicateurs et graphiques</summary><div id="other-actions" class="v5-report-findings"></div><div id="all-metrics"></div><div id="report-charts" class="v4-main-grid"></div></details>
+        <details class="brief-more"><summary>Sources, calculs et limites</summary><p id="report-method"></p><ul id="report-limits" class="live-limits"></ul><div id="report-evidence" class="v5-report-findings"></div></details>
+       </div><footer class="v5-report-footer">DataCoach · Calculs locaux · Source conservée</footer>
+      </div>
+     </section>
+    </main>
+   </div>
+  </section>
+ </div>
+</div>
+<script type="module" src="/static/js/app.js"></script>
+</body></html>
