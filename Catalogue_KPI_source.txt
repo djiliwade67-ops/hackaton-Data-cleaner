@@ -1,0 +1,409 @@
+Je comprends mieux ton projet. Tu construis un agent IA d'analyse exploratoire et d'aide à la décision (Automated EDA & Decision Intelligence).
+
+Ton agent doit être généraliste : il reçoit un fichier CSV ou Excel, identifie automatiquement sa structure, nettoie les données, détecte les informations pertinentes et restitue des KPI capables d'aider l'utilisateur à prendre des décisions.
+
+Il ne fait pas de prédiction. Il travaille sur les données réellement disponibles.
+
+Je te propose un catalogue de KPI organisé par catégories, indépendant d'un domaine métier précis.
+
+### Catalogue de KPI pour ton agent IA
+
+### 1\. KPI de performance et de croissance
+
+* Taux de croissance
+
+* Taux de décroissance
+
+* Taux d'évolution périodique
+
+* Taux d'atteinte des objectifs
+
+* Indice de performance globale
+
+* Taux de réalisation
+
+* Taux de progression
+
+* Part de contribution
+
+* Indice de concentration
+
+* Taux de variation relative
+
+* Écart relatif de performance
+
+* Indice de stabilité des performances
+
+### 2\. KPI de répartition et de structure
+
+* Taux de répartition
+
+* Part relative par catégorie
+
+* Indice de concentration de Herfindahl-Hirschman (HHI)
+
+* Indice de diversité de Shannon
+
+* Indice d'entropie
+
+* Indice de dominance
+
+* Taux de concentration des principales catégories
+
+* Part cumulée des catégories principales
+
+* Indice de déséquilibre des classes
+
+* Taux de dépendance à une catégorie
+
+* Indice de diversification
+
+### 3\. KPI de qualité des données
+
+* Taux de complétude
+
+* Taux de valeurs manquantes
+
+* Taux de doublons
+
+* Taux d'unicité
+
+* Taux de validité
+
+* Taux de conformité
+
+* Taux d'incohérence
+
+* Taux d'anomalies
+
+* Taux de données aberrantes
+
+* Taux de valeurs invalides
+
+* Taux de cohérence intercolonnes
+
+* Taux de conformité aux formats
+
+* Taux de fiabilité des données
+
+* Taux de couverture des données
+
+* Indice global de qualité des données
+
+### 4\. KPI de comparaison et d'écart
+
+* Écart relatif
+
+* Écart de performance
+
+* Indice de comparaison
+
+* Taux de dépassement
+
+* Taux de sous-performance
+
+* Indice de variation entre groupes
+
+* Écart à la référence
+
+* Indice de compétitivité relative
+
+* Ratio de performance entre catégories
+
+* Indice de disparité
+
+* Coefficient de variation
+
+* Écart interquartile relatif
+
+### 5\. KPI de distribution et de concentration
+
+* Coefficient de Gini
+
+* Indice de Lorenz
+
+* Ratio de concentration CR4
+
+* Ratio de concentration CR10
+
+* Indice de concentration des valeurs extrêmes
+
+* Part des valeurs dominantes
+
+* Indice de dispersion relative
+
+* Ratio interquartile
+
+* Indice d'asymétrie
+
+* Indice d'aplatissement
+
+* Taux de valeurs extrêmes
+
+### 6\. KPI temporels
+
+* Taux de croissance temporelle
+
+* Taux de variation mensuelle
+
+* Taux de variation annuelle
+
+* Indice de saisonnalité
+
+* Indice de régularité temporelle
+
+* Indice de volatilité
+
+* Taux de fluctuation
+
+* Taux de stabilité temporelle
+
+* Durée moyenne entre événements
+
+* Taux de récurrence
+
+* Taux de rupture de tendance
+
+* Indice de cyclicité
+
+* Écart temporel moyen
+
+* Taux d'accélération de croissance
+
+### 7\. KPI de relations et de dépendances
+
+* Coefficient de corrélation de Pearson
+
+* Coefficient de corrélation de Spearman
+
+* Coefficient de corrélation de Kendall
+
+* Indice de dépendance statistique
+
+* Coefficient de détermination R²
+
+* Force d'association entre variables
+
+* Information mutuelle
+
+* V de Cramér
+
+* Coefficient Phi
+
+* Ratio de dépendance entre variables
+
+* Indice de redondance des variables
+
+* Indice de multicolinéarité (VIF)
+
+* Taux de concordance entre variables
+
+### 8\. KPI de segmentation et de classification descriptive
+
+* Indice de séparation des segments
+
+* Taux de représentativité des segments
+
+* Indice de similarité entre groupes
+
+* Indice de diversité des segments
+
+* Taux de déséquilibre des groupes
+
+* Indice de concentration par segment
+
+* Part des segments dominants
+
+* Indice de différenciation des groupes
+
+* Taux de chevauchement des segments
+
+* Indice de cohésion intra-groupe
+
+* Indice de séparation inter-groupes
+
+### 9\. KPI de productivité et d'efficacité
+
+* Taux d'efficacité
+
+* Taux d'efficience
+
+* Ratio de rendement
+
+* Taux d'utilisation des ressources
+
+* Taux de gaspillage
+
+* Taux de perte
+
+* Ratio coût-performance
+
+* Indice de productivité relative
+
+* Taux de rendement des ressources
+
+* Indice d'efficacité opérationnelle
+
+* Taux de conversion
+
+* Taux d'échec
+
+* Taux de réussite
+
+* Taux de rejet
+
+* Taux de traitement
+
+### 10\. KPI de risque et d'anomalies
+
+* Indice de risque statistique
+
+* Taux d'événements rares
+
+* Taux d'anomalies critiques
+
+* Indice de déviation
+
+* Indice de volatilité des valeurs
+
+* Taux d'incidents
+
+* Taux de récidive
+
+* Indice de gravité des anomalies
+
+* Ratio événements normaux / anormaux
+
+* Indice d'exposition aux valeurs extrêmes
+
+* Taux de non-conformité
+
+* Indice de concentration des risques
+
+### 11\. KPI de cohérence et de complétude structurelle
+
+* Taux de cohérence des enregistrements
+
+* Taux de cohérence des identifiants
+
+* Taux d'intégrité référentielle
+
+* Taux de couverture des périodes
+
+* Taux de couverture des catégories
+
+* Taux de cohérence chronologique
+
+* Taux de cohérence numérique
+
+* Taux de conformité des relations
+
+* Taux de complétude des enregistrements
+
+### 12\. KPI de progression et de rétention descriptives
+
+* Taux de rétention
+
+* Taux d'attrition
+
+* Taux de fidélisation
+
+* Taux de réactivation
+
+* Taux de renouvellement
+
+* Taux d'abandon
+
+* Taux de répétition
+
+* Taux de récurrence des événements
+
+* Taux de continuité
+
+* Taux de transition entre états
+
+### 2\. Les KPI que je recommande de rendre prioritaires
+
+Attention : ton agent ne doit pas afficher systématiquement les 145 KPI. Certains nécessitent des colonnes, des périodes, des identifiants ou des variables spécifiques.
+
+Voici les 30 que je privilégierais pour constituer son noyau universel.
+
+| #   | KPI                                  | Priorité     |
+| --- | ------------------------------------ | ------------ |
+| 1   | Taux de complétude                   | Essentiel    |
+| 2   | Taux de doublons                     | Essentiel    |
+| 3   | Taux de validité                     | Essentiel    |
+| 4   | Taux d'anomalies                     | Essentiel    |
+| 5   | Taux de croissance                   | Essentiel    |
+| 6   | Taux de variation                    | Essentiel    |
+| 7   | Coefficient de variation             | Essentiel    |
+| 8   | Indice de concentration HHI          | Essentiel    |
+| 9   | Coefficient de Gini                  | Élevée       |
+| 10  | Indice de diversité de Shannon       | Élevée       |
+| 11  | Taux de contribution                 | Essentiel    |
+| 12  | Taux de réussite                     | Conditionnel |
+| 13  | Taux d'échec                         | Conditionnel |
+| 14  | Taux de conversion                   | Conditionnel |
+| 15  | Taux de rétention                    | Conditionnel |
+| 16  | Taux d'attrition                     | Conditionnel |
+| 17  | Indice de volatilité                 | Élevée       |
+| 18  | Indice de saisonnalité               | Conditionnel |
+| 19  | Taux de récurrence                   | Conditionnel |
+| 20  | Indice de dépendance statistique     | Élevée       |
+| 21  | Corrélation de Spearman              | Élevée       |
+| 22  | Corrélation de Pearson               | Élevée       |
+| 23  | V de Cramér                          | Élevée       |
+| 24  | Taux de non-conformité               | Essentiel    |
+| 25  | Indice de déséquilibre des classes   | Élevée       |
+| 26  | Taux de valeurs extrêmes             | Essentiel    |
+| 27  | Ratio de concentration CR4           | Élevée       |
+| 28  | Taux d'utilisation des ressources    | Conditionnel |
+| 29  | Taux d'atteinte des objectifs        | Conditionnel |
+| 30  | Indice global de qualité des données | Essentiel    |
+
+### 3\. Une fonctionnalité particulièrement importante pour ton agent
+
+Je te conseille de créer un mécanisme de sélection automatique des KPI.
+
+Par exemple :
+
+| Structure détectée             | KPI activés                                                 |
+| ------------------------------ | ----------------------------------------------------------- |
+| Colonnes de dates              | Croissance temporelle, saisonnalité, volatilité             |
+| Colonnes catégorielles         | HHI, Shannon, diversité, concentration                      |
+| Identifiants uniques           | Unicité, doublons, rétention si suivi temporel              |
+| Colonnes numériques            | Variation, dispersion, valeurs extrêmes                     |
+| Colonnes de statut             | Réussite, échec, conversion si les états sont identifiables |
+| Colonnes de coûts et revenus   | Rentabilité, marge, rendement                               |
+| Plusieurs variables numériques | Corrélations, dépendances                                   |
+| Colonnes géographiques         | Concentration géographique, disparités territoriales        |
+
+Règle fondamentale : un KPI doit être calculé uniquement lorsque les données nécessaires existent et que sa signification est justifiable. Par exemple, ne calcule pas un taux de conversion simplement parce qu'une colonne contient des valeurs 0 et 1.
+
+### 4\. Ma recommandation architecturale
+
+Pour Data Cleaner, je construirais quatre familles de résultats :
+
+* Data Quality KPIs : est-ce que les données sont fiables ?
+
+* Structural KPIs : comment les données sont-elles réparties et organisées ?
+
+* Performance KPIs : quelles sont les performances, évolutions et disparités observées ?
+
+* Relationship KPIs : quelles relations et dépendances existent entre les variables ?
+
+Puis chaque KPI devrait être accompagné de :
+
+* Sa valeur calculée.
+
+* Son niveau de criticité.
+
+* Son interprétation.
+
+* Une anomalie ou un constat éventuel.
+
+* Une recommandation de décision lorsque celle-ci est justifiée.
+
+Ainsi, ton agent ne sera pas un simple calculateur de statistiques, mais un véritable outil d'aide à la décision.
+
+Une dernière recommandation : sépare les KPI universels des KPI métier. Ton agent doit pouvoir reconnaître les KPI applicables à presque tous les jeux de données, puis activer les KPI conditionnels lorsqu'il identifie une structure métier pertinente.

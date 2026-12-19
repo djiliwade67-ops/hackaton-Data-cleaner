@@ -1,0 +1,80 @@
+/* Synthèse : la largeur disponible varie avec le volet de conversation. */
+#dc-v3 .v4-overview {--accent:#087e78;--hair:color-mix(in srgb,var(--ink) 10%,transparent);gap:16px}
+#dc-v3[data-theme=dark] .v4-overview {--accent:#58d8c7}
+#dc-v3 .v3-dash-heading h1 {font-size:clamp(21px,2.1cqw,29px);letter-spacing:-.04em}
+#dc-v3 .v3-dash-heading {margin-bottom:10px}
+#dc-v3 .v3-tabs {margin-bottom:12px}
+#dc-v3 #metrics {grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
+#dc-v3 #metrics .v4-score,.dc-panel {border:1px solid var(--hair);border-radius:17px;box-shadow:0 3px 8px #13204405}
+#dc-v3 #metrics .v4-score {padding:17px 19px;min-height:0;gap:9px}
+#dc-v3 #metrics .v4-score-lead {background:radial-gradient(ellipse at 114% 119%,#35aba6 0%,transparent 55%),linear-gradient(118deg,#102955,#2147af);color:white}
+#dc-v3 #metrics .v4-score-lead :is(.v4-score-heading,.v4-score-meta,.v4-score-value) {color:white}
+#dc-v3 #metrics .v4-score-heading {font-size:13px;line-height:1.35;font-weight:600;min-height:30px;align-items:center}
+#dc-v3 #metrics .v4-score-value {font-size:clamp(24px,2.4cqw,34px);letter-spacing:-.045em}
+#dc-v3 #metrics .v4-score-meta {font-size:12px;line-height:1.5;font-weight:400;color:var(--muted);margin:0}
+#dc-v3 #metrics .v4-score:nth-child(3) .v4-score-icon {background:var(--teal-soft);color:var(--accent)}
+#dc-v3 #metrics .kpi-detail {margin-top:auto;border:none;padding:0}
+#dc-v3 #metrics .kpi-detail summary {font-size:11px;color:inherit}
+#dc-v3 #charts {display:grid;grid-template-columns:minmax(0,1.34fr) minmax(0,1fr);gap:16px}
+#dc-v3 #charts:empty,#dc-v3 .dc-caption:empty,#dc-v3 .dc-readout:empty,#dc-v3 #dashboard-summary:empty {display:none}
+#dc-v3 .dc-panel {background:var(--v4-card);padding:20px 22px;min-width:0;display:flex;flex-direction:column;gap:10px;container-type:inline-size}
+#dc-v3 .dc-panel:only-child {grid-column:1/-1}
+#dc-v3 .dc-tools,.dc-readout {display:flex;align-items:center;gap:10px}
+#dc-v3 .dc-kicker {color:var(--accent);font-size:10px;font-weight:750;text-transform:uppercase;letter-spacing:.13em;margin-right:auto}
+#dc-v3 .dc-switch,#dc-v3 .dc-select {font:inherit;font-size:12px;border-radius:8px;min-height:31px;padding:5px 9px;border:1px solid var(--hair);background:var(--surface);color:var(--ink)}
+#dc-v3 .dc-select {max-width:47%;width:145px;min-width:0;text-overflow:ellipsis}
+#dc-v3 .dc-switch:hover,#dc-v3 .dc-switch[aria-pressed=true] {color:var(--blue-text);background:var(--soft)}
+#dc-v3 .dc-panel h2,#dc-v3 .next-steps h2 {font-size:18px;letter-spacing:-.035em;line-height:1.35;margin:0;overflow-wrap:anywhere}
+#dc-v3 .dc-caption,#dc-v3 .dc-readout,#dc-v3 #dashboard-summary {font-size:12px;line-height:1.5;color:var(--muted);margin:0;overflow-wrap:anywhere}
+#dc-v3 .dc-readout strong {font-size:18px;letter-spacing:-.025em;color:var(--blue-text)}
+#dc-v3 .dc-plot {display:grid;align-items:center;flex:1;grid-template-columns:minmax(0,1fr);min-height:165px}
+#dc-v3 .dc-panel .decision-plot {min-width:0;max-height:260px}
+#dc-v3 .dc-panel circle[tabindex] {cursor:pointer;stroke-width:2;r:5px}
+#dc-v3 .dc-panel circle[tabindex]:is(:focus,:hover) {r:7px;stroke:var(--accent)}
+#dc-v3 .dc-panel .v4-donut-content {grid-template-columns:40% minmax(0,1fr);gap:20px;padding-block:12px}
+#dc-v3 .dc-panel .v4-donut {width:min(190px,100%);height:auto}
+#dc-v3 .dc-panel .v4-donut-center strong {font-size:clamp(14px,4.2cqw,22px);overflow-wrap:anywhere;text-align:center}
+#dc-v3 .dc-panel .v4-donut-legend {gap:0}
+#dc-v3 .dc-panel .v4-donut-legend>div {padding:7px 0;font-size:12px;overflow-wrap:anywhere}
+#dc-v3 .dc-panel .v4-donut-legend b {border-radius:50%}
+#dc-v3 .dc-list {max-height:265px;overflow:auto;scrollbar-width:thin}
+#dc-v3 .dc-row {display:grid;grid-template-columns:20px minmax(0,1fr) minmax(40px,1fr) minmax(0,.8fr);gap:14px;align-items:center;padding:13px 4px;font-size:13px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#dc-v3 .dc-row+.dc-row {border-top:1px solid var(--hair)}
+#dc-v3 .dc-table .dc-row {grid-template-columns:20px 1fr 1fr}
+#dc-v3 .dc-index {font-size:11px;color:var(--muted)}
+#dc-v3 .dc-row strong {text-align:right}
+#dc-v3 .dc-track {background:var(--hair);height:2px;position:relative}
+#dc-v3 .dc-track b,#dc-v3 .dc-track i {position:absolute;top:50%;transform:translate(-50%,-50%);width:10px;height:10px;border-radius:100%;background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 12%,transparent)}
+#dc-v3 .dc-track i {width:1px;border-radius:0;box-shadow:none;background:var(--muted)}
+#dc-v3 .next-steps {padding:7px 0 20px}
+#dc-v3 #actions {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px;margin-top:12px}
+#dc-v3 #actions .live-fact {border:none;border-left:3px solid var(--accent);background:var(--surface);padding:16px;align-content:start;line-height:1.5}
+#dc-v3 #actions .live-fact+div {border-color:var(--blue)}
+#dc-v3 #actions small {display:none}
+@container(max-width:960px){
+ #dc-v3 #charts {grid-template-columns:minmax(0,1fr)}
+ #dc-v3 #metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+ #dc-v3 #metrics .v4-score:only-child {grid-column:1/-1}
+}
+@container(max-width:410px){
+ #dc-v3 #metrics {gap:9px}
+ #dc-v3 #metrics .v4-score {padding:13px;gap:7px}
+ #dc-v3 #metrics .v4-score-icon {display:none}
+ #dc-v3 #metrics .v4-score-value {font-size:21px}
+ #dc-v3 .dc-panel {padding:15px}
+ #dc-v3 .dc-tools {flex-wrap:wrap;gap:6px}
+ #dc-v3 .dc-select {width:125px;padding-inline:4px;font-size:11px}
+ #dc-v3 .dc-panel .v4-donut-content {grid-template-columns:1fr;gap:10px}
+ #dc-v3 .dc-panel .v4-donut-center strong {font-size:20px}
+ #dc-v3 .dc-panel .decision-plot {min-width:0}
+ #dc-v3 .dc-panel .decision-plot text {font-size:18px}
+ #dc-v3 .dc-row {gap:8px;font-size:12px}
+}
+
+#dc-v3 .dc-clear #quality-state {color:var(--accent)}
+#dc-v3 .dc-clear .v4-state-dot {background:var(--accent)}
+#dc-v3 #metrics .v4-score-meta {max-width:44ch}
+#dc-v3 .dc-panel .decision-plot text {font-size:14px}
+@container(max-width:410px) {
+ #dc-v3 .dc-panel .decision-plot text {font-size:18px}
+}
