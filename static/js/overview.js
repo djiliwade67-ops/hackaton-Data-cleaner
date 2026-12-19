@@ -8,7 +8,7 @@ const isTime = c => c.type === "line" || (c.type === "bar" && c.values.length > 
   c.values.every(v => /^\d{4}(-\d\d(-\d\d)?|–\d{4})?$/.test(v.label)));
 const unit = c => c.unit === "unité source" ? "" : c.unit;
 const isRing = c => ["donut","pareto"].includes(c.type) && c.values.length > 1 &&
-  c.values.length <= 7 && c.values.every(v=>Number.isFinite(v.value) && v.value >= 0) &&
+  (c.type==="donut" || c.values.length <= 7) && c.values.every(v=>Number.isFinite(v.value) && v.value >= 0) &&
   c.values.some(v=>v.value > 0);
 
 function ranking(chart, table=false) {
@@ -105,12 +105,12 @@ function panel(choices, initial, secondary=false) {
   return card;
 }
 
-export function overview(r) {
+export function overview(r,pin=null) {
   const decisions=r.decision_metrics || [];
   const base=r.metrics.slice(0,decisions.length?3:4);
   const warning=r.metrics.find(m=>m.tone==="amber" && m.value);
   if(warning && !base.includes(warning) && base.length>=3) base[2]=warning;
-  const candidates=[...base,...decisions,...r.metrics];
+  const candidates=[...(pin?.metrics||[]),...base,...decisions,...r.metrics];
   const selected=[];
   for(const item of candidates){
     if(selected.some(k=>(k.display_label||k.label)===(item.display_label||item.label) ||
@@ -120,7 +120,7 @@ export function overview(r) {
     if(selected.length===4) break;
   }
   drawMetrics($("metrics"),selected);
-  const charts=[...r.charts,...(r.decision_charts||[])].filter(c=>c.values.some(v=>Number.isFinite(v.value)) ||
+  const charts=[...new Set([...(pin?.charts||[]),...r.charts,...(r.decision_charts||[])])].filter(c=>c.values?.some(v=>Number.isFinite(v.value)) ||
     c.points?.length || c.cells?.length || c.boxes?.length);
   const coverage=(r.diagnostic?.coverage||[]).filter(v=>Number.isFinite(v.coverage));
   if(coverage.length && charts.length<2) charts.push({type:"bar",title:"Valeurs utilisables par colonne",
@@ -128,9 +128,9 @@ export function overview(r) {
   const target=$("charts");
   target.replaceChildren();
   if(!charts.length) return;
-  const first=charts.find(isTime)||charts.find(c=>!isRing(c))||charts[0];
+  const first=charts.find(c=>pin?.charts?.includes(c))||charts.find(isTime)||charts.find(c=>!isRing(c))||charts[0];
   const rest=charts.filter(c=>c!==first);
-  const second=rest.find(isRing)||rest.find(c=>!isTime(c))||rest[0];
+  const second=rest.find(c=>pin?.charts?.includes(c))||rest.find(isRing)||rest.find(c=>!isTime(c))||rest[0];
   target.append(panel(charts.filter(c=>c!==second),first));
   if(second) target.append(panel([second],second,true));
 }

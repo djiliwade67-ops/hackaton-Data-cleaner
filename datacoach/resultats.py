@@ -22,7 +22,7 @@ def nom(colonne):
     noms = {"montant_total":"montant total", "prix_unitaire":"prix par unité",
             "quantite":"quantité", "price":"prix", "usdprice":"prix en dollars",
             "admin1":"région", "admin2":"zone", "unit":"unité", "pricetype":"type de prix",
-            "commodity":"produit", "market":"marché", "category":"catégorie",
+            "commodity":"produit", "currency":"devise", "priceflag":"indicateur de prix", "market":"marché", "category":"catégorie", "categorie":"catégorie",
             "montant_paye":"montant payé", "montant_commande":"montant commandé",
             "defauts":"défauts", "date_vente":"date de vente"}
     noms.update(species="espèce", release_year="année de sortie", date_added="date d’ajout")

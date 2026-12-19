@@ -26,6 +26,11 @@ export function renderFiles(state) {
   const select=$("active-source");
   select.replaceChildren(...state.files.map(f=>new Option(f.label,String(f.id))));
   select.value=String(current?.id || "");
+  const link=$("link-source");
+  link.hidden=state.files.length<2;
+  link.disabled=state.busy || !!state.attachment;
+  link.replaceChildren(new Option("Rapprocher avec…",""),...state.files.filter(f=>f!==current).map(f=>new Option(f.label,String(f.id))));
+  link.value="";
   $("compare-files").hidden=state.files.length<2;
   $("source-count").textContent=state.files.length>1?"Fichiers ("+state.files.length+")":"Fichier actif";
   for(const id of ["active-source","add-source","forget-source","compare-files"]) {
@@ -48,6 +53,10 @@ export function compare(reports,files) {
 const normalize = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
 export function route(question,files,current) {
   const q=normalize(question).replace(/[?!.]+$/,"").trim();
+  const pair=q.match(/^(?:rapproche|rapprocher|croise|croiser|relie) (?:les )?fichiers? (\d+) (?:et|avec) (?:le )?(?:fichier )?(\d+)$/);
+  if(pair) return {pair:pair.slice(1).map(id=>files.find(f=>f.id===Number(id)))};
+  if(/^(?:rapproche|rapprocher|croise|croiser|relie) (?:les |mes )?(?:deux )?fichiers$/.test(q))
+    return files.length===2?{pair:files}:{ambiguous:true};
   if(/^(?:liste|montre|quels sont|quels fichiers|liste des) (?:les |mes |des )?fichiers(?: disponibles| importes)?$/.test(q) ||
      /^(?:quels fichiers|quels fichiers ai je importes)$/.test(q)) return {list:true};
   if(/^(?:compare|comparer|comparaison de) (?:les |mes |des )?(?:deux |2 |ces )?fichiers$/.test(q)) return {comparison:true};

@@ -132,7 +132,7 @@ body {margin:0; padding:0!important; background:#f5f7fb;}
 
 #dc-v3 #file-memory {display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 18px;border-bottom:1px solid var(--line);background:var(--surface);font-size:12px}
 #dc-v3 #file-memory label {font-weight:600;color:var(--muted)}
-#dc-v3 #active-source {background:var(--bg);color:var(--ink);font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;max-width:min(380px,100%);flex:1;min-width:120px}
+#dc-v3 #active-source,#dc-v3 #link-source {background:var(--bg);color:var(--ink);font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;max-width:min(380px,100%);flex:1;min-width:120px}
 #dc-v3 .v5-message-label {overflow-wrap:anywhere}
 @media(max-width:600px) {
  #dc-v3 #file-memory {gap:6px;padding:8px 12px}

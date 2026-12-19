@@ -8,7 +8,7 @@ Pour reproduire le test, placer chaque archive dans `tests/kaggle-data/<auteur>.
 
 ## [uciml/iris](https://www.kaggle.com/datasets/uciml/iris/versions/2)
 
-CC0 · Iris.csv · 150 lignes · import en 0.12 s
+CC0 · Iris.csv · 150 lignes · import en 0.07 s
 
 Empreinte SHA-256 du CSV `600ac44f23c2e6e0ae37daac8ceb2baba4df963efa580eb31b3b576b28e34c55`
 
@@ -31,7 +31,7 @@ Contrôles signalés — 1. sepallengthcm 150/150, sepalwidthcm 150/150, petalle
 
 ## [kyanyoga/sample-sales-data](https://www.kaggle.com/datasets/kyanyoga/sample-sales-data/versions/1)
 
-CC0 · sales_data_sample.csv · 2823 lignes · import en 0.74 s
+CC0 · sales_data_sample.csv · 2823 lignes · import en 0.64 s
 
 Empreinte SHA-256 du CSV `6a20c7e5ce9d8a2d196f8247b6d92c1e2dc8716c5c135d737cd2465e801ca7c1`
 
@@ -57,7 +57,7 @@ Contrôles signalés — 1. quantite 2823/2823, prix_unitaire 2823/2823, montant
 
 ## [shivamb/netflix-shows](https://www.kaggle.com/datasets/shivamb/netflix-shows/versions/5)
 
-CC0 · netflix_titles.csv · 8807 lignes · import en 1.80 s
+CC0 · netflix_titles.csv · 8807 lignes · import en 1.65 s
 
 Empreinte SHA-256 du CSV `df1f4ad2027a5a14c3a33932ef0d4054565ff88adf92b7f263601b70fdc6f3f3`
 

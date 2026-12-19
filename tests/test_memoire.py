@@ -18,6 +18,24 @@ class Memoire(unittest.TestCase):
         self.addCleanup(sessions.retirer,sid)
         return sid
 
+    def test_couverture_commune(self):
+        a=self.importer(b"produit,quantite\nAlpha,1\nBeta,2\n")
+        b=self.importer(b"produit,quantite\nBeta,3\nGamma,4\n")
+        r=self.client.post("/api/rapprocher",json={"a":{"session_id":a},"b":{"session_id":b}}).json()
+        self.assertEqual(r["counts"]["axes"],1)
+        self.assertIn("1 en commun",r["answer"])
+        self.assertNotIn("Beta",str(r))
+
+    def test_objectif_et_filtre(self):
+        sid=self.importer(b"produit,montant_total\nAlpha,1\nBeta,2\nAlpha,3\nBeta,4\n")
+        r=self.client.post("/api/objectif",json={"session_id":sid,"objectif":"Comparer les produits"}).json()
+        self.addCleanup(sessions.retirer,r["session"])
+        self.assertEqual(r["report"]["objective"],"Comparer les produits")
+        params={"session_id":r["session"],"colonne":"produit","valeur":"Alpha"}
+        self.assertEqual(self.client.post("/api/explorer",json=params).json()["rows"],2)
+        self.assertEqual(self.client.post("/api/explorer",json=dict(params,colonne="montant_total")).status_code,422)
+        self.assertEqual(self.client.get("/api/rapport",params={"session_id":r["session"]}).json()["rows"],4)
+
     def test_calcul_sans_transmission(self):
         sid=self.importer(b"ville,quantite\nParis,3\nLyon,9\n")
         with patch("agent.repondre",side_effect=AssertionError("Envoi inattendu")):

@@ -17,6 +17,11 @@ LEXIQUE = {
     "machine": {"machine","machines","equipment","equipement"},
     "produit": {"produit","produits","commodity","commodities","product","products","article"},
     "region": {"region","regions","zone","zones","area"},
+    "departement": {"departement","department","admin2"},
+    "pays": {"pays","country"},
+    "categorie": {"categorie","category"},
+    "espece": {"espece","species"},
+    "statut": {"statut","status"},
 }
 def mots(v): return set(norm(v).split())
 def famille(words):
@@ -50,7 +55,7 @@ def cible_mesure(d, nums, q, qw):
     return exact or candidates
 
 
-def calculer(question,d,scenario,*,strict=False):
+def calculer(question,d,scenario,*,strict=False,plan=None):
     """Ne devine pas une opération complexe, une colonne ambiguë ou une valeur absente."""
     q=norm(question); qw=mots(question)
     if re.search(r"\b(moyenne|moyen|average|mean)\b",q): op="mean"
@@ -139,6 +144,8 @@ def calculer(question,d,scenario,*,strict=False):
     if "error" in r: return r["error"]+" "+str(r.get("context",{}))
     if (not r["matched"] and op!="count") or not r["rows"] or r["rows"][0]["value"] is None:
         return "Aucune observation exploitable ne correspond aux filtres sélectionnés."
+    if plan is not None:
+        plan.update(args)
     nom={"min":"Minimum","max":"Maximum","mean":"Moyenne","median":"Médiane","sum":"Somme","count":"Nombre"}[op]
     unit=r["unit"]
     if not unit:

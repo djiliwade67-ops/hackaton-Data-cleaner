@@ -2,12 +2,34 @@
 from .kpi_decision import CATALOGUE, evaluer, additive
 from .requete import dimensions, mesures, norm
 from .inference import exclue
+from .resultats import nom
+from .profils import detecter
+
+# Les préférences métier départagent les colonnes sans mention explicite.
+PREFERENCES = {
+    "ventes": ("montant_total","produit","date_vente"),
+    "commandes": ("montant_commande","statut_commande","date_commande"),
+    "paiements": ("montant_paye","statut_paiement","date_paiement"),
+    "industrie": ("defauts","machine","atelier"),
+    "energie": ("consommation","kwh","site"),
+    "stock": ("stock","produit"),
+    "clients": ("ville","date_inscription"),
+    "botanique": ("species","espece"),
+    "audiovisuel": ("type","format","date_added"),
+}
+
+def mention(c,q):
+    noms = {norm(c), norm(nom(c))}
+    if c=="montant_total":
+        noms.update({"chiffre d affaires","ca"})
+    return max((len(n) for n in noms if n and re.search(r"\b"+re.escape(n)+r"s?\b",q)),default=0)
+
 import re
 
 MOTS={
- "concentration":("concentration","hhi","gini","shannon","pareto","contribution","dependance","repartition","diversite","dominant","cr4"),
- "dispersion":("dispersion","variabilite","variation","volatil","atypique","aberrant","extreme","interquartile","stabilite","coefficient de variation"),
- "evolution":("evolution","croissance","decroissance","tendance","temporel","mensuel","annuel","volatil","periode"),
+ "concentration":("concentration","hhi","gini","shannon","pareto","contribution","dependance","repartition","diversite","dominant","cr4","pese le plus","depend on","trop dependant"),
+ "dispersion":("dispersion","variabilite","variation","volatil","atypique","aberrant","extreme","interquartile","stabilite","fluctue","stable","irregulier","coefficient de variation"),
+ "evolution":("evolution","croissance","decroissance","tendance","progresse","en hausse","en baisse","augmente","diminue","au fil du temps","temporel","mensuel","annuel","volatil","periode"),
  "disparite":("disparite","ecart","compar","difference","inegal","performance","contrast"),
  "association":("correlation","spearman","pearson","association","relation","facteur"),
  "association_categories":("cramer","tableau croise","dependance categorielle"),
@@ -22,14 +44,15 @@ def prioritaires(question):
     order=["evolution","concentration","association_categories","association","disparite","objectif","ratio","dispersion","statut","qualite"]
     return [op for op in order if any(re.search(r"(?<!\w)"+re.escape(x),q) for x in MOTS[op])]
 
-def plan_local(d,objectif):
+def plan_local(d,objectif,secteur=None):
     nums=mesures(d); cats=dimensions(d); dates=[c for c in d.dates if not exclue(c)]
     q=norm(objectif)
+    prefs=PREFERENCES.get(secteur or detecter(d.propre.columns),())
     def mentions(c):
-        n=norm(c)
-        if n in q:return 10+len(n)
-        tokens=set(n.split()) & set(q.split())
-        return sum(len(x) for x in tokens if len(x)>2)
+        tokens=set(norm(c).split())
+        return (mention(c,q),sum(len(x) for x in tokens & set(q.split()) if len(x)>2),
+                any(x==c or x in tokens for x in prefs))
+    dates.sort(key=mentions,reverse=True)
     nums=sorted(nums,key=lambda c:(mentions(c),c=="montant_total",additive(c)),reverse=True)
     cats=sorted(cats,key=lambda c:(mentions(c), c not in {"currency","devise","unit","unite","pricetype","priceflag","price_type"}),reverse=True)
     plans=[]
@@ -57,8 +80,11 @@ def valider_plans(plans,d):
         if clean not in valid:valid.append(clean)
     return valid
 
-def selectionner(d,objectif,scenario):
-    plans=valider_plans(d.plan.get("decision_kpis",[]),d)+plan_local(d,objectif)
+def selectionner(d,objectif,scenario,secteur=None):
+    plans=valider_plans(d.plan.get("decision_kpis",[]),d)+plan_local(d,objectif,secteur)
+    prior=prioritaires(objectif)
+    if prior:
+        plans.sort(key=lambda p:prior.index(p["operation"]) if p["operation"] in prior else len(prior))
     chosen=[]; seen=set(); metrics=[]; charts=[]; evidence=[]; actions=[]
     for p in plans:
         op=p["operation"]
@@ -102,10 +128,10 @@ def demande_locale(question,d,scenario,override=None):
             token=norm(val)
             if len(token)>2 and token!=norm(col) and re.search(r"(?<!\w)"+re.escape(token)+r"(?!\w)",q):
                 return None
-    foundm=[m for m in nums if norm(m) in q]
-    foundg=[g for g in cats if norm(g) in q]
+    foundm=[m for m in nums if mention(m,q)]
+    foundg=[g for g in cats if mention(g,q)]
     def choose(found,all):return found[0] if len(found)==1 else all[0] if not found and len(all)==1 else None
-    m=choose(foundm,nums);g=choose(foundg,cats);dt=choose([c for c in dates if norm(c) in q],dates)
+    m=choose(foundm,nums);g=choose(foundg,cats);dt=choose([c for c in dates if mention(c,q)],dates)
     p={"operation":op}
     if op in {"evolution","dispersion","disparite"}:
         if not m:return None

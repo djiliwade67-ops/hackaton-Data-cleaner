@@ -1,5 +1,5 @@
 // Les types de graphiques sont déterminés par le moteur métier, pas par la couleur.
-import { node, number, icon } from "./dom.js";
+import { $, node, number, icon } from "./dom.js";
 
 const colors = ["#315be8", "#23a6a0", "#8195f5", "#e1aa59", "#8b78c4", "#65758b", "#9bb9c9"];
 
@@ -23,23 +23,35 @@ export function drawMetrics(target, metrics, report = false) {
         node("small","",metric.used+" retenues · "+metric.excluded+" exclues"));
       card.append(meta);
     }
+    if(!report){
+      const open=()=>{
+        const fields=[["Comprendre ce chiffre",metric.display_detail||metric.detail],["Calcul",metric.formula],
+          ["Interprétation",metric.interpretation],["À vérifier",metric.action],
+          ["Base de calcul",metric.used!=null?metric.used+" lignes utilisées · "+(metric.excluded||0)+" exclues":null]];
+        const content=$("kpi-content");
+        content.replaceChildren(node("h2","",header.textContent),node("strong","",number(metric.value,metric.unit)));
+        for(const [label,text] of fields) if(text) content.append(node("h3","",label),node("p","",text));
+        $("kpi-sheet").showModal();
+      };
+      const button=node("button","dc-inspect","Explorer →");
+      button.onclick=open;
+      card.onclick=e=>{if(e.target!==button && !e.target.closest("details")) open();};
+      card.append(button);
+    }
     target.append(card);
   });
   if (!metrics.length) target.append(node("p", "live-placeholder", "Aucun indicateur métier fiable ne peut être calculé sans contexte supplémentaire."));
 }
 
 export function donut(chart) {
-  const values = (chart.values || []).filter(item => Number.isFinite(item.value) && item.value >= 0);
-  const total = values.reduce((sum, item) => sum + item.value, 0);
-  if (!values.length || total <= 0) {
-    return node("p", "live-placeholder", "Répartition non calculable sur ces valeurs.");
-  }
   const container = node("div", "v4-donut-content");
+  const total = chart.values.reduce((sum, item) => sum + item.value, 0);
   const ring = node("div", "v4-donut");
+  const color=i=>chart.values.length<=colors.length?colors[i]:"hsl("+((214+i*137.508)%360)+" 62% "+(39+(i%3)*8)+"%)";
   let start = 0;
-  const segments = values.map((item, index) => {
+  const segments = chart.values.map((item, index) => {
     const end = start + (item.value / total) * 100;
-    const gradient = colors[index % colors.length] + " " + start + "% " + end + "%";
+    const gradient = color(index) + " " + start + "% " + end + "%";
     start = end;
     return gradient;
   });
@@ -48,11 +60,11 @@ export function donut(chart) {
   center.append(node("strong", "", number(total)), node("span", "", chart.unit || "Total"));
   ring.append(center);
   const legend = node("div", "v4-donut-legend");
-  values.forEach((item, index) => {
+  chart.values.forEach((item, index) => {
     const row = node("div");
     const dot = node("b");
-    dot.style.background = colors[index % colors.length];
-    row.append(dot, node("span", "", item.label), node("strong", "", number(item.value / total * 100, "%")));
+    dot.style.background = color(index);
+    row.append(dot, node("span", "", item.label), node("strong", "", (chart.unit==="%"?"":number(item.value)+" · ")+number(item.value / total * 100, "%")));
     legend.append(row);
   });
   container.append(ring, legend);
@@ -109,17 +121,15 @@ function gridY(c,a,b,y,unit=""){
   if(unit) label(c,L,T-5,unit,{"font-size":11,opacity:.8});
 }
 function tip(shape,t){shape.append(svg("title",{},t));return shape;}
-let gradientCounter = 0;
 export function sequence(chart,pareto=false,overview=false) {
-  const values=chart.values || [], good=values.filter(v=>Number.isFinite(v.value));
+  const values=chart.values, good=values.filter(v=>Number.isFinite(v.value));
   if(!good.length)return node("p","live-placeholder","Pas de valeurs exploitables.");
   const {outer,canvas:c}=surface(chart.title);
   const [a,b]=pareto?[0,100]:domain(good.map(v=>v.value));
   const y=scaling(a,b,H-B,T),x=i=>L+(i+.5)*(W-L-R)/values.length;
   gridY(c,a,b,y,chart.unit);
   if (overview && !pareto) {
-    const gradientId="trend-wash-"+(++gradientCounter);
-    const gradient=svg("linearGradient",{id:gradientId,x1:0,x2:0,y1:0,y2:1});
+    const gradient=svg("linearGradient",{id:"trend-wash",x1:0,x2:0,y1:0,y2:1});
     for(const [offset,opacity] of [[0,.25],[1,.01]]) {
       gradient.append(svg("stop",{offset,"stop-color":blue,"stop-opacity":opacity}));
     }
@@ -129,7 +139,7 @@ export function sequence(chart,pareto=false,overview=false) {
       if(Number.isFinite(v.value)) segment.push([x(i),y(v.value)]);
       else if(segment.length){
         const base=y(Math.min(b,Math.max(a,0)));
-        c.append(svg("polygon",{points:[[segment[0][0],base],...segment,[segment.at(-1)[0],base]].join(" "),fill:`url(#${gradientId})`}));
+        c.append(svg("polygon",{points:[[segment[0][0],base],...segment,[segment.at(-1)[0],base]].join(" "),fill:"url(#trend-wash)"}));
         segment=[];
       }
     });
@@ -202,60 +212,20 @@ export function heatmap(chart){
   });outer.append(table);return outer;
 }
 
-function chartTable(chart) {
-  const wrap = node("div", "dc-chat-table");
-  (chart.values || []).forEach((item, index) => {
-    const row = node("div", "dc-chat-table-row");
-    row.append(
-      node("span", "dc-index", String(index + 1).padStart(2, "0")),
-      node("span", "dc-chat-table-label", item.label),
-      node("strong", "", number(item.value, chart.unit === "unité source" ? "" : chart.unit))
-    );
-    wrap.append(row);
-  });
-  return wrap;
-}
-
-export function drawCharts(target, charts, opts = {}) {
+export function drawCharts(target, charts) {
   target.replaceChildren();
-  const { interactive = false, tableLabel = "Tableau", chartLabel = "Graphique" } = opts;
   for (const chart of charts) {
-    const card = node("article", "v4-card live-chart" + (interactive ? " dc-chat-chart-card" : ""));
+    const card = node("article", "v4-card live-chart");
     const heading = node("div", "v4-card-heading");
     const title = node("div");
-    const badgeText = {
-      bar: "BAR", line: "LINE", donut: "PIE", pareto: "PARETO",
-      box: "BOX PLOT", scatter: "SCATTER", heatmap: "HEATMAP"
-    }[chart.type] || "CHART";
-    if (interactive) {
-      const kicker = node("span", "dc-chat-chart-badge", badgeText);
-      title.append(kicker);
-    }
-    title.append(node("h2", "", chart.title));
-    if (chart.note) title.append(node("p", "", chart.note));
+    title.append(node("h2", "", chart.title), node("p", "", chart.note));
     heading.append(title);
-    const items = Array.isArray(chart.values) ? chart.values : [];
-    const time = items.length > 1 &&
-      items.every(item => /^\d{4}(-\d{2}(-\d{2})?|–\d{4})?$/.test(item.label));
-    const renderPlot = () => chart.type==="pareto"?sequence(chart,true):chart.type==="box"?boxPlot(chart):
+    const time = chart.values.length > 1 && chart.values.length <= 24 &&
+      chart.values.every(item => /^\d{4}(-\d{2}(-\d{2})?)?$/.test(item.label));
+    const plot=chart.type==="pareto"?sequence(chart,true):chart.type==="box"?boxPlot(chart):
       chart.type==="scatter"?scatter(chart):chart.type==="heatmap"?heatmap(chart):
-      chart.type==="donut"?donut(chart):chart.type==="line"||time?sequence(chart):bars({...chart,values:items});
-    const plotWrap = node("div", "dc-chat-chart-body");
-    plotWrap.append(renderPlot());
-    if (interactive && items.length && ["bar", "line", "donut", "pareto"].includes(chart.type || "bar")) {
-      let showTable = false;
-      const toggle = node("button", "dc-switch dc-chart-toggle", tableLabel);
-      toggle.type = "button";
-      toggle.setAttribute("aria-pressed", "false");
-      toggle.onclick = () => {
-        showTable = !showTable;
-        toggle.textContent = showTable ? chartLabel : tableLabel;
-        toggle.setAttribute("aria-pressed", String(showTable));
-        plotWrap.replaceChildren(showTable ? chartTable(chart) : renderPlot());
-      };
-      heading.append(toggle);
-    }
-    card.append(heading, plotWrap);
+      chart.type==="donut"?donut(chart):chart.type==="line"||time?sequence(chart):bars(chart);
+    card.append(heading,plot);
     target.append(card);
   }
   if (!charts.length) target.append(node("p", "live-placeholder", "Pas de graphique justifié par les données exploitables."));

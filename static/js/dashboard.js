@@ -2,7 +2,7 @@ import { qualitySummary, renderBrief } from "./brief.js";
 import { $, node, set } from "./dom.js";
 import { drawCharts } from "./charts.js";
 import { renderQuality } from "./quality.js";
-import { overview } from "./overview.js";
+import { exploration } from "./explore.js";
 
 function facts(target, items, className = "live-fact") {
   target.replaceChildren();
@@ -38,13 +38,11 @@ export function renderDashboard(state) {
   $("scenario-label").hidden = !r.suspects;
   $("scenario").value = state.scenario;
   set("export-clean", state.scenario === "without" ? "Exporter le CSV sans doublons suspects" : "Exporter le CSV nettoyé");
-  overview(r);
+  exploration(state);
   set("dashboard-summary", r.objective || "");
-  const first = r.brief?.[0];
-  facts($("actions"), first
-    ? [{title:first.question,detail:first.fact,priority:"Constat"},
-       {title:"Prochaine étape",detail:first.action,priority:"Action"}]
-    : []);
+  const first = r.brief[0];
+  facts($("actions"), [{title:first.question,detail:first.fact,priority:"Constat"},
+    {title:"Prochaine étape",detail:first.action,priority:"Action"}]);
   qualitySummary(r);
   $("journal").replaceChildren();
   for (const entry of r.journal) {

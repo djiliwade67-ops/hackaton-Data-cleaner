@@ -1,4 +1,4 @@
-# Dépendances directes (Python 3.11 à 3.14 ; validé avec Python 3.14.7)
+# Dépendances directes (Python 3.11 ou 3.12)
 fastapi>=0.115,<1
 uvicorn>=0.30,<1
 pydantic>=2.9,<3

@@ -4,12 +4,11 @@ import * as api from "./api.js";
 import { renderDashboard, showTab } from "./dashboard.js";
 import { renderConversation } from "./conversation.js";
 import { readCorrections } from "./quality.js";
-import { t } from "./i18n.js";
 
+import { library } from "./archive.js";
 const state = {
   files: [], nextId: 1, session: null, report: null, sector: "auto", scenario: "current",
-  attachment: null, history: [], busy: false, view: "chat", mode: "local",
-  lang: localStorage.getItem("dc-lang") === "en" ? "en" : "fr"
+  attachment: null, history: [], busy: false, view: "chat", mode: "local"
 };
 const root = $("dc-v3");
 
@@ -20,8 +19,19 @@ function showView(view) {
   $("processing").hidden = view !== "processing";
   $("dashboard-screen").hidden = view !== "dashboard";
   $("back-chat").hidden = view !== "dashboard";
+  drawer(false);
   window.scrollTo(0, 0);
   refresh();
+}
+
+function drawer(open) {
+  $("drawer").hidden = !open;
+  $("open-drawer").hidden = open || state.view!=="dashboard";
+  $("open-drawer").setAttribute("aria-expanded",String(open));
+  if (open) {
+    $("drawer-input").focus({preventScroll:true});
+    $("drawer-thread").scrollTop=$("drawer-thread").scrollHeight;
+  }
 }
 
 function lastQuestion(){
@@ -38,71 +48,22 @@ function refresh() {
   renderFiles(state);
   renderConversation(state, question => {
     if (state.busy) return;
-    showView("chat");
-    $("home-input").value = question;
-    $("home-input").focus();
-  });
-  for (const id of ["home-send", "sector", "scenario", "new-chat", "new-top",
+    const target = state.view === "dashboard" ? $("drawer-input") : $("home-input");
+    if (state.view === "dashboard") drawer(true);
+    target.value = question;
+    target.oninput?.();
+    target.focus();
+  }, (message,option)=>changeSource(async ()=>{
+    const {question,kind,selection}=message.clarification;
+    await ask(question,{label:option.label,selection:{...selection,[kind]:option.column}});
+  }),pinResult);
+  for (const id of ["home-send", "drawer-send", "sector", "scenario", "new-chat", "new-top",
     "attach", "import-main", "sample-main", "sample-confirm", "remove-file", "apply-mapping", "export-clean", "print"]) {
     $(id).disabled = state.busy;
   }
   $("mapping-list").querySelectorAll("select").forEach(select => { select.disabled = state.busy; });
-  applyLang();
+  set("mode", state.mode === "ia" ? "IA configurée" : "Mode local");
   renderIcons();
-}
-
-function chip(label, prompt, sendNow) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "gpt-chip";
-  button.textContent = label;
-  button.onclick = () => {
-    if (state.busy) return;
-    $("home-input").value = prompt;
-    if (sendNow) send($("home-input"));
-    else $("home-input").focus();
-  };
-  return button;
-}
-
-function applyLang() {
-  const lang = state.lang;
-  document.documentElement.lang = lang;
-  const labels = {
-    "back-chat-label": "backChat",
-    "new-chat-label": "newChat",
-    "history-group-label": "activeConv",
-    "no-history": "noHistory",
-    "memory-title": "tabMemoryTitle",
-    "memory-sub": "tabMemorySub",
-    "chat-status-label": "statusReady",
-    "welcome-line1": "welcomeTitleLine1",
-    "welcome-line2": "welcomeTitleLine2",
-    "welcome-sub": "welcomeSub",
-    "starter-import-title": "starterImportTitle",
-    "starter-import-sub": "starterImportSub",
-    "starter-sample-title": "starterSampleTitle",
-    "starter-sample-sub": "starterSampleSub",
-    "sample-picker-label": "sampleLabel",
-    "suggestions-title": "suggestionsTitle",
-    "privacy-note": "privacyNote",
-    "go-chat-label": "chatTab",
-    "open-dashboard-label": "viewResults"
-  };
-  for (const [id, key] of Object.entries(labels)) set(id, t(lang, key));
-  $("sample-confirm").textContent = t(lang, "sampleJoin");
-  $("reuse-question").textContent = t(lang, "reuseQuestion");
-  $("home-input").placeholder = t(lang, "askPlaceholder");
-  $("home-input").setAttribute("aria-label", t(lang, "sendBtn"));
-  $("attach").setAttribute("aria-label", t(lang, "attachBtn"));
-  $("home-send").setAttribute("aria-label", t(lang, "sendBtn"));
-  $("lang-toggle").textContent = t(lang, "langSwitch");
-  $("lang-toggle").setAttribute("aria-label", t(lang, "langAria"));
-  set("theme-label", root.dataset.theme === "dark" ? t(lang, "themeLight") : t(lang, "themeDark"));
-  set("composer-mode", state.mode === "ia" ? "IA" : "Local");
-  set("mode", state.mode === "ia" ? t(lang, "modeIA") : t(lang, "modeLocal"));
-  $("welcome-tips").replaceChildren(...t(lang, "welcomeTips").map(item => chip(item.label, item.prompt, false)));
-  $("quick-chart-chips").replaceChildren(...t(lang, "quickCharts").map(item => chip(item.label, item.prompt, true)));
 }
 
 function error(message = "") {
@@ -111,7 +72,10 @@ function error(message = "") {
 }
 
 function attach(attachment) {
-  if(attachment && state.view==="dashboard") showView("chat");
+  if(attachment && state.view==="dashboard") {
+    if(!$("drawer").hidden && !$("home-input").value) { $("home-input").value=$("drawer-input").value; $("drawer-input").value=""; }
+    showView("chat");
+  }
   state.attachment = attachment;
   $("sample-picker").hidden = true;
   refresh();
@@ -133,7 +97,7 @@ async function send(input, fromDrawer = false) {
   state.busy = true;
   error();
   input.value = "";
-  input.style.height = "";
+  input.style.height="";
   if (attachment) {
     set("processing-file", attachment.name);
     showView("processing");
@@ -141,25 +105,41 @@ async function send(input, fromDrawer = false) {
       const response = await api.upload(attachment, question);
       remember(state);
       const id=state.nextId++;
-      const file={id,name:response.report.filename,label:id+" · "+response.report.filename,
+      const file={id,attachment,objective:question,name:response.report.filename,label:id+" · "+response.report.filename,
         session:response.session,sector:"auto",scenario:"current",context:0};
       state.files.push(file);
       activate(file,response.report);
       state.attachment=null;
+      const report=response.report;
+      const first=report.metrics.find(m=>Number.isFinite(m.value));
+      const focus=report.brief.find(s=>s.chart || s.prices) || report.brief[0];
+      const headings={commandes:"Suivi des commandes",paiements:"Suivi des règlements",ventes:"Bilan des ventes",
+        stock:"État des stocks",clients:"Répartition des clients",botanique:"Observations par espèce",
+        audiovisuel:"Votre catalogue",industrie:"Qualité de la production",energie:"Relevés énergétiques"};
+      const brief={title:headings[report.sector] || (focus.prices?"Prix et marchés":"Premiers résultats"),
+        fact:focus.fact,action:focus.action,value:first?.value,
+        unit:first?.unit==="unité source"?"":first?.unit,label:first?.display_label||first?.label};
+      if(report.sector==="ventes" && report.brief[0].fact.includes("annulées")){
+        brief.fact=report.brief[0].fact;
+        brief.action=report.brief[0].action;
+      }
       state.history.push(
-        entry(state,"user","Analyser "+attachment.name+(question?"\n\n"+question:""),{localOnly:true}),
-        entry(state,"assistant",response.report.summary+"\n\n"+t(state.lang,"dashboardReady"),{mode:"local"})
+        entry(state,"user","Analyser "+attachment.name+(question?"\n\n"+question:""),{localOnly:true,attachment:attachment.name,rows:report.source_rows,question}),
+        entry(state,"assistant",response.report.summary+"\n\nLe tableau de bord et le rapport sont disponibles.",{mode:"local",brief})
       );
       showTab("overview");
       showView("dashboard");
       if(question){
         try {
-          const result=await api.chat({...state,history:[]},question,true);
-          if(result.tools.length){
-            state.history.at(-2).localOnly=false;
-            state.history.at(-2).resolved=question;
-            state.history.at(-2).calculation=true;
-            state.history.at(-1).content=result.answer;
+          const result=await api.chat({...state,history:[]},question);
+          if(result.mode==="ia" || result.tools.length || result.clarification){
+            state.history.at(-2).localOnly=!!result.clarification;
+            state.history.at(-2).analysis=result.analysis;
+            state.history.at(-2).resolved=result.resolved_question||question;
+            state.history.at(-2).calculation=!!result.tools.length;
+            delete state.history.at(-1).brief;
+            Object.assign(state.history.at(-1),{content:result.answer,mode:result.mode,availableCharts:result.available_charts,clarification:result.clarification,localOnly:!!result.clarification,charts:result.charts,metrics:result.metrics});
+            drawer(true);
           }
         } catch {
           error("Le fichier est analysé. Le calcul demandé a échoué, vous pouvez reposer la question.");
@@ -195,16 +175,70 @@ async function selectFile(file) {
   activate(file,report);
 }
 
-async function ask(question) {
-  const command=route(question,state.files,active(state));
+function pinResult(message){
+  const file=active(state);
+  if(!file || message.file!==file.id || message.context!==file.context) return;
+  file.pin={context:file.context,metrics:message.metrics?.slice(0,2),charts:message.charts?.slice(0,2)};
+  renderDashboard(state);
+  showTab("overview");
+  showView("dashboard");
+}
+
+async function ask(question,choice) {
+  if(!choice && /^(?:épingle|epingle|ajoute|affiche) (?:ce |le |cet |cette |la |ça |cela )?(?:dernier |dernière )?(?:graphique|indicateur|résultat|analyse|kpi)?\s*(?:sur|au|dans) (?:le )?(?:dashboard|tableau de bord)[.!]?$/i.test(question)){
+    const file=active(state);
+    const message=state.history.findLast(m=>file && m.file===file.id && m.context===file.context && (m.charts?.length || m.metrics?.length));
+    if(!message) throw new Error("Demandez d’abord un graphique ou un indicateur sur le fichier actif.");
+    pinResult(message);
+    return;
+  }
+  const goal=!choice && question.match(/^(?:personnalise|adapte|oriente|configure) (?:le |mon )?(?:dashboard|tableau de bord) (?:pour |sur |selon )(.+)$/i);
+  if(goal && active(state)){
+    const file=active(state);
+    const result=await api.objective(file,goal[1]);
+    file.context++;
+    file.session=result.session;
+    file.objective=goal[1];
+    file.focus=true;
+    delete file.pin;
+    activate(file,result.report);
+    state.history.push(entry(state,"user",question),entry(state,"assistant",
+      "Objectif du tableau de bord · "+file.objective+"\n\n"+result.report.objective_status,{mode:result.mode}));
+    showTab("overview");
+    showView("dashboard");
+    return;
+  }
+  const current=active(state);
+  const lastReply=state.history.findLast(m=>current && m.file===current.id && m.context===current.context);
+  if(!choice && lastReply?.availableCharts?.length &&
+     /^(?:(?:g[ée]n[èe]res?|montre|envoie|affiche|fais|trace)(?:[ -]moi)?(?:[ -]en)? |et )?(?:un |le )?(?:diagramme|graphique|graphe)(?: de ces r[ée]sultats)?[ ?.]*$/i.test(question)){
+    state.history.push(entry(state,"user",question,{localOnly:true}),
+      entry(state,"assistant","Voici les résultats du calcul précédent.",{mode:"local",charts:lastReply.availableCharts,localOnly:true}));
+    return;
+  }
+  const previous=state.history.findLast(m=>m.role==="user" && m.calculation &&
+    current && m.file===current.id && m.context===current.context);
+  const others=!choice && previous && state.files.length>1 &&
+    /^(?:et |idem |pareil |même chose )?(?:pour|dans|sur) (?:les autres fichiers|chaque fichier|tous les fichiers)[ ?!.]*$/i.test(question);
+  const command=others?{each:previous.resolved||previous.content}:choice?{}:route(question,state.files,current);
   const shared=answer=>{
     state.history.push({role:"user",content:question,localOnly:true,shared:true},
       {role:"assistant",content:answer,localOnly:true,shared:true,mode:"local"});
   };
+  if(command.pair){
+    const [a,b]=command.pair;
+    if(!a || !b || a===b) {shared("Choisissez deux numéros de fichiers différents dans ce fil.");return;}
+    const result=await api.reconcile(a,b);
+    const label=f=>f.label+(f.scenario==="without"?" · sans répétitions suspectes":" · données observées");
+    shared(label(a)+"\n"+label(b)+"\n\n"+result.answer);
+    Object.assign(state.history.at(-1),{metrics:result.metrics,charts:result.charts});
+    return;
+  }
   if(command.each && state.files.length>1){
     const answers=[];
     for(const file of state.files){
-      const response=await api.chat({...file,files:state.files,history:[]},command.each,true);
+      if(others && /les autres fichiers/i.test(question) && file===current) continue;
+      const response=await api.chat({...file,files:state.files,history:[]},command.each,true,others?previous.selection:undefined);
       answers.push(file.label+" · "+(file.scenario==="without"?"sans répétitions suspectes":"données observées")+"\n"+response.answer);
     }
     shared(answers.join("\n\n"));
@@ -224,6 +258,7 @@ async function ask(question) {
   }
   let request=question;
   let repeat=false;
+  let selection=choice?.selection;
   if(command.file){
     const last=state.history.findLast(m=>m.role==="user" && m.calculation &&
       state.files.some(f=>f.id===m.file && f.context===m.context));
@@ -232,23 +267,27 @@ async function ask(question) {
     if(!request && /^et /i.test(question) && last) {
       request=last.resolved||last.content;
       repeat=true;
+      selection=last.selection;
     }
     if(!request){
       state.history.push(entry(state,"user",question,{localOnly:true}),
-        entry(state,"assistant",t(state.lang,"activeFile")+" · "+command.file.label+" · "+state.report.rows+" "+t(state.lang,"rowsWord")+".",{localOnly:true,mode:"local"}));
+        entry(state,"assistant","Fichier actif · "+command.file.label+" · "+state.report.rows+" lignes.",{localOnly:true,mode:"local"}));
       return;
     }
   }
   const previousHistory=[...state.history];
-  const message=entry(state,"user",question,{resolved:request,localOnly:repeat,shared:repeat});
+  const message=entry(state,"user",choice?.label || question,{resolved:request,localOnly:repeat,shared:repeat});
   state.history.push(message);
   refresh();
   try {
-    const response=await api.chat({...state,history:previousHistory},request,repeat);
+    const response=await api.chat({...state,history:previousHistory},request,repeat,selection);
+    if(response.social || response.clarification) message.localOnly=true;
+    message.analysis=response.analysis;
+    message.selection=response.selection;
     message.resolved=response.resolved_question||request;
-    message.calculation=response.mode==="local" && response.tools?.includes("interroger_donnees");
-    state.history.push(entry(state,"assistant",response.answer,{
-      mode:response.mode,metrics:response.metrics,charts:response.charts,localOnly:repeat,shared:repeat}));
+    message.calculation=response.tools?.some(t=>["interroger_donnees","analyser_variation","evaluer_kpi"].includes(t));
+    state.history.push(entry(state,"assistant",response.answer,{social:response.social,
+      availableCharts:response.available_charts,clarification:response.clarification,mode:response.mode,metrics:response.metrics,charts:response.charts,localOnly:!!response.clarification || repeat || response.social,shared:repeat}));
   } catch(exception) {
     state.history=previousHistory;
     throw exception;
@@ -270,6 +309,14 @@ $("active-source").onchange=()=>{
   return changeSource(()=>selectFile(file));
 };
 $("add-source").onclick=()=>$("file-input").click();
+$("link-source").onchange=()=>{
+  const id=$("link-source").value;
+  if(!id) return;
+  return changeSource(async ()=>{
+    await ask("Rapproche les fichiers "+active(state).id+" et "+id);
+    showView("chat");
+  });
+};
 $("compare-files").onclick=()=>changeSource(async ()=>{
   await ask("Compare les fichiers");
   showView("chat");
@@ -303,8 +350,8 @@ async function updateReport() {
     renderDashboard(state);
     active(state).context++;
     remember(state);
-    state.history.push(entry(state,"assistant", t(state.lang,"analysisUpdated")+" · " + state.report.sector_label +
-      " · " + (state.scenario === "without" ? t(state.lang,"scenarioWithout") : t(state.lang,"scenarioCurrent")) +
+    state.history.push(entry(state,"assistant", "Analyse actualisée · " + state.report.sector_label +
+      " · " + (state.scenario === "without" ? "Sans doublons suspects" : "Données observées") +
       "\n\n" + state.report.summary, {mode:"local"}));
   } catch (exception) {
     state.sector = oldSector;
@@ -323,7 +370,9 @@ async function applyMapping() {
   refresh();
   error();
   try {
-    const response = await api.remap(previous, readCorrections());
+    const corrections=readCorrections();
+    const response = await api.remap(previous, corrections);
+    active(state).corrections=corrections;
     active(state).session=response.session;
     state.session = response.session;
     state.report = response.report;
@@ -331,7 +380,7 @@ async function applyMapping() {
     state.scenario = "current";
     active(state).context++;
     remember(state);
-    state.history.push(entry(state,"assistant",t(state.lang,"mappingsUpdated")+" "+response.report.summary,{mode:"local"}));
+    state.history.push(entry(state,"assistant","Correspondances actualisées. "+response.report.summary,{mode:"local"}));
     renderDashboard(state);
 
   } catch (exception) {
@@ -343,7 +392,7 @@ async function applyMapping() {
 
 async function reset() {
   if (state.busy) return;
-  if ((state.history.length || state.attachment) && !window.confirm("Commencer une nouvelle conversation ? Tous les fichiers et messages de ce fil seront effacés.")) return;
+  if ((state.history.length || state.attachment) && !window.confirm("Commencer une nouvelle conversation ? Ce fil sera effacé. Les copies enregistrées dans Mémoire seront conservées.")) return;
   state.busy = true;
   refresh();
   if (state.files.length) {
@@ -356,23 +405,14 @@ async function reset() {
   }
   Object.assign(state, { files:[], nextId:1, session: null, report: null, sector: "auto", scenario: "current", attachment: null, history: [], busy: false });
   $("home-input").value = "";
-  $("home-input").style.height = "";
+  $("drawer-input").value = "";
   $("sample-picker").hidden = true;
   error();
   showView("chat");
 }
 
 $("home-form").onsubmit = event => { event.preventDefault(); send($("home-input")); };
-$("home-input").addEventListener("keydown", event => {
-  if (event.key === "Enter" && !event.shiftKey) {
-    event.preventDefault();
-    $("home-form").requestSubmit();
-  }
-});
-$("home-input").addEventListener("input", () => {
-  $("home-input").style.height = "auto";
-  $("home-input").style.height = Math.min($("home-input").scrollHeight, 180) + "px";
-});
+$("drawer-form").onsubmit = event => { event.preventDefault(); send($("drawer-input"), true); };
 for (const id of ["attach", "import-main"]) $(id).onclick = () => $("file-input").click();
 $("file-input").onchange = event => {
   const file = event.target.files[0];
@@ -395,18 +435,21 @@ $("sample-main").onclick = async () => {
   refresh();
 };
 $("sample-confirm").onclick = () => { if ($("sample-choice").value) attach({ name: $("sample-choice").value }); };
-$("back-chat").onclick = $("go-chat").onclick = () => showView("chat");
+$("back-chat").onclick = $("expand-drawer").onclick = () => showView("chat");
 $("open-dashboard").onclick = () => showView("dashboard");
+$("open-drawer").onclick = () => drawer(true);
+$("close-drawer").onclick = () => {
+  drawer(false);
+  $("open-drawer").focus({preventScroll:true});
+};
+$("drawer").onkeydown=event=>{
+  if(event.key==="Escape" && !event.isComposing) $("close-drawer").click();
+};
 $("new-top").onclick = $("new-chat").onclick = reset;
 $("history-active").onclick = () => showView("chat");
 $("theme").onclick = () => {
   root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
-  applyLang();
-};
-$("lang-toggle").onclick = () => {
-  state.lang = state.lang === "fr" ? "en" : "fr";
-  localStorage.setItem("dc-lang", state.lang);
-  refresh();
+  set("theme-label", root.dataset.theme === "dark" ? "Clair" : "Sombre");
 };
 document.querySelectorAll("[data-tab]").forEach(button => button.onclick = () => showTab(button.dataset.tab));
 $("report-top").onclick = () => showTab("report");
@@ -414,5 +457,19 @@ $("sector").onchange = $("scenario").onchange = updateReport;
 $("apply-mapping").onclick = applyMapping;
 $("export-clean").onclick = () => { window.location.href = api.exportUrl(state.session, state.scenario); };
 $("print").onclick = () => window.print();
+for(const id of ["home-input","drawer-input"]){
+  $(id).oninput=()=>{
+    const field=$(id);
+    field.style.height="auto";
+    field.style.height=Math.min(130,Math.max(44,field.scrollHeight))+"px";
+  };
+  $(id).onkeydown=event=>{
+    if(event.key==="Enter" && !event.shiftKey && !event.isComposing){
+      event.preventDefault();
+      if(!event.repeat) send($(id),id==="drawer-input");
+    }
+  };
+}
+library(state,activate,showView,refresh,root);
 api.status().then(data => { state.mode = data.mode; refresh(); }).catch(exception => error(exception.message));
 showView("chat");

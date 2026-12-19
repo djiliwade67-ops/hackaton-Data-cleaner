@@ -5,42 +5,28 @@ from datetime import datetime
 import pandas as pd
 
 FCFA = re.compile(r"\b(?:FCFA|CFA|XOF|XAF|F)\b", re.I)
-_ESPACES = re.compile(r"[\s\u202f\u00a0]")
-_ENTIER = re.compile(r"[+-]?\d+")
-_MILLIERS = re.compile(r"[+-]?[1-9]\d{0,2}(?:[.,]\d{3})+")
-_DECIMAL = re.compile(r"[+-]?\d+\.\d+")
-_HEURE = re.compile(r"[ T](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?$")
-_DMY_MDY = re.compile(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})")
-_ISO = re.compile(r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[ T]\d{2}:\d{2}:\d{2})?")
-_SEP_DATE = re.compile(r"[/.]")
-_VALS_VIDES = {"", "null", "none", "nan", "n/a", "na"}
 
 def texte_propre(valeur):
-    if isinstance(valeur, str):
-        texte = valeur.strip()
-        return pd.NA if texte.lower() in _VALS_VIDES else texte
-    if valeur is None or pd.isna(valeur):
+    if pd.isna(valeur):
         return pd.NA
     texte = str(valeur).strip()
-    return pd.NA if texte.lower() in _VALS_VIDES else texte
+    if texte.lower() in {"", "null", "none", "nan", "n/a", "na"}:
+        return pd.NA
+    return texte
 
 def nombre(valeur, fcfa=False):
     """Renvoie (nombre, statut). Un millier ambigu non confirmé reste manquant."""
-    if isinstance(valeur, str):
-        texte = valeur.strip()
-    elif valeur is None or pd.isna(valeur):
+    if pd.isna(valeur):
         return None, "absent"
-    else:
-        texte = str(valeur).strip()
-    if any(ch.isalpha() for ch in texte):
-        texte = FCFA.sub("", texte).strip()
-    texte = _ESPACES.sub("", texte)
-    if _ENTIER.fullmatch(texte):
+    texte = str(valeur).strip()
+    texte = FCFA.sub("", texte).strip()
+    texte = re.sub(r"[\s\u202f\u00a0]", "", texte)
+    if re.fullmatch(r"[+-]?\d+", texte):
         valeur = float(texte)
         return (valeur, "ok") if math.isfinite(valeur) and abs(valeur) <= 1e100 else (None, "invalide")
-    if _MILLIERS.fullmatch(texte):
+    if re.fullmatch(r"[+-]?\d{1,3}(?:[.,]\d{3})+", texte):
         if fcfa:
-            valeur = float(texte.replace(".", "").replace(",", ""))
+            valeur = float(re.sub(r"[.,]", "", texte))
             return (valeur, "convention_fcfa") if math.isfinite(valeur) and abs(valeur) <= 1e100 else (None, "invalide")
         return None, "ambigu"
     if "." in texte and "," in texte:
@@ -51,11 +37,13 @@ def nombre(valeur, fcfa=False):
         texte = texte.replace(milliers, "").replace(separateur, ".")
     else:
         texte = texte.replace(",", ".")
-    if not _DECIMAL.fullmatch(texte):
+    if not re.fullmatch(r"[+-]?\d+\.\d+", texte):
         return None, "invalide"
     valeur = float(texte)
     if not math.isfinite(valeur) or abs(valeur) > 1e100:
         return None, "invalide"
+    if fcfa and not valeur.is_integer():
+        return None, "ambigu"
     return valeur, "ok"
 
 MOIS = {}
@@ -68,28 +56,23 @@ MOIS.update(janv=1, fevr=2, juin=6, juil=7, juill=7, sept=9)
 MOIS.pop("jui", None)  # juin et juillet
 
 def sans_heure(texte):
-    return _HEURE.sub("", texte)
+    return re.sub(r"[ T](?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$", "", texte)
 
 def convention_date(serie):
     """Déduit jour/mois seulement si un exemple le démontre."""
     jour = mois = False
-    for v in serie.dropna().unique():
-        m = _DMY_MDY.fullmatch(sans_heure(str(v).strip()))
+    for v in serie.dropna():
+        m = re.fullmatch(r"(\d{1,2})[./-](\d{1,2})[./-]\d{4}", sans_heure(str(v).strip()))
         if m:
-            a, b, _ = map(int, m.groups())
+            a, b = map(int, m.groups())
             jour |= a > 12 and b <= 12
             mois |= b > 12 and a <= 12
-            if jour and mois:
-                return None
     return "DMY" if jour and not mois else "MDY" if mois and not jour else None
 
 def date(valeur, convention):
-    if isinstance(valeur, str):
-        texte = sans_heure(valeur.strip())
-    elif valeur is None or pd.isna(valeur):
+    if pd.isna(valeur):
         return pd.NaT, "absent"
-    else:
-        texte = sans_heure(str(valeur).strip())
+    texte = sans_heure(str(valeur).strip())
     if texte and any(c.isalpha() for c in texte):
         from .schema import normaliser
         morceaux = normaliser(texte).split("_")
@@ -98,8 +81,8 @@ def date(valeur, convention):
             jour,mois = (b,a) if a in MOIS else (a,b)
             if mois in MOIS and jour.isdigit() and len(jour)<=2 and an.isdigit() and len(an)==4:
                 texte = f"{an}-{MOIS[mois]}-{jour}"
-    if _ISO.fullmatch(texte):
-        texte = _SEP_DATE.sub("-", texte.replace("T"," "))
+    if re.fullmatch(r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:[ T]\d{2}:\d{2}:\d{2})?", texte):
+        texte = re.sub(r"[/.]", "-", texte.replace("T"," "))
         try:
             format_date = "%Y-%m-%d %H:%M:%S" if " " in texte else "%Y-%m-%d"
             valeur = datetime.strptime(texte, format_date)
@@ -107,7 +90,7 @@ def date(valeur, convention):
             return (pd.Timestamp(valeur), "ok") if 1678 <= valeur.year <= 2261 else (pd.NaT,"invalide")
         except ValueError:
             return pd.NaT, "invalide"
-    m = _DMY_MDY.fullmatch(texte)
+    m = re.fullmatch(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})", texte)
     if not m:
         return pd.NaT, "invalide"
     a,b,annee = map(int,m.groups())

@@ -64,6 +64,11 @@ def construire(df, donnees, r, dates):
                 "Vérifiez les tarifs récents sur les mêmes marchés avant de réviser un budget. Comparez toujours le même produit dans la même unité.",
                 "Chaque marché compte une fois par mois. Les cinq groupes les mieux couverts au maximum sont présentés, avec au moins trois marchés communs. Les prix nuls ou négatifs sont exclus.")
         sections[-1]["prices"] = prix
+        sections[-1]["comparison"] = {
+            "type":"bar","title":f"Prix médian · {x['product']}","unit":x["unit"],
+            "note":f"{x['markets']} marchés communs · {x['context']}".rstrip(" ·"),
+            "values":[{"label":mois,"value":valeur} for mois,valeur in zip(x["months"],[x["before"],x["after"]])]}
+
         lieu = "market_id" if "market_id" in df and df.market_id.notna().all() else "market"
         mois = df.date.dt.to_period("M")
         fin = mois.max()
@@ -155,3 +160,57 @@ def construire(df, donnees, r, dates):
                 f"Vérifiez les cellules vides et le format de « {col} » dans la source, puis comparez les résultats après correction.",
                 "Une valeur absente ne vaut pas zéro.")
     return sections
+
+
+def suivre_rapport(question,historique,rapport,d,scenario,selection):
+    """Retrouve la section calculée à partir de la question ou de l’action affichée."""
+    import re
+    from .groupements import INTRO, GRAPHE, CERCLE, grouper
+    from .requete import norm
+    q=norm(question)
+    visuel=re.fullmatch(INTRO+GRAPHE+r"(?: correspondant| de ces resultats)?",q)
+    axe=re.fullmatch(r"(?:et )?par (.+)",q)
+    precedent=next((norm(m["content"]) for m in reversed(historique) if m["role"]=="user"),"")
+    sujet=precedent if visuel or axe else q
+    for section in rapport.get("brief",[]):
+        if sujet not in {norm(section["question"]),norm(section["action"])}:
+            continue
+        if axe:
+            from .groupements import TITRES
+            from .requete import mesures
+            from .additivite import additive
+            nums=mesures(d)
+            options=[{"column":"count","label":"Nombre de lignes","detail":"Répartition des observations"}]
+            if nums:
+                for op in ("mean","median","sum","min","max"):
+                    if op=="sum" and not any(additive(c) for c in nums):
+                        continue
+                    options.append({"column":op,"label":TITRES[op],"detail":"Choisir ensuite une mesure"})
+            op=selection.get("operation")
+            if op not in {item["column"] for item in options}:
+                prompt="Quel calcul souhaitez-vous comparer sur le fichier actif ?"
+                return {"answer":prompt,"tools":[],"mode":"local","clarification":{
+                    "prompt":prompt,"kind":"operation","selection":{},"question":question,"options":options}}
+            if op!="count":
+                from .groupements import precision
+                possibles=[c for c in nums if op!="sum" or additive(c)]
+                if selection.get("measure") not in possibles:
+                    return precision(d,scenario,"measure",possibles,{"operation":op},question)
+            sujet="nombre de lignes" if op=="count" else TITRES[op]+" de "+selection["measure"]
+            return grouper("diagramme du "+sujet+" par "+axe[1],[],d,scenario,selection)
+        chart=section.get("comparison") or section.get("chart")
+        texte=section["fact"]
+        if section.get("prices"):
+            x=section["prices"][0]
+            texte+=f" La variation du prix médian est de {fr(x['change'])} %."
+        if visuel and not chart:
+            return None
+        if visuel and re.search(CERCLE,q):
+            texte+=" Ces valeurs ne sont pas des parts d’un même total. Je conserve la comparaison par période."
+        if section.get("prices"):
+            texte+="\n\nChaque marché compte une fois par mois. Seuls les prix positifs sont retenus."
+        elif section.get("limit"):
+            texte+="\n\n"+section["limit"]
+        return {"answer":texte,"mode":"local","tools":["consulter_rapport"],
+                "resolved_question":section["question"],"charts":[chart] if chart else []}
+    return None

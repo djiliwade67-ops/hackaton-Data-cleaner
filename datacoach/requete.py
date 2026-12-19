@@ -78,7 +78,7 @@ def filtrer(d,df,filters):
         df=df.loc[s.notna() & mask.fillna(False)]
     return df
 
-def requete(d,args,scenario="current"):
+def requete(d,args,scenario="current",*,chronologique=False):
     df=table(d,scenario)
     total=len(df)
     cats=dimensions(d)
@@ -130,7 +130,11 @@ def requete(d,args,scenario="current"):
     rows=[]
     if groups:
         groupby=used.groupby(groups,dropna=False)[key]
-        series=groupby.agg(agg).sort_values(ascending=ordre=="asc",kind="stable")
+        series=groupby.agg(agg)
+        if chronologique:
+            series=series.sort_index(ascending=False)
+        else:
+            series=series.sort_values(ascending=ordre=="asc",kind="stable")
         counts=groupby.size()
         for g,v in series.head(limit).items():
             labels=list(g) if isinstance(g,tuple) else [g]

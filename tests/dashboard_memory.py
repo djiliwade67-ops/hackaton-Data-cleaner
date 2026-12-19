@@ -1,0 +1,66 @@
+"""Parcours Edge avec deux imports fictifs et restauration après rechargement."""
+import os
+import sys
+from playwright.sync_api import sync_playwright, expect
+from run_frontend import lancer
+
+if len(sys.argv)==1:
+    lancer([sys.executable,__file__,"run"])
+else:
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(executable_path=os.environ["CHROMIUM_PATH"])
+        page=browser.new_page(viewport={"width":1366,"height":920})
+        page.set_default_timeout(6000)
+        page.on("pageerror",lambda e:print(e))
+        page.goto(os.environ["DATACOACH_URL"])
+        el=page.locator
+        for name in ("alpha.csv","beta.csv"):
+            if name=="beta.csv":
+                el("#back-chat").click()
+            el("#file-input").set_input_files({"name":name,"mimeType":"text/csv","buffer":b"produit,montant_total\nAlpha,10\nAlpha,20\nBeta,40\nBeta,50\n"})
+            el("#home-send").click()
+            expect(el("#back-chat")).to_be_visible()
+        el("#explore-open").click()
+        el("#explore-axis").select_option("produit")
+        el("#explore-value").select_option("Alpha")
+        expect(el("#explore-info")).to_contain_text("2 lignes")
+        expect(el("#metrics")).to_contain_text("30")
+        el("#metrics .dc-inspect").first.click()
+        expect(el("#kpi-sheet")).to_be_visible()
+        page.keyboard.press("Escape")
+        el("#explore-clear").click()
+        expect(el("#metrics")).to_contain_text("120")
+        el("#customize").click()
+        el("#drawer-input").fill("Adapte mon tableau de bord pour comparer les produits")
+        el("#drawer-input").press("Enter")
+        expect(el("#dashboard-summary")).to_contain_text("comparer les produits")
+        el("#open-drawer").click()
+        el("#drawer-input").fill("Graphique du nombre de lignes par produit")
+        el("#drawer-input").press("Enter")
+        el("#drawer-thread").get_by_text("Épingler au tableau de bord").last.click()
+        expect(el("#unpin")).to_be_visible()
+        el("#library").click()
+        el("#save-thread").click()
+        expect(el("#archive-info")).to_contain_text("Copie enregistrée")
+        page.reload()
+        el("#library").click()
+        el("#saved-list").get_by_text("Reprendre").click()
+        expect(el("#archive")).not_to_be_visible()
+        expect(el("#active-source option")).to_have_count(2)
+        expect(el("#full-thread .live-chat-charts")).to_have_count(1)
+        el("#home-input").fill("Et sur les autres fichiers ?")
+        el("#home-input").press("Enter")
+        expect(el("#full-thread .bot").last).to_contain_text("alpha.csv")
+        expect(el("#full-thread .bot").last).to_contain_text("4 relevés")
+        el("#open-dashboard").click()
+        expect(el("#unpin")).to_be_visible()
+        expect(el("#dashboard-summary")).to_contain_text("comparer les produits")
+        page.set_viewport_size({"width":390,"height":844})
+        expect(el("#library")).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        el("#library").click()
+        page.on("dialog",lambda dialog:dialog.accept())
+        el("#saved-list").get_by_text("Supprimer").click()
+        expect(el("#archive-info")).to_contain_text("supprimée")
+        browser.close()
+        print("Filtres, détail, graphique épinglé, sauvegarde et restauration multifichier OK")

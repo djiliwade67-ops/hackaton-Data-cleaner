@@ -43,7 +43,7 @@ def analyser(donnees, nom, secteur="auto", scenario="current", objectif=""):
             r["limits"].insert(0,"Le secteur choisi ne possède pas les mesures indispensables : résultats génériques seulement.")
     r = enrichir(r, df, donnees, profil)
     from .selection_kpi import selectionner
-    r.update(selectionner(donnees,objectif,scenario))
+    r.update(selectionner(donnees,objectif,scenario,profil))
     qualite = diagnostic(df, donnees)
     source = donnees.anomalies
     if scenario == "without":

@@ -1,6 +1,6 @@
 """Le modèle choisit des opérations autorisées, jamais des chiffres ni du code."""
 from .inference import exclue
-from .schema import groupe_autorise
+from .requete import dimensions
 
 OPERATIONS = {"comparaison", "evolution", "ratio", "contribution", "association"}
 
@@ -16,9 +16,7 @@ def catalogue(donnees):
         mesures.append({"column":col, "unit":donnees.unites.get(col,""),
                         "available":len(serie), "integer":bool(serie.mod(1).eq(0).all()),
                         "inferred":col in donnees.types_inferes})
-    groupes = [c for c in df if groupe_autorise(c) and not exclue(c)
-               and c not in donnees.numeriques and c not in donnees.dates
-               and 2 <= df[c].nunique() <= 30]
+    groupes = [c for c in dimensions(donnees) if 2 <= df[c].nunique() <= 30]
     dates = [c for c in donnees.dates if not exclue(c) and df[c].nunique() >= 2]
     return {"measures":mesures[:40], "groups":groupes[:20], "dates":dates[:10],
             "rows":len(df)}
