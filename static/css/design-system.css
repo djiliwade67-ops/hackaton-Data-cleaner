@@ -1,0 +1,261 @@
+/* ============================================================
+   DataCoach — Design System (skill: landing-page-design)
+   Partie 1 : Typographie (B1) et Espacement (B2)
+   Règles appliquées :
+   - Polices approuvées : Geist, Manrope, Geist Mono
+   - Jamais Inter, Roboto, Arial, Open Sans, Helvetica
+   - Pas d'italique nulle part
+   - Pas de gras au-delà de 600 (semibold)
+   - Pas de tirets dans le corps du texte
+   - text-wrap balance / pretty
+   - Tailles strictes sur l'échelle Tailwind
+   - Styles nommés : heading, title, body, button, caption
+   - Tokens d'espacement stricts (0 → 96 px)
+   ============================================================ */
+
+/* —— Polices approuvées (B1) —— */
+#dc-v3 {
+  font-family: "Geist", "Manrope", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+/* Geist Mono pour le code / données numériques uniquement */
+#dc-v3 code,
+#dc-v3 pre,
+#dc-v3 kbd,
+#dc-v3 .font-mono {
+  font-family: "Geist Mono", "Menlo", "Monaco", monospace;
+}
+
+/* —— Interdits (B1) —— */
+#dc-v3,
+#dc-v3 * {
+  font-style: normal !important; /* jamais d'italique */
+}
+
+/* Plafond de graisse : semibold (600) maximum, jamais 900/black */
+#dc-v3 strong,
+#dc-v3 b,
+#dc-v3 .font-bold,
+#dc-v3 [class*="font-900"],
+#dc-v3 [class*="font-black"] {
+  font-weight: 600 !important;
+}
+
+/* —— Tokens d'espacement (B2) —— */
+#dc-v3 {
+  --sp-0: 0px;
+  --sp-25: 2px;
+  --sp-50: 4px;
+  --sp-75: 8px;
+  --sp-100: 12px;
+  --sp-200: 16px;
+  --sp-300: 24px;
+  --sp-400: 32px;
+  --sp-500: 40px;
+  --sp-600: 48px;
+  --sp-700: 64px;
+  --sp-800: 80px;
+  --sp-900: 96px;
+}
+
+/* —— B1. Échelle de tailles Tailwind (uniquement ces valeurs) —— */
+#dc-v3 .text-xs   { font-size: 0.75rem; line-height: 1rem; }   /* 12px / 16px */
+#dc-v3 .text-sm   { font-size: 0.875rem; line-height: 1.25rem; } /* 14px / 20px */
+#dc-v3 .text-base { font-size: 1rem; line-height: 1.5rem; }     /* 16px / 24px */
+#dc-v3 .text-lg   { font-size: 1.125rem; line-height: 1.75rem; } /* 18px / 28px */
+#dc-v3 .text-xl   { font-size: 1.25rem; line-height: 1.75rem; } /* 20px / 28px */
+#dc-v3 .text-2xl  { font-size: 1.5rem; line-height: 2rem; }     /* 24px / 32px */
+#dc-v3 .text-3xl  { font-size: 1.875rem; line-height: 2.25rem; } /* 30px / 36px */
+#dc-v3 .text-4xl  { font-size: 2.25rem; line-height: 2.5rem; }  /* 36px / 40px */
+#dc-v3 .text-5xl  { font-size: 3rem; line-height: 1; }          /* 48px / 48px */
+#dc-v3 .text-6xl  { font-size: 3.75rem; line-height: 1; }       /* 60px / 60px */
+
+/* —— B1. Styles de texte nommés —— */
+
+/* Headings — pour titres de page et sections */
+#dc-v3 .heading-1 { font-size: 3.75rem; line-height: 1; font-weight: 600; letter-spacing: -0.02em; }
+#dc-v3 .heading-2 { font-size: 3rem; line-height: 1; font-weight: 600; letter-spacing: -0.02em; }
+#dc-v3 .heading-3 { font-size: 2.25rem; line-height: 2.25rem; font-weight: 600; letter-spacing: -0.01em; }
+#dc-v3 .heading-4 { font-size: 1.875rem; line-height: 2.25rem; font-weight: 600; letter-spacing: -0.01em; }
+#dc-v3 .heading-5 { font-size: 1.5rem; line-height: 2rem; font-weight: 600; }
+#dc-v3 .heading-6 { font-size: 1.25rem; line-height: 1.75rem; font-weight: 600; }
+
+/* Titles — pour titres de cartes, libellés, nav */
+#dc-v3 .title-1   { font-size: 1.25rem; line-height: 1.75rem; font-weight: 500; }
+#dc-v3 .title-2   { font-size: 1.125rem; line-height: 1.75rem; font-weight: 500; }
+#dc-v3 .title-3   { font-size: 1rem; line-height: 1.5rem; font-weight: 500; }
+#dc-v3 .title-4   { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
+#dc-v3 .title-5   { font-size: 0.75rem; line-height: 1rem; font-weight: 500; }
+
+/* Body — pour le texte courant */
+#dc-v3 .body-1    { font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
+#dc-v3 .body-2    { font-size: 1rem; line-height: 1.5rem; font-weight: 500; }
+#dc-v3 .body-3    { font-size: 1rem; line-height: 1.5rem; font-weight: 400; }
+#dc-v3 .body-4    { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; }
+#dc-v3 .body-5    { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
+#dc-v3 .body-6    { font-size: 0.875rem; line-height: 1.25rem; font-weight: 400; }
+
+/* Button — uniquement dans les boutons */
+#dc-v3 .button-lg { font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; }
+#dc-v3 .button-md { font-size: 1rem; line-height: 1.5rem; font-weight: 600; }
+#dc-v3 .button-sm { font-size: 0.875rem; line-height: 1.25rem; font-weight: 600; }
+#dc-v3 .button-xs { font-size: 0.75rem; line-height: 1rem; font-weight: 600; }
+
+/* Caption — métadonnées, aide, badges, timestamps */
+#dc-v3 .caption-1 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; }
+#dc-v3 .caption-2 { font-size: 0.875rem; line-height: 1.25rem; font-weight: 400; }
+#dc-v3 .caption-3 { font-size: 0.75rem; line-height: 1rem; font-weight: 600; }
+#dc-v3 .caption-4 { font-size: 0.75rem; line-height: 1rem; font-weight: 500; }
+#dc-v3 .caption-5 { font-size: 0.75rem; line-height: 1rem; font-weight: 400; }
+
+/* —— B1. Règles de copie —— */
+#dc-v3 {
+  hyphens: none !important; /* pas de tirets dans le corps */
+}
+#dc-v3 p,
+#dc-v3 li,
+#dc-v3 .dc-advice,
+#dc-v3 .dc-response-title {
+  text-wrap: pretty; /* pas de mots orphelins dans le corps */
+}
+#dc-v3 h1,
+#dc-v3 h2,
+#dc-v3 h3,
+#dc-v3 h4,
+#dc-v3 .heading-1,
+#dc-v3 .heading-2,
+#dc-v3 .heading-3,
+#dc-v3 .dc-response-title {
+  text-wrap: balance; /* titres équilibrés */
+}
+
+/* —— B3. Corner radius (Tailwind) + formule imbriquée —— */
+#dc-v3 {
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  --radius-3xl: 16px;
+  --radius-full: 9999px;
+}
+#dc-v3 .rounded-sm  { border-radius: var(--radius-sm); }
+#dc-v3 .rounded-md  { border-radius: var(--radius-md); }
+#dc-v3 .rounded-lg  { border-radius: var(--radius-lg); }
+#dc-v3 .rounded-xl  { border-radius: var(--radius-xl); }
+#dc-v3 .rounded-2xl { border-radius: var(--radius-2xl); }
+#dc-v3 .rounded-3xl { border-radius: var(--radius-3xl); }
+#dc-v3 .rounded-full { border-radius: var(--radius-full); }
+
+/* Formule imbriquée : inner = outer − gap (quand gap < 32px et résultat > 2) */
+/* Appliquée manuellement sur les éléments imbriqués via classes utilitaires */
+
+/* —— B4. Bordures et arrière-plans —— */
+/* Jamais de bordure sur un seul côté ; toujours tout autour ou pas du tout */
+#dc-v3 .border-full   { border-style: solid; }
+#dc-v3 .border-single { border-style: none !important; }
+#dc-v3 .border-t-only { border-top-width: 0 !important; border-bottom-width: 0 !important; border-left-width: 0 !important; border-right-width: 0 !important; }
+
+/* Jamais de dégradé dans les arrière-plans (sauf texte du hero, voir B5) */
+#dc-v3 .bg-flat {
+  background-image: none !important;
+  background-color: inherit !important;
+}
+
+/* —— B5. Hero section —— */
+/* Dégradé autorisé uniquement sur le texte du titre, jamais sur le fond */
+#dc-v3 .hero-gradient-text {
+  background: linear-gradient(to right, var(--ink), #666666);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+#dc-v3 [data-theme=dark] .hero-gradient-text {
+  background: linear-gradient(to right, #FFFFFF, #9B9B9B);
+}
+
+/* —— B5. Hero : max-width 680px, ligne de rupture significative —— */
+#dc-v3 .hero-copy {
+  max-width: 680px;
+  margin: 0 auto var(--sp-500);
+  text-align: center;
+}
+#dc-v3 .hero-copy h1 {
+  margin: 0 0 var(--sp-200);
+}
+#dc-v3 .hero-copy p {
+  margin: 0 0 var(--sp-400);
+  color: var(--muted);
+}
+
+/* —— Boutons avec rayons cohérents (B3) —— */
+#dc-v3 .dc-entry-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-100);
+  max-width: 420px;
+  margin: 0 auto var(--sp-700);
+}
+#dc-v3 .dc-entry-actions .v3-button {
+  width: 100%;
+  padding: var(--sp-100) var(--sp-200);
+  border-radius: var(--radius-xl) !important;
+  border: none !important;
+  font-weight: 600 !important;
+  font-size: 1rem !important;
+  line-height: 1.5rem !important;
+  transition: none !important;
+}
+#dc-v3 .dc-entry-actions .v5-starter-featured {
+  background: var(--chat-ink) !important;
+  color: #fff !important;
+}
+#dc-v3 .dc-entry-actions .v5-starter:not(.v5-starter-featured) {
+  background: #fff !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line) !important;
+}
+
+/* —— Utilitaires d'espacement appliquables —— */
+#dc-v3 .sp-0   { margin: var(--sp-0);   padding: var(--sp-0);   }
+#dc-v3 .sp-25  { margin: var(--sp-25);  padding: var(--sp-25);  }
+#dc-v3 .sp-50  { margin: var(--sp-50);  padding: var(--sp-50);  }
+#dc-v3 .sp-75  { margin: var(--sp-75);  padding: var(--sp-75);  }
+#dc-v3 .sp-100 { margin: var(--sp-100); padding: var(--sp-100); }
+#dc-v3 .sp-200 { margin: var(--sp-200); padding: var(--sp-200); }
+#dc-v3 .sp-300 { margin: var(--sp-300); padding: var(--sp-300); }
+#dc-v3 .sp-400 { margin: var(--sp-400); padding: var(--sp-400); }
+#dc-v3 .sp-500 { margin: var(--sp-500); padding: var(--sp-500); }
+#dc-v3 .sp-600 { margin: var(--sp-600); padding: var(--sp-600); }
+#dc-v3 .sp-700 { margin: var(--sp-700); padding: var(--sp-700); }
+#dc-v3 .sp-800 { margin: var(--sp-800); padding: var(--sp-800); }
+#dc-v3 .sp-900 { margin: var(--sp-900); padding: var(--sp-900); }
+
+/* Espacement directionnel ciblé (ex: pt-300 = padding-top) */
+#dc-v3 .pt-100 { padding-top: var(--sp-100); }
+#dc-v3 .pt-200 { padding-top: var(--sp-200); }
+#dc-v3 .pt-300 { padding-top: var(--sp-300); }
+#dc-v3 .pt-400 { padding-top: var(--sp-400); }
+#dc-v3 .pt-500 { padding-top: var(--sp-500); }
+#dc-v3 .pb-100 { padding-bottom: var(--sp-100); }
+#dc-v3 .pb-200 { padding-bottom: var(--sp-200); }
+#dc-v3 .pb-300 { padding-bottom: var(--sp-300); }
+#dc-v3 .pb-400 { padding-bottom: var(--sp-400); }
+#dc-v3 .pb-500 { padding-bottom: var(--sp-500); }
+#dc-v3 .pl-200 { padding-left: var(--sp-200); }
+#dc-v3 .pr-200 { padding-right: var(--sp-200); }
+#dc-v3 .mb-200 { margin-bottom: var(--sp-200); }
+#dc-v3 .mb-300 { margin-bottom: var(--sp-300); }
+#dc-v3 .mb-400 { margin-bottom: var(--sp-400); }
+#dc-v3 .mt-200 { margin-top: var(--sp-200); }
+#dc-v3 .mt-300 { margin-top: var(--sp-300); }
+#dc-v3 .mt-400 { margin-top: var(--sp-400); }
+
+/* —— Gap (espacement entre enfants flex/grid) —— */
+#dc-v3 .gap-50  { gap: var(--sp-50);  }
+#dc-v3 .gap-75  { gap: var(--sp-75);  }
+#dc-v3 .gap-100 { gap: var(--sp-100); }
+#dc-v3 .gap-200 { gap: var(--sp-200); }
+#dc-v3 .gap-300 { gap: var(--sp-300); }
+#dc-v3 .gap-400 { gap: var(--sp-400); }
+#dc-v3 .gap-500 { gap: var(--sp-500); }
