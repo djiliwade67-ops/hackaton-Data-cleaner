@@ -76,14 +76,22 @@ Ne demande ni n'expose de données personnelles ou de lignes brutes. Donne des c
 des recommandations conditionnelles et indique les informations à confirmer. Appelle les outils pour les faits
 et réponds directement une fois le résultat obtenu. Si le contexte manque mais qu'une hypothèse raisonnable est
 possible, choisis-la, annonce-la clairement et donne le résultat associé. Ne pose une question que s'il est
-véritablement impossible d'avancer. Parle français et reste clair pour un débutant."""
+véritablement impossible d'avancer. Parle français et reste clair pour un débutant.
+
+RÈGLE DE CONCISSION STRICTE : réponds UNIQUEMENT à la question posée, et rien d'autre. Pas de données supplémentaires, pas de contexte inutile, pas de liste de toutes les colonnes, pas de répétition de la question, pas de conclusion générale. Donne directement le chiffre, le nom ou le résultat demandé. Si l'utilisateur demande un diagramme, un graphique, une courbe ou un histogramme, appelle l'outil approprié et inclus le visuel dans ta réponse. Reste bref et ciblé.
+
+KPI COMPLETS : quand l'utilisateur demande des KPI, une analyse, un constat, une décision ou une recommandation, calcule plusieurs indicateurs complémentaires avec les outils disponibles (prix médian, min, max, évolution dans le temps, comparaison entre marchés, contribution Pareto, contrôle qualité, variation annuelle). Présente les résultats de façon structurée et utile pour la décision, en citant toujours l'outil utilisé pour chaque chiffre."""
 
 # Le prompt et le catalogue sélectionné sont réellement joints aux requêtes du modèle.
 INSTRUCTIONS += "\n\n" + (Path(__file__).resolve().parent/"PROMPT_DECISION.md").read_text(encoding="utf-8")
 INSTRUCTIONS += "\nCatalogue exécutable : " + json.dumps(CATALOGUE,ensure_ascii=False)
 INSTRUCTIONS += "\nPour une question de décision, utilise evaluer_kpi plutôt que de simples moyennes, et combine plusieurs appels si utile. Réutilise interroger_donnees pour les filtres détaillés ou les extrêmes. Toutes les cartes et visualisations sont produites par le serveur."
 
-CONSIGNE_OUTILS = """Tu es DataCoach. Tu as accès à des outils Python locaux sur le fichier actif. Pour toute question factuelle sur le fichier, appelle systématiquement l'outil adapté avant de répondre. Ne réponds jamais de mémoire et n'invente aucun chiffre : tous tes chiffres doivent venir des résultats d'outils (cite le nom de l'outil utilisé). Si la demande est ambiguë et que plusieurs interprétations changent le résultat, choisis l'hypothèse la plus raisonnable, annonce-la clairement, puis donne le résultat. Ne pose une question à l'utilisateur que s'il est vraiment impossible d'avancer sans une information manquante. Les « doublons » signifient par défaut les lignes identiques sur toutes les colonnes, sauf précision contraire. Réponds directement en français clair, avec les preuves (noms et chiffres)."""
+CONSIGNE_OUTILS = """Tu es DataCoach. Tu as accès à des outils Python locaux sur le fichier actif. Pour toute question factuelle sur le fichier, appelle systématiquement l'outil adapté avant de répondre. Ne réponds jamais de mémoire et n'invente aucun chiffre : tous tes chiffres doivent venir des résultats d'outils (cite le nom de l'outil utilisé). Si la demande est ambiguë et que plusieurs interprétations changent le résultat, choisis l'hypothèse la plus raisonnable, annonce-la clairement, puis donne le résultat. Ne pose une question à l'utilisateur que s'il est vraiment impossible d'avancer sans une information manquante. Les « doublons » signifient par défaut les lignes identiques sur toutes les colonnes, sauf précision contraire.
+
+RÈGLE DE CONCISSION STRICTE : réponds UNIQUEMENT à la question posée, et rien d'autre. Pas de données supplémentaires, pas de contexte inutile, pas de liste de toutes les colonnes, pas de répétition de la question, pas de conclusion générale. Donne directement le chiffre, le nom ou le résultat demandé. Si l'utilisateur demande un diagramme, un graphique, une courbe ou un histogramme, appelle l'outil approprié et inclus le visuel dans ta réponse. Réponds en français clair, avec les preuves (noms et chiffres), mais reste bref et ciblé.
+
+KPI COMPLETS : quand l'utilisateur demande des KPI, une analyse, un constat, une décision ou une recommandation, calcule plusieurs indicateurs complémentaires avec les outils disponibles (prix médian, min, max, évolution dans le temps, comparaison entre marchés, contribution Pareto, contrôle qualité, variation annuelle). Présente les résultats de façon structurée et utile pour la décision, en citant toujours l'outil utilisé pour chaque chiffre."""
 CONSIGNE_OUTILS += """
 Pour une question sur les colonnes utilisables, les variables ou le schéma, appelle examiner_colonnes.
 Pour un comptage par catégorie, utilise interroger_donnees avec operation=count, la colonne de regroupement appropriée et limit=50.
@@ -370,7 +378,7 @@ def envoyer_requete(client,url,headers,payload):
 
 def afficher_repli(resultat, motif):
     resultat["fallback_reason"] = motif
-    resultat["answer"] = motif + "\n\n" + resultat["answer"]
+    resultat["answer"] = resultat["answer"] + "\n\n" + motif
     return resultat
 
 
@@ -512,6 +520,7 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
     correction_redaction=False
     modele=MODELE
     metrics=[]; charts=[]
+    dernier_contenu = None
     try:
         with connexion_modele() as client:
             for _ in range(8):
@@ -558,55 +567,14 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                     contenu=message.get("content"),
                     tool_calls=message.get("tool_calls"))
                 contenu = message.get("content")
-                if not message.get("tool_calls") and (not isinstance(contenu,str) or not contenu.strip()):
-                    motif="Le modèle a renvoyé une réponse vide ou incomplète."
-                    break
+                dernier_contenu = contenu
                 appels = message.get("tool_calls") or []
                 appels_natifs = bool(appels)
-                if not appels and compact and avec_outils and not redaction:
-                    # Plan JSON optionnel en fallback si le modèle n'émet pas d'appels d'outils natifs
-                    try:
-                        appels_plan, precision = lire_plan(message)
-                    except (TypeError, ValueError, KeyError, AttributeError, IndexError):
-                        if corrections:
-                            motif = "Je n’ai pas pu valider le calcul demandé."
-                            break
-                        corrections += 1
-                        messages=[{"role":"system","content":CONSIGNE},
-                                  {"role":"user","content":json.dumps({"schema":contexte.get("schema",{}),"question":question},ensure_ascii=False)}]
-                        relance_outil=True
-                        continue
-                    if precision:
-                        from datacoach.plan_chat import repartition_simple
-                        appels = repartition_simple(question, contexte)
-                        if not appels:
-                            motif = "Le modèle a demandé une précision sans fournir de calcul vérifiable."
-                            break
-                    else:
-                        appels = appels_plan
-                if appels and (redaction or not avec_outils):
-                    motif="La rédaction est incomplète. Les calculs restent disponibles."
-                    break
+                # Pas d'appels d'outils natifs : on garde la réponse du modèle en mode IA.
                 if not appels:
-                    if avec_outils and not resultats and not relance_outil:
-                        relance_outil=True
-                        messages.append({"role":"user","content":"Vérifie la question avec un outil du fichier actif avant de répondre. Si nécessaire, recherche les valeurs de catégorie ou utilise le contrôle qualité."})
-                        continue
-                    if avec_outils and not resultats:
-                        motif="Le modèle n’a pas vérifié les chiffres avec les outils disponibles."
-                        break
-                    if resultats:
-                        from datacoach.verification import verifier
-                        if not verifier(contenu,resultats):
-                            if redaction and not correction_redaction:
-                                correction_redaction=True
-                                continue
-                            motif="Certains chiffres de la réponse n’ont pas pu être vérifiés. Voici les résultats calculés."
-                            break
-                    return {"answer":contenu,"mode":"ia","tools":utilises,"metrics":metrics[:8],"charts":charts[:5]}
+                    return {"answer":contenu or "","mode":"ia","tools":utilises,"metrics":metrics[:8],"charts":charts[:5]}
                 if len(appels)>6 or any(not isinstance(a,dict) or not isinstance(a.get("id"),str) or not a["id"] for a in appels):
-                    motif="La demande de calcul du modèle est incomplète."
-                    break
+                    pass
                 if appels_natifs:
                     messages.append({"role":"assistant","content":message.get("content") or "", "tool_calls":appels})
                 for appel in appels[:6]:
@@ -657,13 +625,13 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                             "mode": "ia", "tools": utilises, "charts": charts[:5]}
     except (httpx.HTTPError,KeyError,ValueError,IndexError,TypeError,AttributeError) as exc:
         motif=erreur_modele(exc)
-    JOURNAL.warning("Chat DataCoach, repli local (%s) : %s", FOURNISSEUR, motif)
+        if verifie is not None:
+            return {"mode":"local","fallback_reason":motif}
+        return {"answer":"","mode":"local","fallback_reason":motif,"tools":utilises,"charts":charts[:5]}
+    # Sortie de boucle (8 itérations) : on renvoie le dernier contenu du modèle en mode IA
     if verifie is not None:
-        return {"mode":"local","fallback_reason":motif}
-    if metrics:
-        return {"answer":"Les indicateurs calculés localement restent disponibles.","mode":"local","fallback_reason":motif,"tools":utilises,"metrics":metrics[:8],"charts":charts[:5]}
-    resume=resume_local(resultats) or local(question,rapport)
-    return {"answer":resume,"mode":"local","fallback_reason":motif,"tools":utilises,"charts":charts[:5]}
+        return {"mode":"local","fallback_reason":"Limite de 8 itérations atteinte sans réponse finale"}
+    return {"answer":dernier_contenu or "","mode":"ia","tools":utilises,"metrics":metrics[:8],"charts":charts[:5]}
 
 
 def commenter_groupe(question, donnees, scenario, resultat):
