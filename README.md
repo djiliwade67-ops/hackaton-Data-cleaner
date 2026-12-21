@@ -131,11 +131,22 @@ les questions libres complexes et l'interface indique « Mode local ».
 Pour exploiter des questions libres, connecter un modèle compatible avec les
 appels d'outils. Copier `.env.exemple` en `.env`, puis modifier le fichier.
 
+Pour DeepSeek (clé API personnelle) :
+
+```dotenv
+FOURNISSEUR=deepseek
+MODELE=deepseek-flash
+DEEPSEEK_API_KEY=votre_cle
+```
+
+DeepSeek Flash utilise les appels d'outils locaux de DataCoach avec le mode de
+raisonnement désactivé pour limiter la latence et la consommation de jetons.
+
 Pour Groq (clé personnelle, modèle disponible pour votre compte) :
 
 ```dotenv
 FOURNISSEUR=groq
-MODELE=openai/gpt-oss-20b
+MODELE=qwen/qwen3.8-27b
 GROQ_API_KEY=votre_cle
 ```
 

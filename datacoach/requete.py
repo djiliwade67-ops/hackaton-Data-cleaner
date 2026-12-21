@@ -89,7 +89,7 @@ def requete(d,args,scenario="current",*,chronologique=False):
     groups=args.get("groups",[])
     filters=args.get("filters",[])
     dategrain=args.get("date_grain","day")
-    limit=args.get("limit",10)
+    limit=args.get("limit",50 if dategrain=="auto" else 10)
     ordre=args.get("order","asc" if op=="min" else "desc")
     if op not in {"min","max","mean","median","sum","count","distinct_count"}:
         raise ValueError("Opération inconnue.")
@@ -99,12 +99,23 @@ def requete(d,args,scenario="current",*,chronologique=False):
         if measure not in cats+nums+dates: raise ValueError("Colonne inconnue.")
     elif op!="count" and measure not in nums: raise ValueError("Mesure inconnue.")
     elif op=="count" and measure is not None and measure not in cats+nums+dates: raise ValueError("Colonne inconnue.")
-    if not isinstance(filters,list) or len(filters)>8 or not isinstance(limit,int) or not 1<=limit<=50 or ordre not in {"asc","desc"} or dategrain not in {"day","month","year"}:
+    if not isinstance(filters,list) or len(filters)>8 or not isinstance(limit,int) or not 1<=limit<=50 or ordre not in {"asc","desc","chronological"} or dategrain not in {"day","month","year","auto"}:
         raise ValueError("Filtres, tri, limite ou granularité invalides.")
     if op == "sum":
         exiger_additive(measure)
     df=filtrer(d,df,filters)
     filtered=len(df)
+    groupes_dates=[c for c in groups if c in dates]
+    if dategrain=="auto":
+        # Choisir une granularité couvrant autant que possible toute la période observée.
+        dategrain="month"
+        if any(df[c].dt.to_period("M").nunique()>limit for c in groupes_dates):
+            dategrain="year"
+        chronologique=bool(groupes_dates)
+    if ordre=="chronological":
+        if not groupes_dates:
+            raise ValueError("Le tri chronologique nécessite un regroupement par date.")
+        chronologique=True
     # Ne mélange pas des unités, devises ou types de prix différents sans avertissement.
     context={}
     for c in cats:
@@ -136,7 +147,10 @@ def requete(d,args,scenario="current",*,chronologique=False):
         else:
             series=series.sort_values(ascending=ordre=="asc",kind="stable")
         counts=groupby.size()
-        for g,v in series.head(limit).items():
+        extrait=series.head(limit)
+        if chronologique:
+            extrait=extrait.sort_index()
+        for g,v in extrait.items():
             labels=list(g) if isinstance(g,tuple) else [g]
             rows.append({"group":dict(zip(groups,labels)),"value":float(v),"used":int(counts.loc[g])})
         n=len(series)
@@ -147,6 +161,7 @@ def requete(d,args,scenario="current",*,chronologique=False):
     return {"operation":op,"measure":measure,"unit":d.unites.get(measure,""),"groups":groups,"rows":rows,
             "matched":filtered,"excluded":filtered-len(used),"source_rows":total,"groups_total":n,
             "truncated":n>limit,"first_value_ties":ties,"context":context,"date_grain":dategrain,
+            "chronological":chronologique,"observations_used":len(used),
             "note":"Calcul local sur le fichier actif; dates à la granularité choisie, données manquantes exclues."}
 
 def desc(nom,description,props,required):
@@ -157,10 +172,10 @@ STR={"type":"string"}
 def enum(values): return {"type":"string","enum":values}
 OUTILS_REQUETE=[
     desc("rechercher_categorie","Recherche les valeurs exactes d'une catégorie par texte (accents et casse ignorés), sur le fichier actif.",{"column":STR,"query":STR},["column","query"]),
-    desc("interroger_donnees","Calcule sur toutes les lignes du fichier actif: filtres texte/nombres/dates, agrégats et classement. Pour un minimum contextualisé par lieu et date, operation=min, groups=[lieu,date], order=asc, date_grain=day. Retourne les premiers groupes et les ex æquo, sans demander le fichier à nouveau.",{
+    desc("interroger_donnees","Calcule sur toutes les lignes du fichier actif: filtres, agrégats et classement. Pour le nombre de relevés dans le temps, operation=count, groups=[colonne date], date_grain=auto, order=chronological, limit=50. Pour une granularité explicitement demandée, utilise day, month ou year. Pour un minimum contextualisé par lieu et date, operation=min, groups=[lieu,date], order=asc, date_grain=day.",{
         "operation":enum(["min","max","mean","median","sum","count","distinct_count"]),
         "measure":STR,"groups":{"type":"array","items":STR},
         "filters":{"type":"array","items":{"type":"object","properties":{"column":STR,"operator":enum(["eq","ne","contains","gt","ge","lt","le"]),"value":STR},"required":["column","operator","value"],"additionalProperties":False}},
-        "order":enum(["asc","desc"]),"limit":{"type":"integer"},"date_grain":enum(["day","month","year"])
+        "order":enum(["asc","desc","chronological"]),"limit":{"type":"integer"},"date_grain":enum(["day","month","year","auto"])
     },["operation"])
 ]

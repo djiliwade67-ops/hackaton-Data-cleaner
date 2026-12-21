@@ -19,7 +19,7 @@ def verifier(texte,preuves):
         if isinstance(v,dict):
             for k,x in v.items():
                 if k not in {"limit","offset","filters","order","parametres","id"}:
-                    ajouter(x,v.get("unit")=="%" or "percent" in k or "pct" in k or "share" in k or "part" in k)
+                    ajouter(x,v.get("unit")=="%" or k=="coverage" or "percent" in k or "pct" in k or "share" in k or "part" in k)
         elif isinstance(v,list):
             for x in v:
                 ajouter(x,pct)

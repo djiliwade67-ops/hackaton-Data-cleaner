@@ -1,5 +1,6 @@
 """API FastAPI : import réel, analyse, scénario, conversation et export."""
 from pathlib import Path
+from contextlib import asynccontextmanager
 from typing import Literal
 from io import StringIO
 import csv
@@ -21,7 +22,19 @@ from datacoach import sessions
 from datacoach.routes_analyse import router
 
 RACINE=Path(__file__).resolve().parent
-app=FastAPI(title="DataCoach",version="2.3.0")
+
+
+@asynccontextmanager
+async def duree_de_vie(app):
+    with agent.creer_client_modele() as client:
+        agent.client_partage=client
+        try:
+            yield
+        finally:
+            agent.client_partage=None
+
+
+app=FastAPI(title="DataCoach",version="2.3.0",lifespan=duree_de_vie)
 app.include_router(router)
 app.mount("/static",StaticFiles(directory=RACINE/"static"),name="static")
 
@@ -121,6 +134,19 @@ def chat(demande:Chat):
     if demande.scenario not in {"current","without"}:
         raise HTTPException(400,"Scénario inconnu.")
     historique=[x.model_dump(exclude_none=True) for x in demande.historique]
+    reponse_ia=None
+    r=None
+    if s and not demande.local_only and agent.pret():
+        selection=demande.selection.model_dump(exclude_none=True) if demande.selection else None
+        try:
+            r=analyser(s.donnees,s.nom,demande.secteur,demande.scenario,s.objectif)
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from exc
+        # Pour une demande ordinaire, le modèle sélectionne les outils avant toute
+        # tentative de résolution locale. Les calculs locaux restent le secours.
+        reponse_ia=agent.repondre(demande.message,historique,s.donnees,r,demande.scenario,selection=selection)
+        if reponse_ia["mode"]=="ia" or reponse_ia.get("tools") or reponse_ia.get("social"):
+            return reponse_ia
     if s:
         from datacoach.groupements import grouper
         from datacoach.enquete import enqueter
@@ -132,9 +158,9 @@ def chat(demande:Chat):
         if resultat is None:
             resultat=grouper(demande.message,historique,s.donnees,demande.scenario,selection)
         if resultat is not None:
-            if demande.local_only:
-                return resultat
-            return agent.commenter_groupe(demande.message,s.donnees,demande.scenario,resultat)
+            if reponse_ia and reponse_ia.get("fallback_reason"):
+                agent.afficher_repli(resultat,reponse_ia["fallback_reason"])
+            return resultat
     from datacoach.priorites import demande_conseil, conseiller
     if demande.local_only and s and demande_conseil(demande.message):
         try:
@@ -159,7 +185,8 @@ def chat(demande:Chat):
         return {"answer":resultat or "Je ne trouve pas de calcul fiable pour cette question sur ce fichier.",
                 "mode":"local","analysis":plan or None,"tools":["interroger_donnees"] if resultat else []}
     try:
-        r=analyser(s.donnees,s.nom,demande.secteur,demande.scenario,s.objectif) if s else None
+        if r is None:
+            r=analyser(s.donnees,s.nom,demande.secteur,demande.scenario,s.objectif) if s else None
     except ValueError as exc:
         raise HTTPException(400,str(exc)) from exc
     if s:
@@ -169,7 +196,11 @@ def chat(demande:Chat):
             from datacoach.suivi import regularite
             suivi=regularite(demande.message,s.donnees,demande.scenario,selection or {})
         if suivi:
+            if reponse_ia and reponse_ia.get("fallback_reason"):
+                agent.afficher_repli(suivi,reponse_ia["fallback_reason"])
             return suivi
+    if reponse_ia is not None:
+        return reponse_ia
     return agent.repondre(demande.message,historique,s.donnees if s else None,r,demande.scenario)
 
 @app.delete("/api/fichier")

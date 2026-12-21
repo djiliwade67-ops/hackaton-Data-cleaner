@@ -27,7 +27,9 @@ class Redaction(unittest.TestCase):
     def setUp(self):
         self.d=preparer(lire("confidentiel.csv",b"statut_commande,montant_commande\nlivree,10\nlivree,30\nen cours,50\n"))
         self.r=analyser(self.d,"confidentiel.csv")
-        for contexte in [patch.dict(os.environ,GROQ_API_KEY="test"),patch.object(agent,"FOURNISSEUR","groq")]:
+        for contexte in [patch.dict(os.environ,GROQ_API_KEY="test"),patch.object(agent,"FOURNISSEUR","groq"),
+                         patch.object(agent,"MODELE","qwen/qwen3.8-27b"),
+                         patch.object(agent,"MODELE_SECOURS","openai/gpt-oss-120b")]:
             contexte.start()
             self.addCleanup(contexte.stop)
 
@@ -42,7 +44,7 @@ class Redaction(unittest.TestCase):
     def test_priorite_modele_et_secours(self):
         with patch("agent.httpx.Client") as client:
             post=client.return_value.__enter__.return_value.post
-            post.side_effect=[appel(),reponse(200,{"content":"Analyse des commandes."}),reponse(429)]
+            post.side_effect=[appel(),reponse(200,{"content":"Analyse des commandes."}),reponse(429),reponse(429)]
             q="Par où commencer ?"
             r=agent.repondre(q,[],self.d,self.r)
             self.assertEqual(r["mode"],"ia")
@@ -51,11 +53,47 @@ class Redaction(unittest.TestCase):
             self.assertEqual(secours["mode"],"local")
             self.assertIn("consulter_rapport",secours["tools"])
 
+    def test_quota_reessaie_modele_ia(self):
+        with patch.object(agent,"MODELE","qwen/qwen3.8-27b"),patch.object(agent,"MODELE_SECOURS","openai/gpt-oss-120b"):
+            r,calls=self.dialogue([appel(),reponse(429),reponse(200,{"content":"Les livraisons dominent."})])
+        self.assertEqual(r["mode"],"ia")
+        self.assertEqual(calls[-1]["model"],"openai/gpt-oss-120b")
+        self.assertTrue(r["charts"])
+
+    def test_coupure_reseau_reessaie_sans_rejouer_calcul(self):
+        with patch("agent.time.sleep"),patch("agent.executer",wraps=agent.executer) as executer:
+            r,calls=self.dialogue([appel(),httpx.ConnectError("getaddrinfo failed"),
+                                   reponse(200,{"content":"Les livraisons dominent."})])
+        self.assertEqual(r["mode"],"ia")
+        self.assertEqual(calls[1],calls[2])
+        executer.assert_called_once()
+        self.assertTrue(r["charts"])
+
+    def test_dns_indisponible_message_precis(self):
+        with patch("agent.time.sleep"):
+            r,calls=self.dialogue([httpx.ConnectError("getaddrinfo failed"),httpx.ConnectError("getaddrinfo failed")])
+        self.assertEqual(r["mode"],"local")
+        self.assertIn("DNS",r["fallback_reason"])
+        self.assertEqual(len(calls),2)
+
+    def test_delai_connexion_distinct_du_delai_reponse(self):
+        self.assertIn("connexion HTTPS",agent.erreur_modele(httpx.ConnectTimeout("test")))
+        self.assertIn("pas répondu",agent.erreur_modele(httpx.ReadTimeout("test")))
+
     def test_invention_rejetee(self):
-        r,_=self.dialogue([appel(),reponse(200,{"content":"Il y a 98765 commandes."})])
+        mauvais=reponse(200,{"content":"Il y a 98765 commandes."})
+        r,_=self.dialogue([appel(),mauvais,mauvais])
         self.assertEqual(r["mode"],"local")
         self.assertNotIn("98765",r["answer"])
         self.assertTrue(r["charts"])
+
+    def test_redaction_corrigee_garde_priorite_ia(self):
+        r,calls=self.dialogue([appel(),reponse(200,{"content":"Il y a 98765 commandes."}),
+                               reponse(200,{"content":"Les livraisons dominent."})])
+        self.assertEqual(r["mode"],"ia")
+        self.assertEqual(len(calls),3)
+        self.assertTrue(r["charts"])
+        self.assertNotIn("98765",r["answer"])
 
     def test_graphique_intact(self):
         from datacoach.groupements import grouper
@@ -71,12 +109,36 @@ class Redaction(unittest.TestCase):
                 self.assertEqual("Deux livraisons." in r["answer"],mode=="ia")
                 self.assertNotIn("tools",post.call_args.kwargs["json"])
 
+    def test_diagrammes_ventes_reponse_ia(self):
+        from fastapi.testclient import TestClient
+        from server import app
+        from datacoach import sessions
+        api=TestClient(app)
+        raw=b"produit,montant_total\nA,10\nA,20\nB,30\n"
+        sid=api.post("/api/import",files={"fichier":("ventes.csv",raw)}).json()["session"]
+        self.addCleanup(sessions.retirer,sid)
+        with patch("agent.httpx.Client") as client:
+            post=client.return_value.__enter__.return_value.post
+            for q,format_attendu in (
+                ("fais le diagramme du nombre de ventes par produit","bar"),
+                ("ais le diagramme circulaire du nombre de ventes par produit","donut"),
+            ):
+                calcul=reponse(200,{"tool_calls":[{"id":"ventes","type":"function","function":{
+                    "name":"interroger_donnees","arguments":json.dumps({"operation":"count","groups":["produit"]})}}]})
+                post.side_effect=[calcul,reponse(200,{"content":"A arrive en tête avec 2 ventes."})]
+                r=api.post("/api/chat",json={"session_id":sid,"message":q}).json()
+                self.assertEqual(r["mode"],"ia")
+                self.assertIn("tools",post.call_args_list[-2].kwargs["json"])
+                self.assertTrue(r["answer"].startswith("A arrive en tête"))
+                self.assertEqual(r["charts"][0]["type"],format_attendu)
+                self.assertEqual(r["charts"][0]["values"],[{"label":"A","value":2},{"label":"B","value":1}])
+
     def test_redaction_independante(self):
         r,calls=self.dialogue([appel(),reponse(200,{"content":"Deux commandes livrées."})])
         self.assertEqual(r["mode"],"ia")
         self.assertEqual(len(calls),2)
-        self.assertNotIn("tools",calls[0])
-        self.assertIn("calculs",calls[0]["messages"][0]["content"])
+        self.assertIn("interroger_donnees",[t["function"]["name"] for t in calls[0]["tools"]])
+        self.assertEqual(calls[0]["tool_choice"],"auto")
         final=calls[1]
         self.assertNotIn("tools",final)
         self.assertNotIn("tool_choice",final)
@@ -111,7 +173,9 @@ class Redaction(unittest.TestCase):
         self.assertEqual(r["mode"],"ia")
         self.assertEqual(r["tools"],["interroger_donnees"])
         self.assertNotIn("date_grain",json.loads(calls[1]["messages"][1]["content"])["resultats"][0]["parametres"])
-        self.assertTrue(all("tools" not in c and "tool_choice" not in c for c in calls))
+        self.assertEqual(calls[0]["tool_choice"],"auto")
+        self.assertNotIn("tools",calls[1])
+        self.assertNotIn("tool_choice",calls[1])
 
     def test_plan_interdit(self):
         plan={"calculs":[{"nom":"inconnu","parametres":{}}]}

@@ -5,7 +5,7 @@ from .kpi_decision import OUTIL_KPI, evaluer
 from .comparaisons import (contribution, ratios, comparer_mois, sensibilite,
                            compter_doublons, variation_annuelle_prix,
                            proposer_nettoyage, appliquer_nettoyage)
-from .diagnostic import diagnostic
+from .diagnostic import diagnostic, examiner_colonnes
 from .association import associer
 from .plan_adaptatif import catalogue, valider
 
@@ -24,6 +24,7 @@ OUTILS = [OUTIL_KPI] + OUTILS_REQUETE + [
     description("comparer_mois", "Compare deux mois observés (AAAA-MM) et décompose l'écart par dimension. Ne présume pas de mois complet.", ["measure","date","before","after","group"], ["measure","date","before","after"]),
     description("sensibilite", "Compare les données observées et sans doublons suspects, sur une mesure additive ou le nombre de lignes.", ["measure"], []),
     description("controle_qualite", "Obtient la couverture des mesures, doublons et contrôles de différences de couverture par groupe.", [], []),
+    description("examiner_colonnes", "Liste les colonnes utilisables dans les analyses, leur rôle (mesure, catégorie, date), leur unité, leur disponibilité et leur couverture. À appeler pour les questions sur les colonnes, le schéma ou les variables.", [], []),
     description("compter_doublons", "Compte les lignes identiques sur toutes les colonnes (doublons par défaut), ou sur les colonnes précisées. Retourne le nombre et un aperçu sans modifier les données.", ["colonnes"], []),
     description("variation_annuelle_prix", "Calcule la variation annuelle du prix (médiane par année) pour un lieu, par produit et par unité, et signale les années incomplètes. Ne mélange pas les produits ni les unités.", ["lieu_col","lieu_val","mesure","produit_col","unite_col","date_col"], ["lieu_col","lieu_val","mesure","produit_col","unite_col","date_col"]),
     description("proposer_nettoyage", "Liste les anomalies utiles (doublons, dates invalides, montants ambigus, valeurs non exploitables) et propose les nettoyages à effectuer, sans modifier les données. Demande confirmation avant toute modification.", [], []),
@@ -62,6 +63,8 @@ def executer(donnees, nom, args, scenario="current"):
         return analyse["evidence"]["result"]
     if nom == "controle_qualite":
         return diagnostic(df,donnees)
+    if nom == "examiner_colonnes":
+        return examiner_colonnes(df,donnees)
     if nom == "compter_doublons":
         return compter_doublons(df,donnees,args.get("colonnes"))
     if nom == "variation_annuelle_prix":

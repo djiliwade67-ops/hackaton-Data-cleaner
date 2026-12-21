@@ -26,10 +26,14 @@ class Integration(unittest.TestCase):
 
     def test_salut_apres_import(self):
         a=self.source("05_commandes.csv")
-        with patch("agent.pret",return_value=True),patch("agent.httpx.Client") as client:
+        with patch("agent.pret",return_value=True),patch("agent.FOURNISSEUR","groq"),patch.dict(os.environ,GROQ_API_KEY="mock"),patch("agent.httpx.Client") as client:
+            post=client.return_value.__enter__.return_value.post
+            post.return_value=httpx.Response(200,json={"choices":[{"message":{"content":"Bonjour ! Le fichier actif est prêt."}}]},
+                                             request=httpx.Request("POST","https://example.invalid"))
             r=self.api.post("/api/chat",json=dict(a,message="salut")).json()
-            client.assert_not_called()
-            self.assertIn("05_commandes.csv",r["answer"])
+            post.assert_called_once()
+            self.assertEqual(r["mode"],"ia")
+            self.assertNotIn("tools",post.call_args.kwargs["json"])
             self.assertIn("Bonjour",r["answer"])
             self.assertTrue(r["social"])
 

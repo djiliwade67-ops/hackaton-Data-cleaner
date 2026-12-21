@@ -6,7 +6,7 @@ from .resultats import fr, nom
 
 CERCLE = r"(?:(?:diagramme|graphique) (?:circulaire|en secteurs|en camembert)|camembert)"
 GRAPHE = rf"(?:{CERCLE}|diagramme|graphique|histogramme|graphe|courbe)"
-INTRO = r"(?:(?:envoie|affiche|montre|trace|donne|fais|generes?|calcule)(?: moi)?(?: en)? |quel est |quelle est |et )?(?:(?:le|la|un|une) )?"
+INTRO = r"(?:(?:envoie|affiche|montre|trace|donne|fais|ais|generes?|calcule)(?: moi)?(?: en)? |quel est |quelle est |et )?(?:(?:le|la|un|une) )?"
 VISUEL = rf"(?:{GRAPHE}|tableau)"
 LIGNES = r"(?:nombre (?:de |d )?|combien (?:de |d )?|repartition des )?(?:releves|lignes|observations|enregistrements)"
 OPERATIONS = {
@@ -59,7 +59,7 @@ def analyser_demande(q):
     if len(morceaux)!=2:
         return None
     sujet, axe = morceaux
-    if re.fullmatch(LIGNES,sujet):
+    if re.fullmatch(LIGNES,sujet) or re.fullmatch(r"nombre (?:de|des) (?:ventes|commandes)",sujet):
         return "count",None,axe
     if sujet=="repartition":
         return "count",None,axe

@@ -129,17 +129,18 @@ async function send(input, fromDrawer = false) {
       );
       showTab("overview");
       showView("dashboard");
-      if(question){
+      if(question || state.mode==="ia"){
         try {
-          const result=await api.chat({...state,history:[]},question);
-          if(result.mode==="ia" || result.tools.length || result.clarification){
-            state.history.at(-2).localOnly=!!result.clarification;
+          const request=question || "Présente brièvement les principaux résultats du fichier et la prochaine étape utile.";
+          const result=await api.chat({...state,history:[]},request);
+          if(result.mode==="ia" || (question && (result.tools.length || result.clarification))){
+            state.history.at(-2).localOnly=!question || !!result.clarification;
             state.history.at(-2).analysis=result.analysis;
-            state.history.at(-2).resolved=result.resolved_question||question;
+            state.history.at(-2).resolved=result.resolved_question||request;
             state.history.at(-2).calculation=!!result.tools.length;
             delete state.history.at(-1).brief;
             Object.assign(state.history.at(-1),{content:result.answer,mode:result.mode,availableCharts:result.available_charts,clarification:result.clarification,localOnly:!!result.clarification,charts:result.charts,metrics:result.metrics});
-            drawer(true);
+            if(question) drawer(true);
           }
         } catch {
           error("Le fichier est analysé. Le calcul demandé a échoué, vous pouvez reposer la question.");
@@ -210,7 +211,7 @@ async function ask(question,choice) {
   }
   const current=active(state);
   const lastReply=state.history.findLast(m=>current && m.file===current.id && m.context===current.context);
-  if(!choice && lastReply?.availableCharts?.length &&
+  if(state.mode!=="ia" && !choice && lastReply?.availableCharts?.length &&
      /^(?:(?:g[ée]n[èe]res?|montre|envoie|affiche|fais|trace)(?:[ -]moi)?(?:[ -]en)? |et )?(?:un |le )?(?:diagramme|graphique|graphe)(?: de ces r[ée]sultats)?[ ?.]*$/i.test(question)){
     state.history.push(entry(state,"user",question,{localOnly:true}),
       entry(state,"assistant","Voici les résultats du calcul précédent.",{mode:"local",charts:lastReply.availableCharts,localOnly:true}));

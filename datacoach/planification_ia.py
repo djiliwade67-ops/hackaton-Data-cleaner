@@ -42,17 +42,15 @@ def preparer_plan(donnees, objectif):
         donnees.plan = {"status":"local","analyses":[]}
         return
     try:
-        url = ("http://localhost:11434/v1/chat/completions" if agent.FOURNISSEUR=="ollama"
-               else "https://api.groq.com/openai/v1/chat/completions")
-        import os
-        headers = {} if agent.FOURNISSEUR=="ollama" else {
-            "Authorization":"Bearer "+os.environ["GROQ_API_KEY"]}
+        url,headers=agent.configuration_api()
         messages = [{"role":"system","content":PROMPT},
                     {"role":"user","content":json.dumps({"catalogue":infos,
                         "objectif":objectif[:1000]},ensure_ascii=False)}]
-        with httpx.Client(timeout=25) as client:
-            rep = client.post(url,headers=headers,json={"model":agent.MODELE,
-                "messages":messages,"temperature":0})
+        payload={"model":agent.MODELE,"messages":messages,"temperature":0}
+        if agent.FOURNISSEUR=="deepseek":
+            payload.update(thinking={"type":"disabled"},max_tokens=2000)
+        with agent.connexion_modele() as client:
+            rep = agent.envoyer_requete(client,url,headers,payload)
             rep.raise_for_status()
             contenu = rep.json()["choices"][0]["message"]["content"]
         if not isinstance(contenu,str) or len(contenu)>12000:

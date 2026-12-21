@@ -3,6 +3,22 @@ from .schema import groupe_autorise
 from .resultats import pourcentage, fr
 from .visualisation import etiquette_sure
 
+def examiner_colonnes(df, donnees):
+    """Inventaire des colonnes autorisées, avec leurs rôles et valeurs disponibles."""
+    from .requete import dimensions, mesures, personnel
+    colonnes=[]
+    roles=(("mesure",mesures(donnees)),("categorie",dimensions(donnees)),
+           ("date",[c for c in donnees.dates if not personnel(c)]))
+    for role,champs in roles:
+        for colonne in champs:
+            disponibles=int(df[colonne].notna().sum())
+            colonnes.append({"column":colonne,"role":role,"available":disponibles,
+                             "missing":len(df)-disponibles,"coverage_pct":pourcentage(disponibles,len(df)),
+                             "unit":donnees.unites.get(colonne,"")})
+    return {"columns":colonnes,"columns_total":len(colonnes),
+            "role_counts":{role:len(champs) for role,champs in roles},"source_rows":len(df),
+            "note":"Colonnes autorisées pour les analyses. Une valeur renseignée ne garantit pas sa fiabilité."}
+
 def couverture(df, donnees):
     bilan = []
     for colonne in donnees.numeriques + donnees.dates:
