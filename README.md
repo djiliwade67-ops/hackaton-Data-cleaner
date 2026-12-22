@@ -122,7 +122,7 @@ exemples de l'accueil), avec puis sans le modèle configuré.
 
 ## 3. Activer un modèle conversationnel (facultatif)
 
-Quand un modèle est configuré, il planifie les analyses libres, y compris les questions posées à l’import. Python exécute les outils autorisés et le modèle interprète les résultats. Pour un regroupement explicite, Python produit le tableau ou le graphique et transmet au modèle un extrait agrégé pour commentaire. Les salutations, les choix de colonnes et les comparaisons entre fichiers restent locaux. En cas de panne, les résultats disponibles restent accessibles avec la mention Local.
+Quand un modèle est configuré, il reçoit les questions en priorité, choisit les outils autorisés et interprète les résultats calculés par Python. Les regroupements, les séries temporelles et l'inspection des colonnes suivent ce parcours. Les opérations de gestion des fichiers et les confirmations d'actions restent gérées par l'application. En cas de panne, les résultats disponibles restent accessibles avec la mention Local.
 
 Sans configuration, le moteur local fonctionne : calculs, graphiques, rapport
 et réponses limitées aux sujets d'analyse reconnus. Il ne comprend pas toutes

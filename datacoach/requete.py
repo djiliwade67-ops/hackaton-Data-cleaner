@@ -18,11 +18,11 @@ def dimensions(d):
         # de rôle métier. Les textes libres, identifiants et champs sensibles restent exclus.
         if set(c.split("_")) & {"text","texte","comment","commentaire","description","note","notes",
                                  "address","contact","nom","name","user","person","patient","diagnosis","health",
-                                 "religion","ethnicity","nationality","gender","sex","identity","account","bank"}:
+                                 "religion","ethnicity","vendeur","agent","client","beneficiaire","responsable","prenom","nationality","gender","sex","identity","account","bank"}:
             continue
         series=d.propre[c].dropna().astype(str)
         n=series.nunique()
-        if 2<=n<=100 and n*2<=len(series):
+        if 2<=n<=500 and (n*2<=len(series) or n<=30):
             unique=series.unique()
             if all(valeur_sure(v) and len(v)<=40 and re.fullmatch(r"[\w -]+",v) and not re.fullmatch(r"\d+",v) for v in unique):
                 cols.append(c)
@@ -154,15 +154,24 @@ def requete(d,args,scenario="current",*,chronologique=False):
             labels=list(g) if isinstance(g,tuple) else [g]
             rows.append({"group":dict(zip(groups,labels)),"value":float(v),"used":int(counts.loc[g])})
         n=len(series)
+        # Total et parts calculés sur tous les groupes, avant la limite d'affichage.
+        total_groupes=None
+        if op in {"sum","count"} and len(series) and series.ge(0).all() and series.sum()>0:
+            total_groupes=float(series.sum())
+            for row,v in zip(rows,extrait):
+                row["share_pct"]=round(float(v)/total_groupes*100,2)
         ties=int(series.eq(series.iloc[0]).sum()) if n else 0
     else:
         rows=[{"group":{},"value":float(agg(used[key])) if len(used) or op in {"count","distinct_count"} else None,"used":len(used)}]
         n=1; ties=1 if len(used) else 0
-    return {"operation":op,"measure":measure,"unit":d.unites.get(measure,""),"groups":groups,"rows":rows,
+    resultat={"operation":op,"measure":measure,"unit":d.unites.get(measure,""),"groups":groups,"rows":rows,
             "matched":filtered,"excluded":filtered-len(used),"source_rows":total,"groups_total":n,
             "truncated":n>limit,"first_value_ties":ties,"context":context,"date_grain":dategrain,
             "chronological":chronologique,"observations_used":len(used),
             "note":"Calcul local sur le fichier actif; dates à la granularité choisie, données manquantes exclues."}
+    if groups and total_groupes is not None:
+        resultat["total"]=total_groupes
+    return resultat
 
 def desc(nom,description,props,required):
     return {"type":"function","function":{"name":nom,"description":description,

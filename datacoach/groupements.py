@@ -14,7 +14,7 @@ OPERATIONS = {
     "minimum":"min", "maximum":"max", "somme":"sum", "total":"sum",
 }
 TITRES = {"mean":"Moyenne","median":"Médiane","min":"Minimum","max":"Maximum","sum":"Somme"}
-PERIODES = {"jour":"day","mois":"month","annee":"year"}
+PERIODES = {"jour":"day","mois":"month","annee":"year","periode":"auto"}
 
 
 def mots(texte):
@@ -78,6 +78,25 @@ def analyser_demande(q):
     return op,mesure,axe
 
 
+def direct(question,d,scenario,selection=None):
+    """Résout les demandes groupées simples quand les colonnes sont identifiables."""
+    q=norm(question)
+    sans_intro_visuelle=re.sub(rf"\b{VISUEL} pour (?:le |la |les )?", " ",q)
+    if re.search(r"\b(?:et|ou|pour|avec|sans|sauf|entre|depuis|avant|apres|explique|compare|recommande)\b",sans_intro_visuelle):
+        return None
+    demande=analyser_demande(q)
+    if not demande:
+        return None
+    op,mesure,axe=demande
+    if axe not in PERIODES and len(candidats(d,axe,dimensions(d)))!=1:
+        return None
+    if axe in PERIODES and len(d.dates)!=1:
+        return None
+    if op!="count" and not candidats(d,mesure,mesures(d)):
+        return None
+    return grouper(question,[],d,scenario,selection)
+
+
 def precision(d, scenario, kind, options, selection, question, grain=None):
     sujet = "la mesure" if kind=="measure" else "le regroupement"
     prompt = "Comment souhaitez-vous regrouper les données ?"
@@ -94,9 +113,9 @@ def precision(d, scenario, kind, options, selection, question, grain=None):
             n = serie.count()
             unite = "valeur"
         else:
-            n = (serie.dt.to_period({"day":"D","month":"M","year":"Y"}[grain])
+            n = (serie.dt.to_period({"day":"D","month":"M","year":"Y","auto":"M"}[grain])
                  if grain else serie).nunique()
-            unite = {"day":"jour","month":"mois","year":"année"}.get(grain,"groupe")
+            unite = {"day":"jour","month":"mois","year":"année","auto":"mois"}.get(grain,"groupe")
         if n:
             suffixe = "s" if n>1 and unite!="mois" else ""
             target = constants if kind=="group" and n==1 else items
@@ -116,8 +135,9 @@ def precision(d, scenario, kind, options, selection, question, grain=None):
 def grouper(question,historique,d,scenario,selection=None):
     selection = selection or {}
     q = norm(question)
+    q,n_temporel=re.subn(r" (?:dans le temps|au fil du temps)$"," par periode",q)
     cercle = bool(re.search(rf"\b{CERCLE}\b",q))
-    graphique = bool(re.search(rf"\b{GRAPHE}\b",q))
+    graphique = bool(n_temporel or re.search(rf"\b{GRAPHE}\b",q))
     # Un suivi reprend le calcul du contexte actif, jamais les chiffres du texte.
     pct = r"(?:pourcentages?|poucentages?|parts? en pourcentage)"
     # Seul l’axe change. Conserver l’opération, la mesure choisie et le format.
@@ -197,6 +217,10 @@ def afficher(d,scenario,args,etiquette,q,graphique,cercle,part,selection):
         return {"answer":str(erreur),"mode":"local","tools":[]}
     if "error" in bilan:
         return {"answer":bilan["error"],"mode":"local","tools":[]}
+    if grain=="auto":
+        grain=bilan["date_grain"]
+        etiquette={"day":"jour","month":"mois","year":"année"}[grain]
+        args={**args,"date_grain":grain}
     points = [{"label":row["group"][colonne],"value":row["value"]} for row in bilan["rows"]]
     if not points:
         return {"answer":f"Aucune valeur utilisable pour « {etiquette} » dans ce scénario.",

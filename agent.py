@@ -20,11 +20,13 @@ from pathlib import Path
 
 load_dotenv()
 FOURNISSEUR=os.getenv("FOURNISSEUR","groq").lower()
-MODELES_PAR_DEFAUT={"groq":"qwen/qwen3.8-27b","deepseek":"deepseek-flash","ollama":"qwen2.5:3b"}
+MODELES_PAR_DEFAUT={"groq":"qwen/qwen3.8-27b","deepseek":"deepseek-flash","ollama":"qwen2.5:3b",
+                    "gemini":"gemini-3.8-flash"}
 URLS_API={"groq":"https://api.groq.com/openai/v1/chat/completions",
           "deepseek":"https://api.deepseek.com/chat/completions",
-          "ollama":"http://localhost:11434/v1/chat/completions"}
-CLES_API={"groq":"GROQ_API_KEY","deepseek":"DEEPSEEK_API_KEY"}
+          "ollama":"http://localhost:11434/v1/chat/completions",
+          "gemini":"https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"}
+CLES_API={"groq":"GROQ_API_KEY","deepseek":"DEEPSEEK_API_KEY","gemini":"GEMINI_API_KEY"}
 MODELE=os.getenv("MODELE",MODELES_PAR_DEFAUT.get(FOURNISSEUR,""))
 MODELE_SECOURS=os.getenv("MODELE_SECOURS","openai/gpt-oss-120b" if FOURNISSEUR=="groq" else "")
 JOURNAL = logging.getLogger(__name__)
@@ -76,22 +78,17 @@ Ne demande ni n'expose de données personnelles ou de lignes brutes. Donne des c
 des recommandations conditionnelles et indique les informations à confirmer. Appelle les outils pour les faits
 et réponds directement une fois le résultat obtenu. Si le contexte manque mais qu'une hypothèse raisonnable est
 possible, choisis-la, annonce-la clairement et donne le résultat associé. Ne pose une question que s'il est
-véritablement impossible d'avancer. Parle français et reste clair pour un débutant.
-
-RÈGLE DE CONCISSION STRICTE : réponds UNIQUEMENT à la question posée, et rien d'autre. Pas de données supplémentaires, pas de contexte inutile, pas de liste de toutes les colonnes, pas de répétition de la question, pas de conclusion générale. Donne directement le chiffre, le nom ou le résultat demandé. Si l'utilisateur demande un diagramme, un graphique, une courbe ou un histogramme, appelle l'outil approprié et inclus le visuel dans ta réponse. Reste bref et ciblé.
-
-KPI COMPLETS : quand l'utilisateur demande des KPI, une analyse, un constat, une décision ou une recommandation, calcule plusieurs indicateurs complémentaires avec les outils disponibles (prix médian, min, max, évolution dans le temps, comparaison entre marchés, contribution Pareto, contrôle qualité, variation annuelle). Présente les résultats de façon structurée et utile pour la décision, en citant toujours l'outil utilisé pour chaque chiffre."""
+véritablement impossible d'avancer. Parle français et reste clair pour un débutant."""
 
 # Le prompt et le catalogue sélectionné sont réellement joints aux requêtes du modèle.
 INSTRUCTIONS += "\n\n" + (Path(__file__).resolve().parent/"PROMPT_DECISION.md").read_text(encoding="utf-8")
 INSTRUCTIONS += "\nCatalogue exécutable : " + json.dumps(CATALOGUE,ensure_ascii=False)
 INSTRUCTIONS += "\nPour une question de décision, utilise evaluer_kpi plutôt que de simples moyennes, et combine plusieurs appels si utile. Réutilise interroger_donnees pour les filtres détaillés ou les extrêmes. Toutes les cartes et visualisations sont produites par le serveur."
 
-CONSIGNE_OUTILS = """Tu es DataCoach. Tu as accès à des outils Python locaux sur le fichier actif. Pour toute question factuelle sur le fichier, appelle systématiquement l'outil adapté avant de répondre. Ne réponds jamais de mémoire et n'invente aucun chiffre : tous tes chiffres doivent venir des résultats d'outils (cite le nom de l'outil utilisé). Si la demande est ambiguë et que plusieurs interprétations changent le résultat, choisis l'hypothèse la plus raisonnable, annonce-la clairement, puis donne le résultat. Ne pose une question à l'utilisateur que s'il est vraiment impossible d'avancer sans une information manquante. Les « doublons » signifient par défaut les lignes identiques sur toutes les colonnes, sauf précision contraire.
-
-RÈGLE DE CONCISSION STRICTE : réponds UNIQUEMENT à la question posée, et rien d'autre. Pas de données supplémentaires, pas de contexte inutile, pas de liste de toutes les colonnes, pas de répétition de la question, pas de conclusion générale. Donne directement le chiffre, le nom ou le résultat demandé. Si l'utilisateur demande un diagramme, un graphique, une courbe ou un histogramme, appelle l'outil approprié et inclus le visuel dans ta réponse. Réponds en français clair, avec les preuves (noms et chiffres), mais reste bref et ciblé.
-
-KPI COMPLETS : quand l'utilisateur demande des KPI, une analyse, un constat, une décision ou une recommandation, calcule plusieurs indicateurs complémentaires avec les outils disponibles (prix médian, min, max, évolution dans le temps, comparaison entre marchés, contribution Pareto, contrôle qualité, variation annuelle). Présente les résultats de façon structurée et utile pour la décision, en citant toujours l'outil utilisé pour chaque chiffre."""
+CONSIGNE_OUTILS = """Tu es DataCoach. Tu as accès à des outils Python locaux sur le fichier actif. Pour toute question factuelle sur le fichier, appelle systématiquement l'outil adapté avant de répondre. Ne réponds jamais de mémoire et n'invente aucun chiffre : tous tes chiffres doivent venir des résultats d'outils (cite le nom de l'outil utilisé). Si la demande est ambiguë et que plusieurs interprétations changent le résultat, choisis l'hypothèse la plus raisonnable, annonce-la clairement, puis donne le résultat. Ne pose une question à l'utilisateur que s'il est vraiment impossible d'avancer sans une information manquante. Les « doublons » signifient par défaut les lignes identiques sur toutes les colonnes, sauf précision contraire. Réponds directement en français clair, avec les preuves (noms et chiffres)."""
+CONSIGNE_OUTILS += """
+Tu peux enchaîner plusieurs appels d'outils avant de répondre. Pour une part, un total ou une concentration, utilise contribution ou les champs share_pct et total de interroger_donnees. Ne calcule jamais toi-même. Pour filtrer sur une valeur citée, vérifie-la avec rechercher_categorie ; si elle est absente, dis-le.
+"""
 CONSIGNE_OUTILS += """
 Pour une question sur les colonnes utilisables, les variables ou le schéma, appelle examiner_colonnes.
 Pour un comptage par catégorie, utilise interroger_donnees avec operation=count, la colonne de regroupement appropriée et limit=50.
@@ -364,7 +361,7 @@ def erreur_modele(exc):
     return "La réponse du modèle est illisible."
 
 
-def envoyer_requete(client,url,headers,payload):
+def _poster(client,url,headers,payload):
     """Retente une coupure réseau sans rejouer les calculs Python déjà effectués."""
     erreurs_transitoires=(httpx.ConnectError,httpx.ConnectTimeout,httpx.ReadError,
                           httpx.WriteError,httpx.RemoteProtocolError)
@@ -376,9 +373,24 @@ def envoyer_requete(client,url,headers,payload):
         return client.post(url,headers=headers,json=payload)
 
 
+def envoyer_requete(client,url,headers,payload):
+    """Envoie la requête ; pour Gemini, réessaie après un 503 puis change de modèle."""
+    reponse=_poster(client,url,headers,payload)
+    if FOURNISSEUR!="gemini":
+        return reponse
+    secours="gemini-3.5-flash-lite"
+    for attente,modele in ((2,payload["model"]),(4,secours)):
+        if reponse.status_code!=503:
+            break
+        JOURNAL.warning("Gemini indisponible (503), nouvel essai avec %s",modele)
+        time.sleep(attente)
+        reponse=_poster(client,url,headers,{**payload,"model":modele})
+    return reponse
+
+
 def afficher_repli(resultat, motif):
     resultat["fallback_reason"] = motif
-    resultat["answer"] = resultat["answer"] + "\n\n" + motif
+    resultat["answer"] = motif + "\n\n" + resultat["answer"]
     return resultat
 
 
@@ -420,7 +432,7 @@ def repondre(question, historique, donnees=None, rapport=None, scenario="current
     visuels=[]
     plans=[]
     resultat = dialogue(question,historique,donnees,rapport,scenario,visuels=visuels,plans=plans,selection=selection)
-    if plans and all(p==plans[0] for p in plans) and set(resultat.get("tools",[])) <= {"rechercher_categorie","interroger_donnees"}:
+    if plans and all(p==plans[0] for p in plans) and set(resultat.get("tools",[])) <= {"rechercher_categorie","examiner_colonnes","interroger_donnees","agreger"}:
         graphiques=resultat.get("charts",[])
         visual="donut" if graphiques and graphiques[0]["type"]=="donut" else "chart" if graphiques else "table"
         resultat["analysis"]={**plans[0],"visual":visual}
@@ -434,6 +446,9 @@ def repondre(question, historique, donnees=None, rapport=None, scenario="current
 
 
 def secours(question,historique,donnees,rapport,scenario):
+    if donnees and re.search(r"\bcolonnes?\b",norm(question)) and re.search(r"\b(utilisables?|disponibles?|exploitables?)\b",norm(question)):
+        resultat=executer(donnees,"examiner_colonnes",{},scenario)
+        return {"answer":resume_local([{"resultat":resultat}]),"mode":"local","tools":["examiner_colonnes"]}
     if rapport:
         from datacoach.priorites import conseiller
         conseil = conseiller(question,rapport)
@@ -470,7 +485,10 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
             contexte["dernier_plan"]=dernier_plan
         if selection:
             contexte["selection_utilisateur"]=selection
-    compact=FOURNISSEUR in {"groq","deepseek"}
+    compact=FOURNISSEUR in {"groq","deepseek","gemini"}
+    texte_question=norm(question)
+    besoin_colonnes=bool(re.search(r"\b(?:colonnes?|variables?|schema|champs?)\b",texte_question)
+                         and re.search(r"\b(?:utilisables?|disponibles?|exploitables?|quelles?|quels?|liste|schema)\b",texte_question))
     consigne=INSTRUCTIONS
     if generale:
         consigne=("Tu es DataCoach. Explique la notion en français clair. "
@@ -514,32 +532,41 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
     utilises=[]
     relance_outil=False
     reprise=False
-    resultats=[] if verifie is None else [{"calcul":"interroger_donnees","resultat":verifie}]
+    resultats=([] if verifie is None else verifie if isinstance(verifie,list)
+               else [{"calcul":"interroger_donnees","resultat":verifie}])
     motif="Le modèle a atteint la limite de calculs pour cette question."
     corrections=0
-    correction_redaction=False
+    correction_redaction=0
     modele=MODELE
+    natif=False  # Gemini garde ses outils tant qu'il utilise les appels natifs.
     metrics=[]; charts=[]
-    dernier_contenu = None
     try:
         with connexion_modele() as client:
-            for _ in range(8):
-                redaction=(compact or verifie is not None) and bool(resultats)
+            for tour_no in range(8):
+                redaction=bool(resultats) and (verifie is not None or (compact and not natif))
                 tour=messages_redaction(question,contexte,resultats,historique_court) if redaction else list(messages)
-                if redaction and correction_redaction:
+                if redaction and correction_redaction==1:
                     tour[0]["content"] += (" La réponse précédente contenait des chiffres non vérifiés. "
                                             "Réponds de nouveau, très brièvement. Reprends les valeurs exactes "
                                             "nécessaires à la question, sans calculer de chiffres ou pourcentages supplémentaires.")
+                elif redaction and correction_redaction==2:
+                    tour[0]["content"] += (" La série de résultats vérifiés sera affichée avec ta réponse. "
+                                            "Écris uniquement une interprétation qualitative courte, sans chiffres, pourcentages ni dates numériques.")
                 payload={"model":modele,"messages":tour}
                 if FOURNISSEUR=="deepseek":
                     payload.update(max_tokens=1500,temperature=0,thinking={"type":"disabled"})
+                elif FOURNISSEUR=="gemini":
+                    # La réflexion consomme aussi des tokens : garder une marge.
+                    payload.update(max_completion_tokens=4000,reasoning_effort="low")
                 elif compact:
                     payload["max_completion_tokens"]=900
                     payload["temperature"]=0
                     if modele.startswith("openai/gpt-oss-"):
                         payload["reasoning_effort"]="low"
                 if avec_outils and not redaction:
-                    payload.update(tools=OUTILS,tool_choice="required" if relance_outil and not utilises else "auto")
+                    payload.update(tools=OUTILS,tool_choice="required" if relance_outil and not resultats else "auto")
+                    if natif and tour_no>=5:
+                        payload["tool_choice"]="none"  # Réserver les derniers tours à la réponse.
                 response=envoyer_requete(client,url,headers,payload)
                 if (FOURNISSEUR=="groq" and response.status_code==429 and modele==MODELE
                         and MODELE_SECOURS and MODELE_SECOURS!=modele):
@@ -567,14 +594,66 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                     contenu=message.get("content"),
                     tool_calls=message.get("tool_calls"))
                 contenu = message.get("content")
-                dernier_contenu = contenu
+                if not message.get("tool_calls") and (not isinstance(contenu,str) or not contenu.strip()):
+                    motif="Le modèle a renvoyé une réponse vide ou incomplète."
+                    break
                 appels = message.get("tool_calls") or []
                 appels_natifs = bool(appels)
-                # Pas d'appels d'outils natifs : on garde la réponse du modèle en mode IA.
+                if appels_natifs and FOURNISSEUR=="gemini":
+                    natif=True
+                if not appels and compact and avec_outils and not redaction and not natif:
+                    # Plan JSON optionnel en fallback si le modèle n'émet pas d'appels d'outils natifs
+                    try:
+                        appels_plan, precision = lire_plan(message)
+                    except (TypeError, ValueError, KeyError, AttributeError, IndexError):
+                        if corrections:
+                            motif = "Je n’ai pas pu valider le calcul demandé."
+                            break
+                        corrections += 1
+                        messages=[{"role":"system","content":CONSIGNE},
+                                  {"role":"user","content":json.dumps({"schema":contexte.get("schema",{}),"question":question},ensure_ascii=False)}]
+                        relance_outil=True
+                        continue
+                    if precision:
+                        from datacoach.plan_chat import repartition_simple
+                        appels = repartition_simple(question, contexte)
+                        if not appels:
+                            motif = "Le modèle a demandé une précision sans fournir de calcul vérifiable."
+                            break
+                    else:
+                        appels = appels_plan
+                if appels and (redaction or not avec_outils):
+                    motif="La rédaction est incomplète. Les calculs restent disponibles."
+                    break
                 if not appels:
-                    return {"answer":contenu or "","mode":"ia","tools":utilises,"metrics":metrics[:8],"charts":charts[:5]}
+                    if avec_outils and not resultats and not relance_outil:
+                        relance_outil=True
+                        messages.append({"role":"user","content":"Vérifie la question avec un outil du fichier actif avant de répondre. Si nécessaire, recherche les valeurs de catégorie ou utilise le contrôle qualité."})
+                        continue
+                    if avec_outils and not resultats:
+                        motif="Le modèle n’a pas vérifié les chiffres avec les outils disponibles."
+                        break
+                    if resultats:
+                        from datacoach.verification import verifier
+                        if not verifier(contenu,resultats,question,contexte.get("report",{}).get("period")):
+                            if (redaction or natif) and correction_redaction<2:
+                                correction_redaction+=1
+                                if natif:
+                                    messages.append({"role":"assistant","content":contenu})
+                                    messages.append({"role":"user","content":
+                                        "Des chiffres ne figurent pas dans les résultats. Appelle l'outil qui les calcule, ou reprends seulement les valeurs exactes."
+                                        if correction_redaction==1 else "Réponds sans aucun chiffre non vérifié, avec une interprétation courte."})
+                                continue
+                            motif="Certains chiffres de la réponse n’ont pas pu être vérifiés. Voici les résultats calculés."
+                            break
+                    if correction_redaction==2 and resultats:
+                        donnees_verifiees=resume_local(resultats)
+                        if donnees_verifiees:
+                            contenu+="\n\n"+donnees_verifiees
+                    return {"answer":contenu,"mode":"ia","tools":utilises,"metrics":metrics[:8],"charts":charts[:5]}
                 if len(appels)>6 or any(not isinstance(a,dict) or not isinstance(a.get("id"),str) or not a["id"] for a in appels):
-                    pass
+                    motif="La demande de calcul du modèle est incomplète."
+                    break
                 if appels_natifs:
                     messages.append({"role":"assistant","content":message.get("content") or "", "tool_calls":appels})
                 for appel in appels[:6]:
@@ -595,9 +674,21 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                             retour = executer(donnees,nom,args,scenario)
                         if not retour.get("error"):
                             utilises.append(nom)
-                            if nom!="rechercher_categorie":
+                            exploratoire=(nom=="rechercher_categorie" or
+                                          (nom=="examiner_colonnes" and not besoin_colonnes) or
+                                          (besoin_colonnes and nom!="examiner_colonnes"))
+                            if exploratoire:
+                                relance_outil=True
+                            else:
                                 preuve={"calcul":nom,"parametres":args,"resultat":retour}
                                 resultats.append(preuve)
+                                if nom=="agreger" and plans is not None:
+                                    groupes=list(args.get("groups") or [])
+                                    if args.get("date") and args["date"] not in groupes:
+                                        groupes.append(args["date"])
+                                    plans.append({"operation":args["operation"],"measure":args.get("measure"),
+                                                  "groups":groupes,"filters":args.get("filters") or [],
+                                                  "date_grain":"month" if args.get("date") else "day"})
                                 if nom=="interroger_donnees":
                                     if plans is not None:
                                         plans.append({**args,"date_grain":retour["date_grain"]})
@@ -618,6 +709,11 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                     elif compact:
                         if retour.get("error") or nom=="rechercher_categorie":
                             messages.append({"role":"user","content":"Résultat local du calcul précédent. Corrige ou complète. "+json.dumps(retour,ensure_ascii=False)[:1500]})
+                if relance_outil and not resultats:
+                    instruction=("Appelle maintenant examiner_colonnes pour donner les colonnes utilisables."
+                                 if besoin_colonnes else
+                                 "Le schéma ou les catégories seuls ne répondent pas à la demande. Appelle maintenant l'outil de calcul adapté à la question initiale.")
+                    messages.append({"role":"user","content":instruction})
                 if (nom == "proposer_nettoyage" and resultats
                         and not resultats[-1].get("resultat",{}).get("error")
                         and resultats[-1].get("resultat",{}).get("en_attente")):
@@ -625,28 +721,42 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                             "mode": "ia", "tools": utilises, "charts": charts[:5]}
     except (httpx.HTTPError,KeyError,ValueError,IndexError,TypeError,AttributeError) as exc:
         motif=erreur_modele(exc)
-        if verifie is not None:
-            return {"mode":"local","fallback_reason":motif}
-        return {"answer":"","mode":"local","fallback_reason":motif,"tools":utilises,"charts":charts[:5]}
-    # Sortie de boucle (8 itérations) : on renvoie le dernier contenu du modèle en mode IA
+    JOURNAL.warning("Chat DataCoach, repli local (%s) : %s", FOURNISSEUR, motif)
     if verifie is not None:
-        return {"mode":"local","fallback_reason":"Limite de 8 itérations atteinte sans réponse finale"}
-    return {"answer":dernier_contenu or "","mode":"ia","tools":utilises,"metrics":metrics[:8],"charts":charts[:5]}
+        return {"mode":"local","fallback_reason":motif}
+    if metrics:
+        return {"answer":"Les indicateurs calculés localement restent disponibles.","mode":"local","fallback_reason":motif,"tools":utilises,"metrics":metrics[:8],"charts":charts[:5]}
+    if not resultats:
+        utilises=[]
+    resume=resume_local(resultats) or local(question,rapport)
+    return {"answer":resume,"mode":"local","fallback_reason":motif,"tools":utilises,"charts":charts[:5]}
 
 
 def commenter_groupe(question, donnees, scenario, resultat):
-    """Préserve le tableau ou graphique complet, même si la rédaction échoue."""
-    if not resultat.get("tools") or not pret():
-        return resultat
-    preuve = {"resume":resultat["answer"][:2400],"enquete":"analyser_variation" in resultat["tools"]}
+    """Fait rédiger Groq à partir du calcul vérifié et conserve les résultats affichés."""
+    if not pret() or not resultat.get("tools"):
+        return resultat  # Une précision ou un refus n'a pas à être paraphrasé.
+    preuve = {"resume":resultat["answer"][:6000],"enquete":"analyser_variation" in resultat.get("tools",[])}
+    calcul="etat_analyse"
+    if "controle_qualite" in resultat.get("tools",[]):
+        calcul="controle_qualite"
+        preuve["suspects"]=len(donnees.suspects)
+    elif "interroger_donnees" in resultat.get("tools",[]):
+        calcul="interroger_donnees"
     if resultat.get("charts"):
         chart = resultat["charts"][0]
         preuve.update(titre=chart["title"],unite=chart["unit"],points=chart["values"][:20])
-    commentaire = dialogue(question,[],donnees,{"scenario":scenario},scenario,preuve)
+    commentaire = dialogue(question,[],donnees,{"scenario":scenario},scenario,
+                           [{"calcul":calcul,"resultat":preuve}])
     if commentaire.get("fallback_reason"):
         return afficher_repli(resultat,commentaire["fallback_reason"])
     avis=commentaire.get("answer","").strip()
     if commentaire["mode"]=="ia" and avis:
-        resultat["answer"] = avis+"\n\n"+resultat["answer"]
+        if "controle_qualite" in resultat.get("tools",[]):
+            # Conserver les actions et limites du rapport calculé avec la synthèse.
+            complement=resultat["answer"].partition("**À vérifier ensuite**")[2]
+            resultat["answer"]=avis+("\n\n**À vérifier ensuite**"+complement if complement else "")
+        else:
+            resultat["answer"] = avis+"\n\n"+resultat["answer"]
         resultat["mode"]="ia"
     return resultat

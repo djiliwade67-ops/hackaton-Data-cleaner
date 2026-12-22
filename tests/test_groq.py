@@ -82,7 +82,7 @@ class Redaction(unittest.TestCase):
 
     def test_invention_rejetee(self):
         mauvais=reponse(200,{"content":"Il y a 98765 commandes."})
-        r,_=self.dialogue([appel(),mauvais,mauvais])
+        r,_=self.dialogue([appel(),mauvais,mauvais,mauvais])
         self.assertEqual(r["mode"],"local")
         self.assertNotIn("98765",r["answer"])
         self.assertTrue(r["charts"])
@@ -132,6 +132,46 @@ class Redaction(unittest.TestCase):
                 self.assertTrue(r["answer"].startswith("A arrive en tête"))
                 self.assertEqual(r["charts"][0]["type"],format_attendu)
                 self.assertEqual(r["charts"][0]["values"],[{"label":"A","value":2},{"label":"B","value":1}])
+
+    def test_ia_poursuit_apres_inspection_du_schema(self):
+        schema=reponse(200,{"tool_calls":[{"id":"schema","type":"function",
+            "function":{"name":"examiner_colonnes","arguments":"{}"}}]})
+        r,calls=self.dialogue([schema,appel(),reponse(200,{"content":"Les livraisons dominent."})])
+        self.assertEqual(r["mode"],"ia")
+        self.assertEqual(r["tools"],["examiner_colonnes","interroger_donnees"])
+        self.assertEqual(calls[1]["tool_choice"],"required")
+        self.assertTrue(r["charts"])
+
+    def test_ia_choisit_outils_pour_temps_et_schema(self):
+        from fastapi.testclient import TestClient
+        from server import app
+        from datacoach import sessions
+        api=TestClient(app)
+        lignes=["date,produit,montant_total"]
+        for annee in range(2000,2027):
+            for mois in range(1,13):
+                lignes.append(f"{annee}-{mois:02d}-15,A,10")
+        sid=api.post("/api/import",files={"fichier":("ventes.csv","\n".join(lignes).encode())}).json()["session"]
+        self.addCleanup(sessions.retirer,sid)
+        with patch("agent.httpx.Client") as client:
+            post=client.return_value.__enter__.return_value.post
+            post.side_effect=[
+                reponse(200,{"tool_calls":[{"id":"temps","type":"function","function":{
+                    "name":"interroger_donnees","arguments":json.dumps({"operation":"count","groups":["date"],"date_grain":"month","limit":10})}}]}),
+                reponse(200,{"content":"Les 324 relevés sont répartis sur 27 années."}),
+                reponse(200,{"tool_calls":[{"id":"colonnes","type":"function","function":{
+                    "name":"examiner_colonnes","arguments":"{}"}}]}),
+                reponse(200,{"content":"Les colonnes date, produit et montant_total sont renseignées à 100 %."}),
+            ]
+            r=api.post("/api/chat",json={"session_id":sid,"message":"Nombre de relevés dans le temps"}).json()
+            self.assertEqual(r["mode"],"ia")
+            self.assertEqual(r["charts"][0]["type"],"line")
+            self.assertEqual(len(r["charts"][0]["values"]),27)
+            self.assertEqual(sum(v["value"] for v in r["charts"][0]["values"]),324)
+            r=api.post("/api/chat",json={"session_id":sid,"message":"Quelles colonnes sont utilisables ?"}).json()
+            self.assertEqual(r["mode"],"ia")
+            self.assertEqual(r["tools"],["examiner_colonnes"])
+            self.assertIn("100 %",r["answer"])
 
     def test_redaction_independante(self):
         r,calls=self.dialogue([appel(),reponse(200,{"content":"Deux commandes livrées."})])

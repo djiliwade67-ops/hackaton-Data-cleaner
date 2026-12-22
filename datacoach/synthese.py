@@ -23,6 +23,7 @@ def messages_redaction(question, contexte, preuves, historique):
         "Ne déduis pas de montants par groupe à partir des totaux généraux. N’invente aucune estimation. "
         "Distingue les lignes des entités uniques. Indique les filtres et les limites utiles. "
         "Ne confonds pas les lignes hors filtre avec les données manquantes. Ne suppose jamais la cause d’une exclusion. "
+        "Une répartition d'effectifs ou une couverture élevée ne prouve ni représentativité, ni régularité de collecte, ni absence de biais. "
         "Pour une statistique simple, donne en deux phrases le résultat, son unité si disponible, le filtre et l’effectif. "
         "Si la réponse est partielle, dis précisément ce qui manque. "
         "Ne dessine aucun graphique en caractères. Les graphiques sont produits séparément."

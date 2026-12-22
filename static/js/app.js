@@ -186,6 +186,18 @@ function pinResult(message){
 }
 
 async function ask(question,choice) {
+  // Une réponse écrite à une clarification utilise le même parcours qu’un bouton.
+  if(!choice){
+    const file=active(state);
+    const last=state.history.findLast(m=>file && m.file===file.id && m.context===file.context);
+    const pending=last?.clarification;
+    const normalize=value=>String(value).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+    const answer=normalize(question).replace(/[?!.]+$/,"").trim();
+    const option=pending?.options.find(item=>[item.label,item.column].some(value=>normalize(value)===answer));
+    if(option){
+      return ask(pending.question,{label:option.label,selection:{...pending.selection,[pending.kind]:option.column}});
+    }
+  }
   if(!choice && /^(?:épingle|epingle|ajoute|affiche) (?:ce |le |cet |cette |la |ça |cela )?(?:dernier |dernière )?(?:graphique|indicateur|résultat|analyse|kpi)?\s*(?:sur|au|dans) (?:le )?(?:dashboard|tableau de bord)[.!]?$/i.test(question)){
     const file=active(state);
     const message=state.history.findLast(m=>file && m.file===file.id && m.context===file.context && (m.charts?.length || m.metrics?.length));

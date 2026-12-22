@@ -11,7 +11,7 @@ LEXIQUE = {
     "duree": {"duree","duration","temps","time","retard","delay"},
     "score": {"score","scores","note","notes","grade","grades"},
     "consommation": {"consommation","consumption","energie","energy","kwh"},
-    "montant": {"montant","amount","revenue","chiffre","ventes","sales"},
+    "montant": {"montant","amount","revenue","chiffre","vente","ventes","sale","sales"},
     "marche": {"marche","marches","market","markets"},
     "ville": {"ville","villes","city","cities"},
     "machine": {"machine","machines","equipment","equipement"},

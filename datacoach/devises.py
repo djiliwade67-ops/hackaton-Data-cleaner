@@ -17,8 +17,12 @@ def identifier(colonne,serie):
     explicites = set()
     for valeur in serie.dropna():
         explicites.update(reconnaitre(valeur))
+    nom = str(colonne).lower()
     for devise in ("FCFA","XOF","XAF","EUR","USD"):
-        if devise.lower() in colonne.split("_"):
+        code = devise.lower()
+        if code in nom.split("_") or re.fullmatch(
+            rf"(?:{code}(?:price|cost|amount|value|prix|montant)|(?:price|cost|amount|value|prix|montant){code})", nom
+        ):
             explicites.add(devise)
     # Une mention générique CFA n’est pas une preuve de zone monétaire.
     if "FCFA" in explicites and len(explicites & {"XAF","XOF"})==1 and len(explicites)==2:

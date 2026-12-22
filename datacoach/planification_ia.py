@@ -49,6 +49,9 @@ def preparer_plan(donnees, objectif):
         payload={"model":agent.MODELE,"messages":messages,"temperature":0}
         if agent.FOURNISSEUR=="deepseek":
             payload.update(thinking={"type":"disabled"},max_tokens=2000)
+        elif agent.FOURNISSEUR=="gemini":
+            payload.pop("temperature")
+            payload["reasoning_effort"]="low"
         with agent.connexion_modele() as client:
             rep = agent.envoyer_requete(client,url,headers,payload)
             rep.raise_for_status()

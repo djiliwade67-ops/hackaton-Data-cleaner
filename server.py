@@ -110,6 +110,7 @@ class Calcul(BaseModel):
     percent:bool=False
     order:str|None=None
     limit:int=Field(default=50,ge=1,le=50)
+    pending_axis:str|None=None
 
 class Message(BaseModel):
     analysis:Calcul|None=None
@@ -136,8 +137,29 @@ def chat(demande:Chat):
     historique=[x.model_dump(exclude_none=True) for x in demande.historique]
     reponse_ia=None
     r=None
+    selection=demande.selection.model_dump(exclude_none=True) if demande.selection else {}
+    if s:
+        def rediger(resultat):
+            if demande.local_only:
+                return resultat
+            return agent.commenter_groupe(demande.message,s.donnees,demande.scenario,resultat)
+
+        from datacoach.suivi import reprendre
+        suivi=reprendre(demande.message,historique,s.donnees,demande.scenario,selection)
+        if suivi is not None:
+            return rediger(suivi)
+        from datacoach.groupements import direct
+        calcul_direct=direct(demande.message,s.donnees,demande.scenario,selection)
+        if calcul_direct is not None:
+            return rediger(calcul_direct)
+        from datacoach.synthese_verifiee import demande_bilan, bilan
+        if demande_bilan(demande.message):
+            try:
+                r=analyser(s.donnees,s.nom,demande.secteur,demande.scenario,s.objectif)
+            except ValueError as exc:
+                raise HTTPException(400,str(exc)) from exc
+            return rediger(bilan(demande.message,s.donnees,r,demande.scenario))
     if s and not demande.local_only and agent.pret():
-        selection=demande.selection.model_dump(exclude_none=True) if demande.selection else None
         try:
             r=analyser(s.donnees,s.nom,demande.secteur,demande.scenario,s.objectif)
         except ValueError as exc:

@@ -24,7 +24,7 @@ def nombre(valeur, fcfa=False):
     if re.fullmatch(r"[+-]?\d+", texte):
         valeur = float(texte)
         return (valeur, "ok") if math.isfinite(valeur) and abs(valeur) <= 1e100 else (None, "invalide")
-    if re.fullmatch(r"[+-]?\d{1,3}(?:[.,]\d{3})+", texte):
+    if re.fullmatch(r"[+-]?\d{1,3}(?:[.,]\d{3})+", texte) and not re.fullmatch(r"[+-]?0[.,]\d+", texte):
         if fcfa:
             valeur = float(re.sub(r"[.,]", "", texte))
             return (valeur, "convention_fcfa") if math.isfinite(valeur) and abs(valeur) <= 1e100 else (None, "invalide")
@@ -42,8 +42,6 @@ def nombre(valeur, fcfa=False):
     valeur = float(texte)
     if not math.isfinite(valeur) or abs(valeur) > 1e100:
         return None, "invalide"
-    if fcfa and not valeur.is_integer():
-        return None, "ambigu"
     return valeur, "ok"
 
 MOIS = {}
@@ -72,7 +70,14 @@ def convention_date(serie):
 def date(valeur, convention):
     if pd.isna(valeur):
         return pd.NaT, "absent"
-    texte = sans_heure(str(valeur).strip())
+    brut = str(valeur).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?", brut):
+        try:
+            valeur = datetime.fromisoformat(brut.replace("Z", "+00:00"))
+            return (pd.Timestamp(valeur.date()), "ok") if 1678 <= valeur.year <= 2261 else (pd.NaT, "invalide")
+        except ValueError:
+            return pd.NaT, "invalide"
+    texte = sans_heure(brut)
     if texte and any(c.isalpha() for c in texte):
         from .schema import normaliser
         morceaux = normaliser(texte).split("_")
