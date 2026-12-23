@@ -31,12 +31,78 @@ OUTILS = [OUTIL_KPI] + OUTILS_REQUETE + [
     description("appliquer_nettoyage", "Applique un nettoyage confirmé sur la copie de travail (ex. supprimer les doublons exacts). Requiert confirm=True. Ne modifie pas le fichier source.", ["action","confirm"], ["action","confirm"]),
 ]
 
+OUTILS_RECOMMANDATIONS = [
+    {"type":"function", "function":{"name":"recommander_actions",
+        "description":"Classe les actions à examiner selon les données et l’objectif. Fournit justification, limites et identifiants.",
+        "parameters":{"type":"object", "properties":{
+            "objectif":{"type":"string"}, "limite":{"type":"integer","minimum":1,"maximum":10}},
+            "required":[], "additionalProperties":False}}},
+    description("expliquer_recommandation", "Explique une recommandation à partir de son identifiant retourné par recommander_actions.",
+                ["id","objectif"], ["id"]),
+    description("planifier_action", "Prépare les étapes d’une recommandation existante à valider. Responsable et échéance facultatifs, fournis par l’utilisateur.",
+                ["id","objectif","responsable","echeance"], ["id"]),
+    description("comparer_recommandations", "Compare le classement des recommandations avec et sans répétitions suspectes. Le retrait reste hypothétique.",
+                ["objectif"], []),
+    {"type":"function", "function":{"name":"comparer_scenarios",
+        "description":"Compare les totaux du scénario courant et du scénario sans répétitions suspectes. Une mesure additive est facultative, sinon compte les lignes.",
+        "parameters":{"type":"object", "properties":{"measure":{"type":"string"}}, "required":[], "additionalProperties":False}}},
+    {"type":"function", "function":{"name":"evaluer_cible",
+        "description":"Compare un indicateur décisionnel observé à une cible explicite de l’utilisateur. L’identifiant est de la forme indicateur-0 dans recommander_actions.",
+        "parameters":{"type":"object", "properties":{"id":{"type":"string"}, "cible":{"type":"number"},
+            "sens":{"type":"string","enum":["minimum","maximum"]}, "unite":{"type":"string"}, "objectif":{"type":"string"}},
+            "required":["id","cible","sens","unite"], "additionalProperties":False}}},
+]
+OUTILS += OUTILS_RECOMMANDATIONS
+
 def executer(donnees, nom, args, scenario="current"):
     if not isinstance(args,dict):
         raise ValueError("Les paramètres doivent être un objet.")
     if scenario not in {"current","without"}:
         raise ValueError("Scénario inconnu.")
     df = donnees.propre.drop(index=donnees.suspects,errors="ignore") if scenario=="without" else donnees.propre
+    if nom == "comparer_recommandations":
+        from .analyse import analyser
+        from .recommandations import construire_recommandations, comparer_classements
+        objectif = args.get("objectif", "")
+        if not isinstance(objectif, str) or len(objectif) > 1000:
+            raise ValueError("Objectif invalide.")
+        rapports = [analyser(donnees, "données", scenario=s, objectif=objectif) for s in ("current", "without")]
+        return comparer_classements(*(construire_recommandations(r, objectif, 10) for r in rapports))
+    if nom == "comparer_scenarios":
+        mesure = args.get("measure") or None
+        if mesure is not None and not isinstance(mesure, str):
+            raise ValueError("Mesure invalide.")
+        resultat = sensibilite(donnees, mesure)
+        return {**resultat, "scenarios":["current", "without"],
+                "limite":"Simulation du retrait des répétitions suspectes, sans modification du fichier ni estimation d’un effet futur."}
+    if nom in {"recommander_actions", "expliquer_recommandation", "planifier_action", "evaluer_cible"}:
+        from .analyse import analyser
+        from .recommandations import construire_recommandations, planifier_action, evaluer_cible
+        objectif = args.get("objectif", "")
+        limite = args.get("limite", 5)
+        if not isinstance(objectif, str) or len(objectif) > 1000 or type(limite) is not int or not 1 <= limite <= 10:
+            raise ValueError("Objectif ou limite invalide.")
+        rapport = analyser(donnees, "données", scenario=scenario, objectif=objectif)
+        resultat = construire_recommandations(rapport, objectif, 10 if nom != "recommander_actions" else limite)
+        if nom == "evaluer_cible":
+            import re
+            ident = args.get("id")
+            m = re.fullmatch(r"indicateur-(\d+)", ident) if isinstance(ident, str) else None
+            mesures = rapport.get("decision_metrics", [])
+            if not m or int(m[1]) >= len(mesures):
+                raise ValueError("Identifiant d’indicateur inconnu.")
+            indicateur = mesures[int(m[1])]
+            if not args.get("unite") or args["unite"] != indicateur.get("unit"):
+                raise ValueError("L’unité doit correspondre à celle de l’indicateur.")
+            return evaluer_cible(indicateur, args.get("cible"), args.get("sens"))
+        if nom in {"expliquer_recommandation", "planifier_action"}:
+            choix = next((r for r in resultat["recommandations"] if r["id"] == args.get("id")), None)
+            if not choix:
+                raise ValueError("Recommandation inconnue pour ce scénario et cet objectif.")
+            if nom == "planifier_action":
+                return planifier_action(choix, args.get("responsable", ""), args.get("echeance", ""))
+            return {"recommandation":choix, "scenario":scenario, "methode":resultat["methode"], "limite":resultat["limite"]}
+        return resultat
     if nom == "evaluer_kpi":
         return evaluer(donnees,args,scenario)
     if nom == "interroger_donnees":

@@ -53,7 +53,7 @@ def analyser_ventes(df, base, suspects, donnees):
     if donnees.dates:
         date = "date_vente" if "date_vente" in donnees.dates else donnees.dates[0]
         titre, serie = temporalite_ventes(df,date,mesure)
-        charts.append(graphique(titre,serie,unite,"bar",
+        charts.append(graphique(titre,serie,unite,"line" if len(serie)>1 else "bar",
             "Périodes observées uniquement; une date absente n'est pas un montant nul."))
     charts.append(graphique("Contribution des catégories" if groupe=="categorie" else "Contribution des produits",produits,unite,"donut" if parts_valides else "bar",
         "Répartition des montants exploitables."))

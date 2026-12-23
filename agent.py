@@ -16,6 +16,7 @@ from datacoach.chat_calcul import calculer
 from datacoach.selection_kpi import demande_locale, prioritaires
 from datacoach.kpi_decision import CATALOGUE
 from datacoach.requete import norm
+from datacoach.outils_generaux import OUTILS_GENERAUX, executer_general, traiter_demande
 from pathlib import Path
 
 load_dotenv()
@@ -95,6 +96,7 @@ Pour un comptage par catégorie, utilise interroger_donnees avec operation=count
 Pour une évolution ou une répartition dans le temps sans granularité précisée, utilise interroger_donnees avec la colonne de date, date_grain=auto, order=chronological, limit=50. Respecte une granularité explicitement demandée.
 Pour un graphique circulaire, calcule les effectifs ou les sommes additives par catégorie : DataCoach dessine le graphique.
 Reprends le dernier plan validé pour les relances, et respecte les sélections explicites de colonnes. N'applique aucun nettoyage sans confirmation explicite.
+Pour les recommandations, utilise recommander_actions. Explique une action avec expliquer_recommandation et prépare un plan avec planifier_action. Compare les scénarios avec comparer_recommandations ou comparer_scenarios. Utilise evaluer_cible uniquement si l’utilisateur fournit la cible, son unité et le sens souhaité. N’invente ni échéance ni responsable.
 """
 INSTRUCTIONS += CONSIGNE_OUTILS
 
@@ -395,6 +397,9 @@ def afficher_repli(resultat, motif):
 
 
 def repondre(question, historique, donnees=None, rapport=None, scenario="current",selection=None):
+    general = traiter_demande(question)
+    if general:
+        return general
     accueil=echange_simple(question,rapport)
     if accueil:
         if pret():
@@ -478,6 +483,8 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
     # Le fournisseur ne reçoit pas le fichier ni ses lignes brutes, seulement les agrégats.
     generale = bool(donnees) and verifie is None and question_generale(question)
     avec_outils = bool(donnees) and not generale and not conversation
+    generaux = FOURNISSEUR == "gemini" and not conversation and verifie is None
+    noms_generaux = {outil["function"]["name"] for outil in OUTILS_GENERAUX}
     contexte=contexte_court(rapport,donnees) if avec_outils else {}
     if avec_outils:
         dernier_plan=next((m["analysis"] for m in reversed(historique) if m.get("analysis")),None)
@@ -507,6 +514,13 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
         consigne=CONSIGNE_OUTILS
     elif compact:
         consigne=CONSIGNE
+    if generaux:
+        consigne += " Tu peux utiliser lire_heure et rechercher_wikipedia pour obtenir l’heure ou consulter Wikipédia."
+    from datacoach.conversation import style_reponse
+    if style_reponse.get() == "concis":
+        consigne += " Réponds brièvement en conservant les limites essentielles."
+    elif style_reponse.get() == "detaille":
+        consigne += " Détaille les méthodes, hypothèses et limites utiles à la question."
     historique_court=[]
     budget=2200 if compact else 12000
     for m in reversed(historique[-12:]):
@@ -527,7 +541,7 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
         fournisseur=FOURNISSEUR, model=MODELE, compact=compact, avec_outils=avec_outils,
         system_prompt=consigne,
         messages=messages,
-        outils_offerts=OUTILS if avec_outils else "aucun (pas de fichier ou rédaction)",
+        outils_offerts=(OUTILS if avec_outils else []) + (OUTILS_GENERAUX if generaux else []),
         headers=_masquer_cles(headers))
     utilises=[]
     relance_outil=False
@@ -563,8 +577,9 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                     payload["temperature"]=0
                     if modele.startswith("openai/gpt-oss-"):
                         payload["reasoning_effort"]="low"
-                if avec_outils and not redaction:
-                    payload.update(tools=OUTILS,tool_choice="required" if relance_outil and not resultats else "auto")
+                if (avec_outils or generaux) and not redaction:
+                    payload.update(tools=(OUTILS if avec_outils else []) + (OUTILS_GENERAUX if generaux else []),
+                                   tool_choice="required" if relance_outil and not resultats and avec_outils else "auto")
                     if natif and tour_no>=5:
                         payload["tool_choice"]="none"  # Réserver les derniers tours à la réponse.
                 response=envoyer_requete(client,url,headers,payload)
@@ -622,7 +637,7 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                             break
                     else:
                         appels = appels_plan
-                if appels and (redaction or not avec_outils):
+                if appels and (redaction or not (avec_outils or generaux)):
                     motif="La rédaction est incomplète. Les calculs restent disponibles."
                     break
                 if not appels:
@@ -656,11 +671,25 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                     break
                 if appels_natifs:
                     messages.append({"role":"assistant","content":message.get("content") or "", "tool_calls":appels})
+                reponses_generales = []
                 for appel in appels[:6]:
                     nom=None
                     try:
                         nom = appel["function"]["name"]
                         args = json.loads(appel["function"]["arguments"])
+                        if generaux and nom in noms_generaux:
+                            texte = executer_general(nom, args)
+                            utilises.append(nom)
+                            reponses_generales.append(texte)
+                            retour = {"resultat": texte}
+                        else:
+                            if not avec_outils or donnees is None:
+                                raise ValueError("Outil de données indisponible.")
+                            retour = None
+                        if retour is not None:
+                            if appels_natifs:
+                                messages.append({"role":"tool","tool_call_id":appel["id"],"content":json.dumps(retour,ensure_ascii=False)})
+                            continue
                         if (nom=="interroger_donnees" and isinstance(args,dict)
                                 and re.search(r"\b(?:dans le temps|au fil du temps|evolution temporelle)\b",norm(question))
                                 and any(col in donnees.dates for col in (args.get("groups") or []))
@@ -671,6 +700,8 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                         if nom=="appliquer_nettoyage":
                             retour={"error":"Le nettoyage doit être proposé puis confirmé explicitement par l'utilisateur."}
                         else:
+                            if nom in {"recommander_actions", "expliquer_recommandation", "planifier_action", "evaluer_cible", "comparer_recommandations"} and rapport and isinstance(args, dict):
+                                args = {"objectif":rapport.get("objective", ""), **args}
                             retour = executer(donnees,nom,args,scenario)
                         if not retour.get("error"):
                             utilises.append(nom)
@@ -709,6 +740,9 @@ def dialogue(question,historique,donnees,rapport,scenario,verifie=None,visuels=N
                     elif compact:
                         if retour.get("error") or nom=="rechercher_categorie":
                             messages.append({"role":"user","content":"Résultat local du calcul précédent. Corrige ou complète. "+json.dumps(retour,ensure_ascii=False)[:1500]})
+                if reponses_generales and len(reponses_generales)==len(appels):
+                    return {"answer":"\n\n".join(reponses_generales),"mode":"ia","tools":utilises,
+                            "metrics":metrics[:8],"charts":charts[:5]}
                 if relance_outil and not resultats:
                     instruction=("Appelle maintenant examiner_colonnes pour donner les colonnes utilisables."
                                  if besoin_colonnes else

@@ -39,8 +39,8 @@ Catalogue des calculs autorisés :
 
 
 def valider(objet,schema):
-    types={"string":str,"boolean":bool,"integer":int,"array":list,"object":dict}
-    if type(objet) is not types.get(schema.get("type")):
+    types={"string":(str,),"boolean":(bool,),"integer":(int,),"number":(int,float),"array":(list,),"object":(dict,)}
+    if type(objet) not in types.get(schema.get("type"),()):
         raise ValueError("Type incorrect")
     if "enum" in schema and objet not in schema["enum"]:
         raise ValueError("Option non autorisée")

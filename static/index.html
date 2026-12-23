@@ -128,11 +128,14 @@ body:not(.home) #clr{font-size:12px;border-radius:99px}
 <div class="hero"><div class="card" data-r><div class="mut">Chiffre d’affaires</div><div class="big num" id="hca">0</div><p class="mut" id="story"></p><div class="chart" id="area"></div></div><div class="kpis" id="kpis"></div></div>
 <div class="sec" data-r><h2>Vos analyses</h2></div>
 <div class="g" id="charts"></div>
+<div class="sec" data-r><h2>Décisions et qualité</h2></div>
+<div class="g mt" id="dashboard-extra"></div>
 </div>
-<div class="view"><article class="card paper" id="paper"></article></div>
+<div class="view report-view"><article class="card paper" id="paper"></article></div>
 <div class="view">
 <div class="g"><div class="card" data-r><h3>Effet des lignes suspectes</h3><div class="cmp"><div id="c0"><span class="sm mut">Toutes les lignes</span><div class="v" id="ca0"></div></div><div id="c1"><span class="sm mut">Sans les suspectes</span><div class="v" id="ca1"></div></div></div><p id="eff"></p><div id="effr"></div></div>
 <div class="card" data-r style="--d:80ms"><h3>Contrôles de qualité</h3><div class="scroll"><table id="tb"></table></div></div></div>
+<div class="card mt" id="quality-audit"></div>
 <div class="sec" data-r><h2>Autre fichier</h2><button class="btn" id="again">Nouvelle analyse</button></div>
 </div>
 <footer>DataCoach</footer></main>
@@ -146,54 +149,116 @@ body:not(.home) #clr{font-size:12px;border-radius:99px}
 <form id="f"><label class="att" title="Joindre un fichier CSV ou Excel"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.700 4.700l-8.500 8.500a1.700 1.700 0 0 1-2.400-2.400L14.500 7"/></svg><input type="file" id="file" accept=".csv,.xlsx,.xls" aria-label="Joindre un fichier"></label><input id="q" aria-label="Votre message" autocomplete="off"><button class="btn" id="go">Envoyer</button></form>
 <p class="note mut">Vérifiez les résultats avant de décider.</p></div>
 <div class="mq" aria-hidden="true"><div id="mq"></div></div></aside>
+<link rel="stylesheet" href="/static/charts.css">
+<script src="/static/charts-renderer.js"></script>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const COL=['var(--c0)','var(--c1)','var(--c2)','var(--c3)'];
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const num=n=>Number(n).toLocaleString('fr-FR',{maximumFractionDigits:2});
-const fmt=(v,u)=>typeof v!=='number'?esc(v):num(v)+(u?'\u00a0'+esc(u):'');
-let S=null,R=null,other=null,clean=false,busy=false,gen=0,view=0,hist=[];
+const fmt=(v,u)=>v==null?'Non calculable':typeof v!=='number'?esc(v):num(v)+(u?'\u00a0'+esc(u):'');
+const nouveauFil=()=>globalThis.crypto?.randomUUID?.()||('fil_'+Date.now()+'_'+Math.random().toString(36).slice(2));
+let S=null,R=null,other=null,clean=false,busy=false,gen=0,view=0,hist=[],fil=nouveauFil();
 async function api(url,o){const r=await fetch(url,o);let d;try{d=await r.json()}catch{throw Error('Réponse invalide du serveur ('+r.status+').')}if(!r.ok)throw Error(typeof d.detail==='string'?d.detail:'Requête impossible.');return d}
 const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
 function count(el,to,u){if(typeof to!=='number'||reduce)return el.textContent=fmt(to,u);const t0=performance.now(),id=el.dataset.run=String(t0);(function f(t){if(el.dataset.run!==id)return;const p=Math.min(1,Math.max(0,(t-t0)/1000));el.textContent=fmt(p<1?Math.round(to*(1-(1-p)**4)):to,u);p<1&&requestAnimationFrame(f)})(t0)}
 const reveal=()=>$$('[data-r]:not(.in)').forEach(e=>io.observe(e));
 const getReport=s=>api('/api/rapport?'+new URLSearchParams({session_id:S,scenario:s}));
-const bars=(l,u)=>{const mx=Math.max(...l.map(x=>Math.abs(x.value)),1);return l.map((x,i)=>`<div class="bar"><div><span>${esc(x.label)}</span><b>${fmt(x.value,u)}</b></div><div class="tr"><i data-w="${Math.abs(x.value)/mx*100}" style="background:${COL[i%4]}"></i></div></div>`).join('')};
 const grow=el=>setTimeout(()=>el.querySelectorAll('[data-w]').forEach(i=>i.style.width=i.dataset.w+'%'),60);
-function line(c,anim){const W=$('#area').clientWidth,H=270,v=c.values.map(x=>x.value),lo=Math.min(0,...v),hi=Math.max(...v,1),n=v.length;if(!W)return;
-const x=i=>n<2?W/2:20+i*(W-40)/(n-1),y=a=>H-28-(a-lo)/(hi-lo)*(H-52),p=v.map((a,i)=>(i?'L':'M')+x(i)+' '+y(a)).join(''),step=Math.ceil(n/6);
-$('#area').innerHTML=`<svg width="${W}" height="${H}" role="img" aria-label="${esc(c.title)}"><path d="${p}L${x(n-1)} ${y(lo)}L${x(0)} ${y(lo)}Z" style="fill:var(--tint)"/><path class="ln" d="${p}" fill="none" style="stroke:var(--c0)" stroke-width="3"/>${c.values.map((d,i)=>`<circle cx="${x(i)}" cy="${y(d.value)}" r="4" style="fill:var(--c0)"><title>${esc(d.label)} : ${fmt(d.value,c.unit)}</title></circle>`+(i%step?'':`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${esc(d.label)}</text>`)).join('')}</svg>`;const l=$('#area .ln');if(anim&&!reduce){const L=l.getTotalLength();l.style.strokeDasharray=L;l.animate([{strokeDashoffset:L},{strokeDashoffset:0}],{duration:1600,easing:'cubic-bezier(.16,1,.3,1)'}).onfinish=()=>l.style.strokeDasharray=''}}
-const trend=()=>[...R.charts,...R.decision_charts].find(c=>c.values.length>1&&/^\d{4}/.test(c.values[0].label));
-function render(){const m=[...R.metrics,...R.decision_metrics],t=trend(),h=m[0]||{label:'Lignes',value:R.rows};
-$('#title').textContent=R.sector_label;$('#fname').textContent=R.filename;$('#base').textContent=`${R.rows} lignes prises en compte`;
-$('#hca').previousElementSibling.textContent=h.display_label||h.label;count($('#hca'),h.value,h.unit);$('#story').textContent=h.detail||'';
-$('#area').innerHTML='';if(t)line(t,true);
-$('#kpis').innerHTML=m.slice(1,4).map((k,i)=>`<div class="card lift" data-r style="--d:${i*80}ms"><div class="sm mut">${esc(k.display_label||k.label)}</div><div class="v" id="k${i}">0</div><div class="d">${esc(k.detail)}</div></div>`).join('');
-const seen=new Set([t?.title]),list=[...R.charts,...R.decision_charts].filter(c=>c.values.length&&!seen.has(c.title)&&seen.add(c.title));
-$('#charts').innerHTML=list.map((c,i)=>`<div class="card lift" data-r style="--d:${i%2*80}ms"><h3>${esc(c.title)}</h3>${bars(c.values.slice(0,8),c.unit)}<div class="mut sm">${esc(c.note)}</div></div>`).join('');grow($('#charts'));m.slice(1,4).forEach((k,i)=>count($('#k'+i),k.value,k.unit));reveal();
-ticker();report();data();$('#mode').textContent=clean?'Sans les suspectes':'Toutes les lignes'}
-function report(){const det=(x,i)=>`<details ${i?'':'open'}><summary>${esc(x.title)}</summary><p>${esc(x.detail)}</p></details>`;
-$('#paper').innerHTML=`<div class="mut sm">${esc(R.filename)} · ${R.rows} lignes${R.period?' · '+esc(R.period):''}</div><p class="lead">${esc(R.summary)}</p><div class="figs">${R.metrics.slice(0,3).map(k=>`<div><div class="mut sm">${esc(k.display_label||k.label)}</div><div class="v">${fmt(k.value,k.unit)}</div></div>`).join('')}</div><h2>Constats</h2>${R.findings.map(det).join('')}<h2>À faire ensuite</h2>${R.actions.map(det).join('')}<h2>Limites</h2>${R.limits.map(x=>`<p class="mut">${esc(x)}</p>`).join('')}<p class="noprint"><button class="btn sh" id="print">Imprimer ou enregistrer en PDF <b>→</b></button></p>`;
+
+const cleTexte=s=>String(s||'').toLowerCase().trim().replace(/\s+/g,' ');
+function uniqueCharts(liste){
+  const seen=new Set();
+  return liste.filter(c=>{
+    if(!c||!DataCoachCharts.render(c))return false;
+    const points=(c.values||[]).map(v=>[String(v.label),v.value]).sort((a,b)=>a[0].localeCompare(b[0]));
+    const structure=points.length?points:[c.boxes||null,c.points||null,c.rows||null,c.columns||null,c.cells||null];
+    const key=JSON.stringify([c.unit||'',structure]);
+    if(seen.has(key))return false;
+    seen.add(key);return true;
+  });
+}
+const allCharts=()=>uniqueCharts([...(R.decision_charts||[]),...(R.charts||[]),...(R.brief||[]).flatMap(x=>[x.chart,x.comparison])]);
+function allMetrics(){
+  const seen=new Set();
+  return [...(R.metrics||[]).slice(0,1),...(R.decision_metrics||[]),...(R.metrics||[]).slice(1)].filter(k=>{
+    const key=cleTexte(k.display_label||k.label);
+    if(!key||seen.has(key))return false;
+    seen.add(key);return true;
+  });
+}
+const metricItem=k=>`<div class="report-item"><b>${esc(k.display_label||k.label)}</b> · ${fmt(k.value,k.unit)}<p class="mut">${esc(k.display_detail||k.detail||k.interpretation||'')}</p>${k.formula?`<p class="sm mut">Calcul · ${esc(k.formula)} · ${esc(k.used)} utilisées, ${esc(k.excluded)} exclues</p>`:''}${k.action?`<p class="sm">${esc(k.action)}</p>`:''}</div>`;
+const chartCard=c=>`<div class="card compact-chart"><h3>${esc(c.title)}</h3>${DataCoachCharts.render(c)}<div class="mut sm">${esc(c.note)}</div></div>`;
+function render(){
+  const m=allMetrics(),h=m[0]||{label:'Lignes',value:R.rows},charts=allCharts();
+  $('#title').textContent=R.sector_label;$('#fname').textContent=R.filename;$('#base').textContent=`${R.rows} lignes prises en compte`;
+  $('#hca').previousElementSibling.textContent=h.display_label||h.label;count($('#hca'),h.value,h.unit);$('#story').textContent=h.display_detail||h.detail||'';
+  $('#area').innerHTML='';
+  $('#kpis').innerHTML=m.slice(1,5).map((k,i)=>`<div class="card"><div class="sm mut">${esc(k.display_label||k.label)}</div><div class="v" id="k${i}">0</div><div class="d">${esc(k.display_detail||k.detail)}</div></div>`).join('');
+  $('#charts').innerHTML=charts.slice(0,2).map(chartCard).join('')+
+    (charts.length>2?`<details class="more-charts"><summary>Autres graphiques (${charts.length-2})</summary><div class="g">${charts.slice(2).map(chartCard).join('')}</div></details>`:'')+
+    (m.length>5?`<details class="more-charts"><summary>Autres indicateurs (${m.length-5})</summary>${m.slice(5).map(metricItem).join('')}</details>`:'');
+  m.slice(1,5).forEach((k,i)=>count($('#k'+i),k.value,k.unit));
+  $('#dashboard-extra').innerHTML=`<div class="card"><h3>Actions à examiner</h3>${(R.recommendations?.recommandations||[]).map(x=>`<div class="report-item"><b>${esc(x.titre)}</b><p>${esc(x.action)}</p><p class="mut sm">${esc(x.preuve)} · ${esc(x.priorite)}</p></div>`).join('')||'<p>Aucune recommandation disponible.</p>'}</div>`+
+    `<div class="card"><h3>Qualité des données</h3><p>${esc(R.rows)} lignes utilisées · ${esc(R.suspects)} répétitions suspectes</p>${(R.quality||[]).map(q=>`<div class="report-item"><b>${esc(q.titre)}</b> · ${esc(q.nombre)}<p class="mut sm">${esc(q.detail)}</p></div>`).join('')}</div>`;
+  reveal();ticker();report();data();$('#mode').textContent=clean?'Sans les suspectes':'Toutes les lignes';
+}
+function report(){
+const section=(title,html)=>html?`<h2>${esc(title)}</h2>${html}`:'';
+const details=(x,i)=>`<details ${i?'':'open'}><summary>${esc(x.title||x.question||x.titre||'')}</summary><p>${esc(x.detail||x.fact||x.action||'')}</p>${x.limit?`<p>Limite · ${esc(x.limit)}</p>`:''}</details>`;
+const rec=(R.recommendations?.recommandations||[]).map(x=>`<div class="report-item"><b>${esc(x.titre)}</b><p>${esc(x.action)}</p><p class="mut">Preuve · ${esc(x.preuve)}</p><p class="mut">Limite · ${esc(x.limite)}</p></div>`).join('');
+const brief=(R.brief||[]).map((x,i)=>details({question:x.question,fact:x.fact,limit:x.limit},i)+`<p class="mut">Action · ${esc(x.action)}</p>`).join('');
+const coverage=(R.diagnostic?.coverage||[]).map(x=>`<div class="report-item"><b>${esc(x.column)}</b> · ${esc(x.available)} / ${esc(x.total)} valeurs utilisables</div>`).join('');
+const evidence=(R.decision_evidence||[]).map(x=>`<div class="report-item"><b>${esc(x.id)}</b><p>${esc(x.method)} · ${esc(x.used)} utilisées, ${esc(x.excluded)} exclues</p><p class="mut">${esc(x.note)}</p></div>`).join('');
+const sourceEvidence=(R.evidence||[]).map((x,i)=>details({title:x.id,detail:x.method,limit:x.result?.note},i)).join('');
+$('#paper').innerHTML=`<div class="mut sm">${esc(R.filename)} · ${R.rows} lignes · ${esc(R.period)}</div><p class="lead">${esc(R.summary)}</p>`+
+(R.objective?section('Objectif',`<p>${esc(R.objective)}</p><p class="mut">${esc(R.objective_status)}</p>`):'')+
+section('Indicateurs',allMetrics().map(metricItem).join(''))+
+section('Questions et décisions',brief)+section('Constats',(R.findings||[]).map(details).join(''))+
+section('Actions',(R.actions||[]).map(details).join(''))+
+section('Recommandations',rec)+section('Actions décisionnelles',(R.decision_actions||[]).map(details).join(''))+
+section('Visualisations',`<div class="report-charts">${allCharts().map(c=>`<div class="report-chart"><h3>${esc(c.title)}</h3>${DataCoachCharts.render(c)}<p class="mut sm">${esc(c.note)}</p></div>`).join('')}</div>`)+
+section('Couverture des données',coverage)+section('Contrôles qualité',(R.quality||[]).map(q=>`<div class="report-item"><b>${esc(q.titre)}</b> · ${esc(q.nombre)}<p>${esc(q.detail)}</p></div>`).join(''))+section('Indicateurs de qualité',(R.quality_metrics||[]).map(metricItem).join(''))+section('Sources des constats',sourceEvidence)+section('Méthodes de calcul',evidence+`<p>${esc(R.method)}</p>`)+
+section('Limites',(R.limits||[]).map(x=>`<p class="mut">${esc(x)}</p>`).join(''))+
+`<p class="noprint"><button class="btn sh" id="print">Imprimer ou enregistrer en PDF <b>→</b></button></p>`;
 $('#print').onclick=()=>{$$('#paper details').forEach(d=>d.open=true);print()}}
 function data(){const a=clean?other:R,b=clean?R:other,m=x=>x?.metrics[0]?fmt(x.metrics[0].value,x.metrics[0].unit):'—';
 $('#ca0').textContent=m(a);$('#ca1').textContent=m(b);$('#c0').className=clean?'':'on';$('#c1').className=clean?'on':'';
 $('#eff').textContent=`${(a||R).suspects} ligne(s) suspecte(s) signalée(s).`;$('#effr').innerHTML=`<a href="/api/export?${new URLSearchParams({session_id:S,scenario:clean?'without':'current'})}">Télécharger le CSV nettoyé</a>`;
-$('#tb').innerHTML='<tr><th>Contrôle</th><th>Nombre</th><th>Détail</th></tr>'+R.quality.map(q=>`<tr><td>${esc(q.titre)}</td><td>${q.nombre}</td><td>${esc(q.detail)}</td></tr>`).join('')}
-async function setClean(v){if(v===clean||!S)return;const g=gen;try{const r=await getReport(v?'without':'current');if(g!==gen)return;other=R;R=r;clean=v;$$('#seg button').forEach((b,i)=>b.setAttribute('aria-pressed',!!i===v));render();pills()}catch(e){add('b',esc(e.message));panel(true)}}
-function cols(c){const v=c.values;if(!v.length||v.length>8||!/^\d{4}/.test(v[0].label))return bars(v,c.unit);const mx=Math.max(...v.map(x=>Math.abs(x.value)),1);return '<div class="cols">'+v.map(x=>`<span><i style="height:${Math.abs(x.value)/mx*65}px"></i>${esc(x.label)}<br>${num(x.value)}</span>`).join('')+'</div>'}
+$('#tb').innerHTML='<tr><th>Contrôle</th><th>Nombre</th><th>Détail</th></tr>'+R.quality.map(q=>`<tr><td>${esc(q.titre)}</td><td>${q.nombre}</td><td>${esc(q.detail)}</td></tr>`).join('');
+const a1=R.quality_audit;
+if(!a1){$('#quality-audit').innerHTML='<p>Journal indisponible.</p>';return}
+const n=v=>v==null?'—':num(v);
+$('#quality-audit').innerHTML=`<h3>Nettoyage du dataset</h3><div class="audit-stats">${[
+ ['Lignes source',a1.lignes_source],['Après nettoyage',a1.lignes_copie],
+ ['Doublons exacts retirés',a1.exactes_retirees],['Lignes du scénario',a1.lignes_utilisees]
+].map(([label,value])=>`<div><span class="mut sm">${esc(label)}</span><b>${n(value)}</b></div>`).join('')}</div>
+<p class="mut">${esc(a1.note)}</p><h3>Opérations effectuées</h3>
+<div class="scroll"><table><thead><tr><th>Opération</th><th>Colonne</th><th>Nombre</th><th>Détail</th></tr></thead><tbody>
+${a1.operations.map(o=>`<tr><td>${esc(o.operation)}</td><td>${esc(o.colonne)}</td><td>${n(o.nombre)}</td><td>${esc(o.detail)}</td></tr>`).join('')}</tbody></table></div>
+<details class="more-charts"><summary>État des colonnes avant et après</summary><div class="scroll"><table><thead><tr><th>Colonne</th><th>Source</th><th>Type</th><th>Avant</th><th>Après</th><th>Scénario</th><th>Absents</th></tr></thead><tbody>
+${a1.colonnes.map(c=>`<tr><td>${esc(c.colonne)}</td><td>${esc(c.source||'Calculée')}</td><td>${esc(c.type)}</td><td>${n(c.avant)}</td><td>${n(c.apres)}</td><td>${n(c.utilise)}</td><td>${n(c.absents)}</td></tr>`).join('')}</tbody></table></div></details>`}
+async function setClean(v){if(v===clean||!S)return;const g=gen;try{const r=await getReport(v?'without':'current');if(g!==gen)return;other=R;R=r;clean=v;$$('#seg button').forEach((b,i)=>b.setAttribute('aria-pressed',!!i===v));chips();render();pills()}catch(e){add('b',esc(e.message));panel(true)}}
+function cols(c){return DataCoachCharts.render(c)}
+function chatCharts(liste){
+  const charts=uniqueCharts(liste||[]), card=c=>`<div class="mini compact-chart"><b>${esc(c.title)}</b>${cols(c)}</div>`;
+  return charts.slice(0,1).map(card).join('')+(charts.length>1?`<details class="more-charts"><summary>Autres graphiques (${charts.length-1})</summary>${charts.slice(1).map(card).join('')}</details>`:'');
+}
 function copyable(d){const t=d.textContent,b=document.createElement('button');b.type='button';b.className='cp';b.textContent='⧉ Copier';b.onclick=()=>navigator.clipboard?.writeText(t).then(()=>b.textContent='✓ Copié');d.append(b)}
 function md(t){const out=[];let rows=[];const inl=x=>x.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
 const flush=()=>{if(!rows.length)return;out.push('<div class="scroll" style="white-space:normal"><table style="min-width:0">'+rows.filter(r=>!/^\|[\s:|-]+\|$/.test(r)).map((r,i)=>'<tr>'+r.slice(1,-1).split('|').map(c=>i?`<td>${inl(c)}</td>`:`<th>${inl(c)}</th>`).join('')+'</tr>').join('')+'</table></div>');rows=[]};
 for(const l of esc(t).split('\n')){const x=l.trim();if(/^\|.*\|$/.test(x))rows.push(x);else{flush();out.push(inl(l.replace(/^#{1,4} /,'')))}}flush();return out.join('\n')}
 const log=$('#log');
 function add(cls,html){const d=document.createElement('div');d.className='m '+cls;d.innerHTML=html;log.appendChild(d);log.scrollTo({top:log.scrollHeight,behavior:'smooth'});return d}
-const wait=()=>add('b','<span class="dots" aria-label="Calcul en cours"><i></i><i></i><i></i></span>');
+const wait=()=>{const w=add('b','<span class="dots" aria-label="Calcul en cours"><i></i><i></i><i></i></span> <small>Analyse en cours</small>');const debut=Date.now();const timer=setInterval(()=>{const s=Math.floor((Date.now()-debut)/1000);if(s>=5)w.querySelector('small').textContent='Analyse en cours · '+s+' s'},1000);w.stop=()=>clearInterval(timer);return w};
 const started=()=>$('#coach').classList.add('started');
-async function send(t){t=t.trim();if(!t||busy)return;started();busy=true;const g=gen;add('u',esc(t));const w=wait();
-try{const d=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:S,message:t,historique:hist.slice(-20),scenario:clean?'without':'current'})});if(g!==gen)return;
-hist.push({role:'user',content:t.slice(0,6000)},{role:'assistant',content:String(d.answer).slice(0,6000),...(d.analysis?{analysis:d.analysis}:{})});
-const el=add('b',md(d.answer)+(d.charts||[]).map(c=>`<div class="mini"><b>${esc(c.title)}</b>${cols(c)}</div>`).join('')+`<small>${d.mode==='ia'?'IA':'Calcul local'}${d.tools?.length?' · '+esc(d.tools.map(x=>x.name||x).join(', ')):''}</small>`);grow(el);copyable(el)}
-catch(e){if(g===gen)add('b',esc(e.message))}finally{if(g===gen){w.remove();busy=false}}}
+async function send(t,relance=null){t=t.trim();if(!t||busy)return;started();busy=true;const g=gen;add('u',esc(t));const w=wait();
+try{const d=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:S,conversation_id:fil,message:t,historique:hist.slice(-20),scenario:clean?'without':'current',...(relance?{relance}:{})})});if(g!==gen)return;
+hist.push({role:'user',content:t.slice(0,6000),...(d.analysis?{analysis:d.analysis}:{})},{role:'assistant',content:String(d.answer).slice(0,6000)});
+const tr=d.trace,details=tr?`<details><summary>Détails du calcul</summary><p>${esc(tr.operation)} · ${esc(tr.mesure||'relevés')} · ${esc((tr.groupes||[]).join(', ')||'ensemble')}</p><p>Scénario · ${esc(tr.scenario)} · ${esc(tr.lignes_utilisees)} lignes utilisées sur ${esc(tr.lignes_source)}</p><p>Filtres · ${esc((tr.filtres||[]).map(f=>f.column+' '+f.operator+' '+f.value).join(', ')||'aucun')}</p>${tr.periodes?`<p>Périodes · ${esc(tr.periodes.join(', '))}</p>`:''}</details>`:'';
+const complet=d.detail_complet?`<details><summary>Réponse complète</summary>${md(d.detail_complet)}</details>`:'';
+const el=add('b',md(d.answer)+chatCharts(d.charts)+details+complet+`<small>${d.mode==='ia'?'IA':'Calcul local'}${d.tools?.length?' · '+esc(d.tools.map(x=>x.name||x).join(', ')):''}</small>`);grow(el);copyable(el);if(Array.isArray(d.relances))chips(d.relances)}
+catch(e){if(g===gen)add('b',esc(e.message))}finally{w.stop();if(g===gen){w.remove();busy=false}}}
 async function load(file){if(busy)return;busy=true;const g=gen,name=file?file.name:'02_ventes.csv';started();add('u',`<span class="file">${esc(name)}</span>`);
 const w=add('b','<ul class="proc">'+['Lecture du fichier','Détection des colonnes','Recherche des lignes en double','Calcul des indicateurs','Préparation du tableau de bord'].map(x=>`<li>${x}</li>`).join('')+'</ul>'),li=[...w.querySelectorAll('li')];
 let step=0;li[0].className='run';const tm=setInterval(()=>{if(step<li.length-1){li[step++].className='ok1';li[step].className='run'}},600);
@@ -202,13 +267,13 @@ const d=await api(file?'/api/import':'/api/exemple/'+name,{method:'POST',body:f}
 getReport('without').then(r=>{if(g===gen){other=r;data()}}).catch(()=>{});
 add('b',`Analyse terminée : ${R.rows} lignes, ${R.suspects} suspecte(s).<div class="ok"><button>Ouvrir le tableau de bord</button></div>`).querySelector('button').onclick=()=>openDash();setTimeout(()=>{if(g===gen&&document.body.classList.contains('home'))openDash()},reduce?300:1600)}
 catch(e){w.remove();if(g===gen)add('b',esc(e.message))}finally{clearInterval(tm);if(g===gen)busy=false}}
-function chips(){const l=S?['Fais-moi un résumé',...(R.questions||[]).slice(0,3).map(x=>x.question)]:['Essayer avec le fichier de démonstration'];
-$('#sug').innerHTML=l.map(x=>`<button class="chip" type="button">${esc(x)}</button>`).join('');$$('#sug .chip').forEach(b=>b.onclick=()=>S?send(b.textContent):load());$('#q').placeholder=S?'Posez votre question':'Votre objectif (facultatif), puis joignez un fichier'}
+function chips(relances=null){const l=S?(relances||R.relances||[]):[{question:'Essayer avec le fichier de démonstration'}];
+$('#sug').innerHTML=l.map(x=>`<button class="chip" type="button">${esc(x.question)}</button>`).join('');$$('#sug .chip').forEach((b,i)=>b.onclick=()=>S?send(l[i].question,l[i].analysis):load());$('#q').placeholder=S?'Posez votre question':'Votre objectif (facultatif), puis joignez un fichier'}
 function openDash(){document.body.classList.remove('home');panel(false);scrollTo(0,0);render();show(0)}
 function pills(){$$('.seg').forEach(s=>{const b=s.querySelector('[aria-pressed=true]');s.querySelector('i').style.cssText=`left:${b.offsetLeft}px;width:${b.offsetWidth}px`})}
-function show(v){view=v;$$('#tabs button').forEach((b,i)=>b.setAttribute('aria-pressed',i===v));$$('.view').forEach((s,i)=>s.classList.toggle('on',i===v));pills();if(v===0&&R){const t=trend();if(t)line(t,true);$$('#charts [data-w]').forEach(i=>i.style.width=0);grow($('#charts'))}}
+function show(v){view=v;$$('#tabs button').forEach((b,i)=>b.setAttribute('aria-pressed',i===v));$$('.view').forEach((s,i)=>s.classList.toggle('on',i===v));pills();}
 function panel(o){document.body.classList.toggle('open',o);$('#fab').setAttribute('aria-expanded',o)}
-function reset(){gen++;if(S)fetch('/api/fichier?session_id='+encodeURIComponent(S),{method:'DELETE'});S=R=other=null;clean=busy=false;hist=[];log.innerHTML='';$('#coach').classList.remove('started');$$('#seg button').forEach((b,i)=>b.setAttribute('aria-pressed',!i));panel(false);document.body.classList.add('home');$('#q').value='';$('#mode').textContent='';chips();sync()}
+function reset(){gen++;fil=nouveauFil();if(S)fetch('/api/fichier?session_id='+encodeURIComponent(S),{method:'DELETE'});S=R=other=null;clean=busy=false;hist=[];log.innerHTML='';$('#coach').classList.remove('started');$$('#seg button').forEach((b,i)=>b.setAttribute('aria-pressed',!i));panel(false);document.body.classList.add('home');$('#q').value='';$('#mode').textContent='';chips();sync()}
 const sync=()=>$('#go').disabled=!$('#q').value.trim();
 $('#q').oninput=sync;$('#f').onsubmit=e=>{e.preventDefault();if(busy)return;const t=$('#q').value;$('#q').value='';sync();send(t)};
 const take=f=>{if(!f)return;if(!/\.(csv|xlsx|xls)$/i.test(f.name)){started();return add('b','Choisissez un fichier .csv, .xlsx ou .xls.')}if(S)reset();load(f)};
@@ -226,7 +291,7 @@ const tick=document.createElement('div');tick.className='tick';tick.setAttribute
 function ticker(){const items=R.charts.flatMap(c=>c.values.slice(0,4).map(v=>`<span>${esc(v.label)} : <b>${fmt(v.value,c.unit)}</b></span>`)).join('');tick.hidden=!items;tick.innerHTML=`<div>${items}${items}</div>`}
 if(!reduce)addEventListener('pointermove',e=>{const c=e.target.closest?.('.kpis .card');$$('[data-tilt]').forEach(o=>{if(o!==c){o.style.transform='';o.removeAttribute('data-tilt')}});if(!c)return;const r=c.getBoundingClientRect();c.dataset.tilt=1;c.style.transform=`perspective(600px) rotateY(${((e.clientX-r.left)/r.width-.5)*9}deg) rotateX(${(.5-(e.clientY-r.top)/r.height)*9}deg) translateY(-4px)`},{passive:true});
 const fs=document.createElement('button'),rs=document.createElement('button');for(const b of[rs,fs]){b.type='button';b.className='ib';$('#close').before(b)}
-rs.textContent='↺';rs.title='Effacer la conversation';rs.setAttribute('aria-label',rs.title);rs.onclick=()=>{gen++;busy=false;hist=[];log.innerHTML='';if(S)add('b','Conversation effacée. Votre fichier reste chargé.')};
+rs.textContent='↺';rs.title='Effacer la conversation';rs.setAttribute('aria-label',rs.title);rs.onclick=()=>{gen++;fil=nouveauFil();busy=false;hist=[];log.innerHTML='';chips();if(S)add('b','Conversation effacée. Votre fichier reste chargé.')};
 function setMax(v){document.body.classList.toggle('max',v);fs.textContent=v?'⤡':'⤢';fs.title=v?'Quitter le plein écran':'Plein écran';fs.setAttribute('aria-label',fs.title)}
 setMax(false);fs.onclick=()=>setMax(!document.body.classList.contains('max'));
 $('#close').addEventListener('click',()=>setMax(false));$('#clr').addEventListener('click',()=>setMax(false));

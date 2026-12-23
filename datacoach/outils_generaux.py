@@ -16,6 +16,35 @@ FUSEAUX = {
     "montreal": "America/Toronto", "bruxelles": "Europe/Brussels",
 }
 
+OUTILS_GENERAUX = [
+    {"type": "function", "function": {
+        "name": "lire_heure", "description": "Lit l’heure actuelle, localement ou dans une ville prise en charge : " + ", ".join(FUSEAUX),
+        "parameters": {"type": "object", "properties": {"lieu": {"type": "string"}}, "required": []}}},
+    {"type": "function", "function": {
+        "name": "rechercher_wikipedia", "description": "Recherche un sujet sur Wikipédia en français et fournit un résumé avec sa source.",
+        "parameters": {"type": "object", "properties": {"sujet": {"type": "string"}}, "required": ["sujet"]}}},
+]
+
+
+def executer_general(nom, args):
+    """Exécute un outil conversationnel et renvoie un résultat textuel."""
+    if not isinstance(args, dict):
+        raise ValueError("Paramètres invalides.")
+    if nom == "lire_heure":
+        lieu = args.get("lieu")
+        if lieu is not None and not isinstance(lieu, str):
+            raise ValueError("Lieu invalide.")
+        return lire_heure(lieu)
+    if nom == "rechercher_wikipedia":
+        sujet = args.get("sujet")
+        if not isinstance(sujet, str) or not sujet.strip() or len(sujet) > 200:
+            raise ValueError("Sujet invalide.")
+        try:
+            return rechercher_wikipedia(sujet.strip())
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return "Wikipédia est momentanément inaccessible. Vérifiez la connexion Internet et réessayez."
+    raise ValueError("Outil conversationnel inconnu.")
+
 
 def lire_heure(lieu=None):
     """Sans lieu, utilise le fuseau local du serveur."""

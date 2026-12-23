@@ -51,7 +51,10 @@ class DemandeAnalyse(BaseModel):
 def analyse(demande: DemandeAnalyse):
     s = obtenir(demande.session_id)
     try:
-        resultat = executer(s.donnees,demande.outil,demande.params,demande.scenario)
+        params = demande.params
+        if demande.outil in {"recommander_actions", "expliquer_recommandation", "planifier_action", "evaluer_cible", "comparer_recommandations"}:
+            params = {"objectif":s.objectif, **params}
+        resultat = executer(s.donnees,demande.outil,params,demande.scenario)
     except (ValueError,TypeError,KeyError,AttributeError) as erreur:
         raise HTTPException(422,str(erreur)[:200]) from erreur
     return {"tool":demande.outil,"scenario":demande.scenario,"result":resultat}

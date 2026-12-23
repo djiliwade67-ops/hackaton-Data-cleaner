@@ -429,3 +429,60 @@ Un indicateur de dispersion ne démontre pas une anomalie métier; un lien
 statistique ne démontre pas une cause. Les données mixtes doivent être filtrées.
 Les questions très complexes nécessitent un fournisseur IA configuré et
 compatible avec les appels d'outils. Aucune prédiction n'est réalisée.
+
+# Outils conversationnels de Gemini
+
+Le chat propose à Gemini les fonctions `lire_heure` et `rechercher_wikipedia`,
+même sans fichier importé. Les outils d’analyse du fichier restent disponibles
+lorsqu’un fichier est actif. Les demandes explicites sur l’heure ou Wikipédia
+peuvent aussi être traitées directement par le serveur local.
+
+Pour utiliser Gemini, renseignez `FOURNISSEUR=gemini`, `MODELE` et
+`GEMINI_API_KEY` dans `.env`, puis redémarrez le serveur. Wikipédia nécessite
+une connexion Internet. Les fuseaux horaires utilisent `tzdata` sur Windows.
+
+## Recommandations décisionnelles
+
+Le chat accepte « Quelles sont les recommandations ? » puis
+« Explique la recommandation doublons » ou l’identifiant affiché dans la liste.
+Le registre et `POST /api/analyse` proposent `recommander_actions` avec les
+paramètres facultatifs `objectif` et `limite` (de 1 à 10), ainsi que
+`expliquer_recommandation` avec `id` et `objectif` facultatif.
+Les résultats indiquent la priorité, la justification et les limites. Le classement
+privilégie la fiabilité des données, les priorités du rapport et la correspondance
+avec l’objectif. Les identifiants dépendent du scénario et de l’objectif utilisés.
+
+Les outils complémentaires sont disponibles dans le registre et pour Gemini.
+
+- `planifier_action` prépare les étapes d’un identifiant avec un responsable et une échéance facultatifs.
+- `comparer_scenarios` compare les totaux avec et sans répétitions suspectes, sur une mesure additive facultative.
+- `comparer_recommandations` compare les rangs des actions entre ces deux scénarios.
+- `evaluer_cible` compare un indicateur à une cible fournie avec son unité et le sens `minimum` ou `maximum`.
+
+La réponse de `recommander_actions` fournit les identifiants des indicateurs et leurs unités.
+Les plans restent à valider. Les simulations ne modifient aucune donnée source.
+
+## Relances du chat
+
+Les suggestions utilisent les mesures, dimensions et dates disponibles dans le
+scénario actif. Après une réponse chiffrée, elles reprennent les filtres et
+proposent un autre regroupement, calcul ou graphique. Les questions adaptatives
+renvoient aux résultats qui les ont produites. Les calculs proposés sont validés
+par le moteur local et les suggestions déjà posées sont écartées.
+
+## Mémoire de conversation
+
+Le chat transmet un `conversation_id` par fil. La mémoire conserve le calcul actif,
+les plans précédents et les préférences de présentation pour chaque scénario.
+Elle reste en mémoire du serveur pendant la durée de vie de la session du fichier.
+
+Exemples de relances prises en charge
+
+- « Et pour celui-là ? » reprend le premier groupe du classement si sa valeur est unique.
+- « Et pour les autres ? » exclut ce groupe du périmètre.
+- « Annule le dernier filtre » et « Reviens au calcul précédent » restaurent le périmètre.
+- « Compare avec le mois précédent » compare les deux derniers mois consécutifs observés.
+- « Réponds brièvement » conserve la réponse complète dans un volet dépliable.
+
+Les détails du calcul affichent les filtres, le scénario et les effectifs disponibles.
+Les périodes incomplètes et les causes des écarts restent à vérifier.

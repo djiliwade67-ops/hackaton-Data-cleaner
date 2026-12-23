@@ -45,6 +45,7 @@ def analyser(donnees, nom, secteur="auto", scenario="current", objectif=""):
     from .selection_kpi import selectionner
     r.update(selectionner(donnees,objectif,scenario,profil))
     qualite = diagnostic(df, donnees)
+    from .bilan_nettoyage import bilan_nettoyage
     source = donnees.anomalies
     if scenario == "without":
         source = [dict(a, titre="Avant simulation · " + a["titre"]) for a in source]
@@ -54,10 +55,11 @@ def analyser(donnees, nom, secteur="auto", scenario="current", objectif=""):
     dates = [d for d in dates if len(d)]
     periode = f"{dates[0].min():%d/%m/%Y} – {dates[0].max():%d/%m/%Y}" if dates else "Période non déterminée"
     prioriser(r,objectif)
-    questions = proposer(r, donnees, profil)
+    questions = proposer(r, donnees, profil, scenario, objectif)
     r.update({"filename":nom,"sector":profil,"sector_label":("Exploration adaptative · secteur à confirmer" if profil=="generique" and r.get("adaptive_mode") else PROFILS[profil]),"detected_sector":detecte,"sectors":PROFILS,
               "scenario":scenario,"rows":len(df),"source_rows":len(donnees.original),"columns":len(df.columns),
               "period":periode,"suspects":len(donnees.suspects),"quality":source + qualite["bias_checks"],"diagnostic":qualite,
+              "quality_audit":bilan_nettoyage(donnees,df,scenario),
               "schema":donnees.source_schema,"mapping_roles":sorted(ROLES),
               "journal":donnees.journal,"questions":questions[:4],"objective":objectif,
               "summary":" ".join(x["detail"] for x in r["findings"]) or "Aucun constat métier démontré.",
@@ -80,17 +82,12 @@ def analyser(donnees, nom, secteur="auto", scenario="current", objectif=""):
             r["limits"].append("Le secteur proposé est une hypothèse du modèle, pas une classification confirmée.")
         r["method"] += " Analyse adaptative : opérations sélectionnées par plan borné, exécutées et contrôlées par Python."
         r["objective_status"] = ("Plan IA validé; calculs locaux." if r["adaptive_mode"]=="ia" else "Comparaisons exploratoires locales; contexte à confirmer.")
-    if not r["metrics"] and profil=="generique":
-        from .plan_adaptatif import catalogue
-        mesures = catalogue(donnees)["measures"]
-        if mesures:
-            nom_mesure = mesures[0]["column"]
-            r["questions"].insert(0,{"question":f"Quelle décision peut-on étudier à partir de {nom_mesure} si je précise son unité et le contexte ?",
-                                     "context":"Mesure détectée; comparaison fiable non disponible."})
-            r["questions"] = r["questions"][:4]
     if donnees.derivees:
         r["method"] += " Mesure dérivée : montant_total = quantite × prix_unitaire sur lignes valides."
     r["limits"].append("La source ne garantit pas la représentativité de l'échantillon ni l'absence de biais.")
     from .rapport import construire
     r["brief"] = construire(df, donnees, r, colonnes_date)
+    from .recommandations import construire_recommandations
+    r["recommendations"] = construire_recommandations(r, objectif)
+    r["relances"] = r["questions"]
     return r

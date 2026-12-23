@@ -1,7 +1,7 @@
 """État isolé par identifiant aléatoire, en mémoire et borné."""
 from collections import OrderedDict
-from dataclasses import dataclass
-from threading import Lock
+from dataclasses import dataclass, field
+from threading import Lock, RLock
 from uuid import uuid4
 from .nettoyage import Donnees
 
@@ -10,6 +10,19 @@ class Session:
     nom: str
     donnees: Donnees
     objectif: str
+    conversations: OrderedDict = field(default_factory=OrderedDict)
+    verrou_conversations: RLock = field(default_factory=RLock)
+
+def conversation(session, identifiant, scenario):
+    from .conversation import Memoire
+    with session.verrou_conversations:
+        cle = (identifiant, scenario)
+        if cle not in session.conversations:
+            session.conversations[cle] = Memoire()
+        session.conversations.move_to_end(cle)
+        while len(session.conversations) > 8:
+            session.conversations.popitem(last=False)
+        return session.conversations[cle]
 
 _sessions=OrderedDict()
 _verrou=Lock()

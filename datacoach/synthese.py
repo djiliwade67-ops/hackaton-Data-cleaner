@@ -94,7 +94,23 @@ def resume_local(preuves):
     textes=[]
     for preuve in preuves:
         r=preuve["resultat"]
-        if "columns" in r:
+        if "recommandations" in r:
+            from .recommandations import formater_recommandations
+            textes.append(formater_recommandations(r))
+        elif "recommandation" in r:
+            c=r["recommandation"]
+            textes.append(f"**{c['titre']}**\n{c['action']}\nJustification · {c['preuve']}\nLimite · {c['limite']}")
+        elif "etapes" in r and "validation" in r:
+            textes.append(f"**{r['titre']}** · {r['statut']}\n" + "\n".join(
+                f"{i}. {etape}" for i, etape in enumerate(r["etapes"], 1)) + "\n" + r["validation"])
+        elif "comparaison" in r and isinstance(r["comparaison"], list):
+            textes.append("**Classements comparés**\n" + "\n".join(
+                f"- {c['titre']} · courant {c['rang_courant'] or 'hors liste'} · sans répétitions {c['rang_sans_repetitions'] or 'hors liste'}"
+                for c in r["comparaison"]) + "\n" + r.get("limite", ""))
+        elif "atteinte" in r and "ecart_signe" in r:
+            textes.append(f"{r['indicateur']} · valeur {fr(r['observe'])} {r['unite']} · "
+                          f"cible {fr(r['cible'])} · {'atteinte' if r['atteinte'] else 'non atteinte'}. " + r["limite"])
+        elif "columns" in r:
             lignes=["**Colonnes utilisables**"]
             for colonne in r["columns"]:
                 lignes.append(f"- {colonne['column']} ({colonne['role']}) — {fr(colonne['coverage_pct'])} % renseignés")

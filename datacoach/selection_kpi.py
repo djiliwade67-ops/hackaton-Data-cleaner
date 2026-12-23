@@ -104,10 +104,24 @@ def selectionner(d,objectif,scenario,secteur=None):
             evidence.append({"id":"KPI · "+k["label"],"method":k["formula"],"used":k["used"],"excluded":k["excluded"],"note":k["interpretation"]})
         actions.append({"title":top[0]["display_label"],"detail":top[0]["action"],"priority":top[0]["criticality"]})
         if len(chosen)>=3:break
+    # Compléter les vues avec les distributions et associations calculables.
+    # Les KPI prioritaires restent ceux du plan sélectionné ci-dessus.
+    types = {c["type"] for c in charts}
+    for p in plans:
+        if len(charts)>=6:break
+        if p["operation"] in seen or p["operation"] not in {"dispersion","disparite","association","association_categories"}:
+            continue
+        try:
+            res=evaluer(d,p,scenario)
+        except (ValueError,KeyError,TypeError,AttributeError,OverflowError):continue
+        for c in res["charts"]:
+            if c["type"] not in types:
+                charts.append(c); types.add(c["type"])
+        seen.add(p["operation"])
     quality=[]
     try: quality=evaluer(d,{"operation":"qualite"},scenario)["metrics"]
     except (ValueError,TypeError,KeyError):pass
-    return {"decision_metrics":metrics[:6],"decision_charts":charts[:3],"decision_actions":actions,
+    return {"decision_metrics":metrics[:6],"decision_charts":charts[:6],"decision_actions":actions,
             "decision_evidence":evidence,"quality_metrics":quality,"decision_plan":chosen}
 
 def demande_locale(question,d,scenario,override=None):

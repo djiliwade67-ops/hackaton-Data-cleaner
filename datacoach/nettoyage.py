@@ -25,14 +25,30 @@ class Donnees:
     derivees: dict = field(default_factory=dict)
     types_inferes: dict = field(default_factory=dict)
     plan: dict = field(default_factory=dict)
+    audit: list = field(default_factory=list)
+    comptes_source: dict = field(default_factory=dict)
 
 def preparer(original, corrections=None):
     mapping = correspondances(original.columns, corrections)
     propre = original.rename(columns=mapping).copy(deep=True)
     journal, anomalies, numeriques, dates, unites = [], [], [], [], {}
     types_inferes = {}
+    audit = []
+    comptes_source = {}
+    def tracer(operation, colonne, nombre, detail):
+        audit.append({"operation":operation,"colonne":colonne,"nombre":int(nombre),"detail":detail})
+    for source, cible in mapping.items():
+        if source != cible:
+            tracer("Renommage",cible,1,f"En-tête « {source} » associé à « {cible} ».")
     for col in propre:
         brut = propre[col].map(texte_propre)
+        comptes_source[col] = int(brut.notna().sum())
+        avant = propre[col]
+        absents = int((avant.notna() & brut.isna()).sum())
+        modifies = int((avant.notna() & brut.notna() & avant.astype("string").ne(brut.astype("string")).fillna(False)).sum())
+        if absents or modifies:
+            tracer("Normalisation du texte",col,absents+modifies,
+                   f"{modifies} valeur(s) nettoyée(s), {absents} marqueur(s) d’absence converti(s).")
         propre[col] = brut
         if not date_colonne(col) and not nombre_colonne(col):
             type_detecte = type_observe(col, brut)
@@ -45,6 +61,8 @@ def preparer(original, corrections=None):
             propre[col] = pd.to_datetime([v for v,_ in paires])
             dates.append(col)
             erreurs = sum(s in {"ambigu","invalide"} for _,s in paires)
+            tracer("Conversion des dates",col,int(propre[col].notna().sum()),
+                   f"{erreurs} date(s) ambiguë(s) ou invalide(s) exclue(s) des calculs.")
             journal.append({"colonne":col,"detail":f"Dates normalisées; convention {convention or 'non déterminée'}."})
             if erreurs:
                 anomalies.append({"titre":f"Dates à vérifier — {col}","nombre":erreurs,"detail":"Dates ambiguës ou invalides exclues des analyses temporelles."})
@@ -70,6 +88,8 @@ def preparer(original, corrections=None):
                 unites[col] = col[-2:]
             ambigu = sum(s in {"ambigu","invalide"} for _,s in paires)
             convention = sum(s == "convention_fcfa" for _,s in paires)
+            tracer("Conversion numérique",col,int(propre[col].notna().sum()),
+                   f"{ambigu} valeur(s) ambiguë(s) ou invalide(s), {convention} format(s) FCFA interprété(s).")
             journal.append({"colonne":col,"detail":f"Nombres convertis; {convention} formats à milliers interprétés selon la convention FCFA."})
             if ambigu:
                 anomalies.append({"titre":f"Montants ou nombres ambigus — {col}","nombre":ambigu,"detail":"Valeurs exclues des calculs, à vérifier dans la source."})
@@ -79,7 +99,13 @@ def preparer(original, corrections=None):
                     anomalies.append({"titre":"Stocks négatifs","nombre":neg,"detail":"Écarts à vérifier; conservés dans la copie, exclus du stock positif."})
         elif not personnel(col) and "statut" in col:
             propre[col] = brut.map(lambda v: harmoniser(v,col))
+            n = int((brut.notna() & brut.astype("string").ne(propre[col].astype("string")).fillna(False)).sum())
+            tracer("Harmonisation des statuts",col,n,"Libellés normalisés selon le dictionnaire de statuts.")
     propre, suspects, trace, ecarts = controler(original.rename(columns=mapping), propre)
+    tracer("Déduplication exacte","Toutes",len(original)-len(propre),
+           "Répétitions exactes retirées uniquement avec une clé renseignée.")
+    tracer("Contrôle des répétitions","Toutes",len(suspects),
+           "Répétitions suspectes conservées dans le scénario courant.")
     journal.extend(trace)
     anomalies.extend(ecarts)
     for col in propre:
@@ -95,4 +121,6 @@ def preparer(original, corrections=None):
         if ecarts:
             anomalies.append({"titre":"Prix × quantité incohérent","nombre":ecarts,"detail":"Vérifier remises, taxes et erreurs; montants conservés sous réserve."})
     derivees = calculer_ventes(propre,numeriques,unites,journal,anomalies)
-    return Donnees(original.copy(deep=True),propre,numeriques,dates,unites,journal,anomalies,suspects,mapping,decrire(original.columns,mapping),derivees,types_inferes)
+    for col, formule in derivees.items():
+        tracer("Colonne calculée",col,int(propre[col].notna().sum()),f"Formule · {formule}.")
+    return Donnees(original.copy(deep=True),propre,numeriques,dates,unites,journal,anomalies,suspects,mapping,decrire(original.columns,mapping),derivees,types_inferes,audit=audit,comptes_source=comptes_source)

@@ -120,6 +120,8 @@ class Message(BaseModel):
 
 class Chat(BaseModel):
     selection:Selection|None=None
+    relance:Calcul|None=None
+    conversation_id:str|None=Field(default=None, min_length=8, max_length=64, pattern=r"^[a-zA-Z0-9_-]+$")
     local_only:bool=False
     session_id:str|None=None
     message:str=Field(min_length=1,max_length=4000)
@@ -129,11 +131,108 @@ class Chat(BaseModel):
 
 @app.post("/api/chat")
 def chat(demande:Chat):
+    from contextlib import nullcontext
+    from datacoach import sessions
+    from datacoach.conversation import interpreter, style_reponse, adapter_presentation
+    if demande.scenario not in {"current", "without"}:
+        raise HTTPException(400,"Scénario inconnu.")
+    s = session(demande.session_id) if demande.session_id else None
+    memoire = sessions.conversation(s, demande.conversation_id, demande.scenario) if s and demande.conversation_id else None
+    with memoire.verrou if memoire else nullcontext():
+        effective = demande
+        if memoire and memoire.messages:
+            effective = demande.model_copy(update={"historique":[Message(**m) for m in memoire.messages]})
+        resultat, retour = (None, False)
+        if memoire and not demande.relance:
+            resultat, retour = interpreter(demande.message, memoire, s.donnees, demande.scenario)
+        if resultat is None:
+            jeton = style_reponse.set(memoire.style if memoire else "standard")
+            try:
+                resultat = traiter_chat(effective)
+            finally:
+                style_reponse.reset(jeton)
+        if memoire:
+            memoire.enregistrer(demande.message, resultat, s.donnees, demande.scenario, retour)
+            resultat = adapter_presentation(resultat, memoire.style)
+        resultat = ajouter_relances(effective, resultat)
+        if s and isinstance(resultat.get("analysis"), dict):
+            from datacoach.conversation import tracer
+            resultat.setdefault("trace", tracer(s.donnees, demande.scenario, resultat["analysis"]))
+        return resultat
+
+
+def ajouter_relances(demande, resultat):
+    if demande.session_id and not resultat.get("social"):
+        from datacoach.relances import proposer_relances, relances_recommandations
+        from datacoach.requete import norm
+        s = session(demande.session_id)
+        historique = [m.model_dump(exclude_none=True) for m in demande.historique]
+        analyse = resultat.get("analysis")
+        if not analyse and norm(demande.message).startswith(("et ", "par ", "selon ", "pour ", "affiche ", "graphique")):
+            analyse = next((m.get("analysis") for m in reversed(historique) if m.get("analysis")), None)
+        suggestions = relances_recommandations(resultat, historique, demande.message)
+        resultat["relances"] = suggestions or proposer_relances(s.donnees, demande.scenario, analyse, s.objectif,
+                                                                historique, demande.message)
+    return resultat
+
+
+def traiter_chat(demande:Chat):
     if not demande.message.strip():
         raise HTTPException(422,"Le message est vide.")
     s=session(demande.session_id) if demande.session_id else None
     if demande.scenario not in {"current","without"}:
         raise HTTPException(400,"Scénario inconnu.")
+    if demande.relance:
+        if not s:
+            raise HTTPException(422,"Un fichier actif est requis pour cette relance.")
+        from datacoach.relances import executer_relance
+        try:
+            return executer_relance(s.donnees, demande.scenario, demande.relance.model_dump(exclude_none=True))
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+    from datacoach.outils_generaux import traiter_demande
+    general = traiter_demande(demande.message)
+    if general:
+        return general
+    if s:
+        from datacoach.recommandations import (demande_recommandations, construire_recommandations,
+                                              formater_recommandations, identifiant_demande,
+                                              plan_demande, planifier_action, comparaison_demandee)
+        from datacoach.priorites import demande_conseil
+        from datacoach.requete import norm
+        if norm(demande.message).startswith(("comment interpreter les ecarts de ", "que revele le ratio ",
+                                            "quels risques de concentration de ", "dans quelle mesure ")):
+            from datacoach.relances import repondre_adaptatif
+            rapport = analyser(s.donnees, s.nom, demande.secteur, demande.scenario, s.objectif)
+            resultat = repondre_adaptatif(demande.message, rapport)
+            if resultat:
+                return resultat
+        if comparaison_demandee(demande.message):
+            from datacoach.registre import executer
+            from datacoach.synthese import resume_local
+            resultat = executer(s.donnees, "comparer_recommandations", {"objectif":s.objectif}, demande.scenario)
+            return {"answer":resume_local([{"resultat":resultat}]), "mode":"local",
+                    "tools":["comparer_recommandations"], "comparison":resultat}
+        identifiant = identifiant_demande(demande.message)
+        ident_plan = plan_demande(demande.message)
+        if identifiant or ident_plan:
+            rapport = analyser(s.donnees, s.nom, demande.secteur, demande.scenario, s.objectif)
+            liste = construire_recommandations(rapport, s.objectif, 10)["recommandations"]
+            r = next((x for x in liste if x["id"] == (identifiant or ident_plan)), None)
+            if not r:
+                return {"answer":"Recommandation inconnue pour ce scénario et cet objectif.", "mode":"local", "tools":[]}
+            if ident_plan:
+                plan = planifier_action(r)
+                texte = f"**{plan['titre']}**\nResponsable · {plan['responsable']}\nÉchéance · {plan['echeance']}\n"
+                texte += "\n".join(f"{i}. {etape}" for i, etape in enumerate(plan["etapes"], 1))
+                return {"answer":texte + "\n" + plan["validation"], "mode":"local", "tools":["planifier_action"], "plan":plan}
+            return {"answer":f"**{r['titre']}**\n{r['action']}\nJustification · {r['preuve']}\nLimite · {r['limite']}",
+                    "mode":"local", "tools":["expliquer_recommandation"], "recommendation":r}
+        if demande_recommandations(demande.message) or demande_conseil(demande.message):
+            rapport = analyser(s.donnees, s.nom, demande.secteur, demande.scenario, s.objectif)
+            recommandations = construire_recommandations(rapport, s.objectif)
+            return {"answer":formater_recommandations(recommandations), "mode":"local",
+                    "tools":["recommander_actions"], "recommendations":recommandations}
     historique=[x.model_dump(exclude_none=True) for x in demande.historique]
     reponse_ia=None
     r=None
