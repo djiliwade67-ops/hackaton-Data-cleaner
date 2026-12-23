@@ -1,0 +1,1 @@
+# Composants validés issus de DataCoach V1`n`nCes modules conservent leurs règles et imports internes pour permettre leur réutilisation ou leur adaptation. Ils ne constituent pas un agent ni un moteur universel.

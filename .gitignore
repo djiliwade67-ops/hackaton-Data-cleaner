@@ -1,6 +1,8 @@
 .env
 .venv/
+venv/
 __pycache__/
 *.pyc
 .pytest_cache/
+datacoach_v2/runtime/
 /sauvegarde-230.zip

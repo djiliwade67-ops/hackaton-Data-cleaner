@@ -1,8 +1,0 @@
-/* Point d’entrée des styles de l’interface. */
-@import url("./tokens.css");
-@import url("./shell.css");
-@import url("./conversation.css");
-@import url("./dashboard.css");
-@import url("./visualizations.css");
-@import url("./quality.css");
-@import url("./report.css");
