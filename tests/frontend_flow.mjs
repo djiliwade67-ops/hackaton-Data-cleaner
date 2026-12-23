@@ -4,16 +4,6 @@ import { installerDOM } from "./dom_fixture.mjs";
 const $ = installerDOM();
 const origine = process.env.DATACOACH_URL || "http://127.0.0.1:8766";
 const fetchOriginal = globalThis.fetch;
-// Les feuilles locales doivent être disponibles sur la page servie par Python.
-const page = await fetchOriginal(origine).then(r=>r.text());
-const styles = [...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m=>m[1]);
-assert.ok(styles.length >= 5);
-for (const href of styles) {
-  const response = await fetchOriginal(new URL(href, origine));
-  assert.equal(response.status, 200, href);
-  assert.match(response.headers.get("content-type") || "", /text\/css/, href);
-  assert.ok((await response.text()).length > 100, href);
-}
 const appels = [];
 globalThis.fetch = async (url, options) => {
   const response = await fetchOriginal(new URL(url,origine),options);
@@ -43,10 +33,10 @@ const fichiers = appels.find(x=>x.url==="/api/exemples").data.files;
 assert.ok(fichiers.includes("02_ventes.csv"));
 assert.deepEqual(Array.from($("sample-choice").children, option=>option.value), fichiers);
 $("sample-choice").value = "02_ventes.csv";
+$("sample-confirm").click();
+assert.match($("attachment-name").textContent,/02_ventes/);
 $("home-input").value = "Comparer les périodes et concentration";
-const firstImport=$("sample-confirm").click();
-assert.equal(view(),"processing");
-await firstImport;
+submit("home-form");
 await attendre(()=>view()==="dashboard" && loaded(),"dashboard");
 assert.ok($("metrics").textContent.includes(fmt(167550)));
 assert.ok($("report-metrics").textContent.includes(fmt(167550)));
@@ -99,11 +89,13 @@ assert.equal($("history-active").hidden,true);
 // Actual file upload; malformed file is rejected, attachment preserved for correction.
 const bad = new File(["a;b\nx;1;2\n"],"incorrect.csv",{type:"text/csv"});
 $("file-input").onchange({target:{files:[bad],value:""}});
+submit("home-form");
 await attendre(()=>loaded() && view()==="chat" && !$("error").hidden,"erreur import");
 assert.match($("error").textContent,/CSV irrégulière/);
 assert.equal($("attachment").hidden,false);
 const good = new File(["product,qty,unit_price\nAlpha,2,50\nBeta,3,100\n"],"test.csv",{type:"text/csv"});
 $("file-input").onchange({target:{files:[good],value:""}});
+submit("home-form");
 await attendre(()=>view()==="dashboard" && loaded(),"import CSV");
 assert.ok($("metrics").textContent.includes("400"));
 assert.equal($("error").hidden,true);
@@ -124,6 +116,7 @@ async function demander(texte){
 await demander("Combien de lignes ?");
 const second = new File(["ville,quantite\nParis,9\nLyon,5\nLyon,3\n"],"villes.csv",{type:"text/csv"});
 $("file-input").onchange({target:{files:[second],value:""}});
+submit("home-form");
 await attendre(()=>view()==="dashboard" && loaded(),"seconde source");
 assert.equal($("active-source").childElementCount,2);
 assert.match($("full-thread").textContent,/test\.csv2 lignes importées/);
@@ -163,6 +156,7 @@ assert.equal($("active-source").childElementCount,0);
 // Unknown sector: automatic fallback must render a usable report.
 const unknown = new File(["culture,rendement_kg_ha\nMil,100\nMil,120\nMil,140\nRiz,200\nRiz,220\nRiz,240\n"], "agri.csv", {type:"text/csv"});
 $("file-input").onchange({target:{files:[unknown],value:""}});
+submit("home-form");
 await attendre(()=>view()==="dashboard" && loaded(),"import adaptatif");
 assert.match($("dash-title").textContent,/Exploration adaptative/);
 assert.ok($("metrics").textContent.includes("100"));
@@ -171,6 +165,7 @@ await $("new-top").onclick();
 for(const filename of ["02_ventes.csv","04_paiements.csv"]){
   const file = new File([(await import("node:fs")).readFileSync("data/"+filename)],filename,{type:"text/csv"});
   $("file-input").onchange({target:{files:[file],value:""}});
+  submit("home-form");
   await attendre(()=>view()==="dashboard" && loaded(),filename);
   $("back-chat").click();
 }

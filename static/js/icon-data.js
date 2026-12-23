@@ -1,9 +1,5 @@
 /* Lucide icon definitions — ISC license. https://lucide.dev/license */
 export const icons = {
-  "archive": [
-    ["rect", {"x":"3","y":"3","width":"18","height":"5","rx":"1"}],
-    ["path", {"d":"M5 8v12h14V8M10 12h4"}]
-  ],
   "arrow-up": [
     ["path", {"d": "m5 12 7-7 7 7"}],
     ["path", {"d": "M12 19V5"}]

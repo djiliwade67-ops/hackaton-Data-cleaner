@@ -15,6 +15,7 @@ def verifier(browser, auteur, fichier, secteur, texte, largeur):
     with ZipFile(Path("tests/kaggle-data") / (auteur+".zip")) as z:
         page.locator("#file-input").set_input_files({
             "name":"source.csv","mimeType":"text/csv","buffer":z.read(fichier)})
+    page.locator("#home-send").click()
     expect(page.locator("#dash-title")).to_contain_text(secteur,timeout=60000)
     expect(page.locator("#metrics")).to_be_visible()
     for tab in ("overview","quality","report"):

@@ -1,6 +1,5 @@
 import { $, node, number } from "./dom.js";
 import { drawMetrics, donut, sequence, scatter, heatmap, boxPlot } from "./charts.js";
-import { heroTrend } from "./trend.js";
 
 const clean = text => text.replaceAll("_"," ").replace(/\bmedian\b/g,"valeur du milieu")
   .replace(/\bsum\b/g,"total").replace(/\bcount\b/g,"nombre")
@@ -39,7 +38,7 @@ function ranking(chart, table=false) {
   return list;
 }
 
-function panel(choices, initial, secondary=false, hero=false) {
+function panel(choices, initial, secondary=false) {
   const card=node("article","dc-panel");
   const toolbar=node("div","dc-tools");
   const title=node("h2");
@@ -63,7 +62,6 @@ function panel(choices, initial, secondary=false, hero=false) {
   function render(){
     const c=current;
     const time=isTime(c), ring=isRing(c);
-    card.dataset.kind=time?"time":c.type;
     const data=c.values.filter(v=>Number.isFinite(v.value));
     const type=time?"Évolution":ring?"Répartition":c.type==="scatter"?"Relation":
       c.type==="box"?"Distribution":c.type==="heatmap"?"Croisement":"Comparaison";
@@ -84,12 +82,12 @@ function panel(choices, initial, secondary=false, hero=false) {
     let view;
     if(table) view=ranking(c,true);
     else if(time){
-      view=hero ? heroTrend(c) : sequence({...c,unit:unit(c)},false,true);
+      view=sequence({...c,unit:unit(c)},false,true);
       function show(v){
         readout.replaceChildren(node("strong","",number(v.value,unit(c))),node("span","",v.label));
       }
       if(data.length) show(data.at(-1));
-      if(!hero) view.querySelectorAll("circle").forEach((dot,i)=>{
+      view.querySelectorAll("circle").forEach((dot,i)=>{
         dot.setAttribute("tabindex","0");
         dot.setAttribute("aria-label",data[i].label+" · "+number(data[i].value,unit(c)));
         dot.onpointerenter=dot.onfocus=dot.onclick=()=>show(data[i]);
@@ -124,7 +122,6 @@ export function overview(r,pin=null) {
   drawMetrics($("hero-highlight"),selected.slice(0,1));
   drawMetrics($("side-metrics"),selected.slice(1));
   $("side-metrics").hidden=selected.length<2;
-  $("side-metrics").style.setProperty("--count", String(Math.max(1, selected.length-1)));
   const extra=[];
   const labels=new Set(selected.map(m=>m.display_label||m.label));
   for(const item of candidates){
@@ -145,15 +142,13 @@ export function overview(r,pin=null) {
   $("hero-chart").replaceChildren();
   $("extra-charts").replaceChildren();
   $("more-charts").hidden=true;
-  $("chart-section").hidden=!charts.length;
   $("metrics").classList.toggle("dc-no-chart",!charts.length);
   if(!charts.length) return;
   const first=charts.find(c=>pin?.charts?.includes(c))||charts.find(isTime)||charts.find(c=>!isRing(c))||charts[0];
   const rest=charts.filter(c=>c!==first);
   const second=rest.find(c=>pin?.charts?.includes(c))||rest.find(isRing)||rest.find(c=>!isTime(c))||rest[0];
-  $("hero-chart").append(panel([first],first,false,true));
+  $("hero-chart").append(panel([first],first));
   const ordered=[...(second?[second]:[]),...rest.filter(c=>c!==second)];
-  $("chart-section").hidden=!ordered.length;
   ordered.slice(0,4).forEach(c=>target.append(panel([c],c,true)));
   ordered.slice(4).forEach(c=>$("extra-charts").append(panel([c],c,true)));
   $("more-charts").hidden=ordered.length<=4;

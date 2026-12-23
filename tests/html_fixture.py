@@ -28,4 +28,4 @@ if __name__=="__main__":
     arbre=Arbre()
     chemin=Path(__file__).resolve().parents[1]/"static/index.html"
     arbre.feed(chemin.read_text(encoding="utf-8"))
-print(json.dumps(arbre.racine,ensure_ascii=True))
+    print(json.dumps(arbre.racine,ensure_ascii=False))

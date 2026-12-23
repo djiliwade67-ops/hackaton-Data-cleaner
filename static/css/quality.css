@@ -16,12 +16,12 @@
 .check-track div {height: 100%; background: var(--teal)}
 .check-alert {padding: 10px; border-left: 3px solid var(--c2); background: var(--warn-bg); border-radius: 8px; margin: 8px 0}
 #mapping-list {margin: 10px 0}
-@media (max-width: 650px) {
+@container (max-width: 650px) {
   #quality-kpis {grid-template-columns: auto minmax(0, 1fr)}
   .check-steps {grid-column: 1 / -1}
 }
 
-@media (max-width: 650px) {
+@container (max-width: 650px) {
   .review-grid {grid-template-columns: minmax(0, 1fr)}
   .live-journal-row {grid-template-columns: minmax(0, 1fr)}
 }

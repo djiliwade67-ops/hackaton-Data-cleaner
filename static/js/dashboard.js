@@ -3,8 +3,6 @@ import { $, node, set } from "./dom.js";
 import { drawCharts } from "./charts.js";
 import { renderQuality } from "./quality.js";
 import { exploration } from "./explore.js";
-import { syncSegments } from "./segments.js";
-import { revealDashboard } from "./motion.js";
 
 function facts(target, items, className = "live-fact") {
   target.replaceChildren();
@@ -16,21 +14,13 @@ function facts(target, items, className = "live-fact") {
 }
 
 export function showTab(tab) {
-  let changed = false;
   document.querySelectorAll("[data-panel]").forEach(panel => {
-    if (panel.dataset.panel === tab && panel.hidden) changed = true;
     panel.hidden = panel.dataset.panel !== tab;
-    panel.classList.toggle("on", panel.dataset.panel === tab);
   });
   document.querySelectorAll(".v3-tabs button").forEach(button => {
-    button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
     if (button.dataset.tab === tab) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  // La barre d’onglets reste accessible pendant le défilement des longues vues.
-  if (changed) window.scrollTo(0, 0);
-  syncSegments();
-  revealDashboard();
 }
 
 export function renderDashboard(state) {
@@ -38,8 +28,6 @@ export function renderDashboard(state) {
   set("dash-file", r.filename);
   set("dash-title", r.sector_label);
   set("dash-period", r.period + " · " + r.rows + " lignes incluses");
-  set("dash-base", r.rows + " lignes prises en compte");
-  set("hero-story", r.brief?.[0]?.fact || "");
   set("quality-count", r.quality.length);
   set("quality-state", r.quality.length ? "Points à vérifier · " + r.quality.length : "Aucune anomalie détectée");
   $("quality-state").parentElement?.classList.toggle("dc-clear", !r.quality.length);
@@ -49,11 +37,6 @@ export function renderDashboard(state) {
   $("sector").value = state.sector;
   $("scenario-label").hidden = !r.suspects;
   $("scenario").value = state.scenario;
-  $("scenario-segments").hidden = !r.suspects;
-  document.querySelectorAll("[data-scenario]").forEach(button => {
-    button.setAttribute("aria-pressed", String(button.dataset.scenario === state.scenario));
-  });
-  syncSegments();
   set("export-clean", state.scenario === "without" ? "Exporter le CSV sans doublons suspects" : "Exporter le CSV nettoyé");
   exploration(state);
   set("dashboard-summary", r.objective || "");
@@ -101,5 +84,4 @@ export function renderDashboard(state) {
   facts($("other-actions"), [...r.actions,...r.decision_actions]);
   set("report-method", r.method);
   $("report-limits").replaceChildren(...r.limits.map(limit => node("li", "", limit)));
-  revealDashboard();
 }

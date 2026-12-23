@@ -1,0 +1,40 @@
+/* Contrôles partagés par la conversation et les vues d’analyse. */
+#dc-v3 {
+  --control-radius: 12px;
+  --control-focus: 0 0 0 3px var(--soft);
+}
+
+#dc-v3 :is(.v3-button, .v5-starter, .v3-tabs button, .dc-chat-source) {
+  transition: background-color .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+#dc-v3 .v3-button {
+  border-radius: var(--control-radius);
+  min-height: 40px;
+  gap: 8px;
+}
+#dc-v3 .v3-secondary:hover, #dc-v3 .v3-ghost:hover {
+  background: var(--soft);
+  color: var(--blue-text);
+  border-color: var(--blue-text);
+}
+#dc-v3 :is(button, select, textarea):focus-visible {
+  outline: 2px solid var(--blue-text);
+  outline-offset: 3px;
+}
+#dc-v3 select {
+  min-height: 40px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background-color: var(--surface);
+  color: var(--ink);
+  padding: 8px 12px;
+}
+#dc-v3 .v3-composer:focus-within {
+  border-color: var(--blue-text);
+  box-shadow: var(--control-focus);
+}
+#dc-v3 .dc-source-link { color: var(--blue-text); text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  #dc-v3 :is(.v3-button, .v5-starter, .v3-tabs button, .dc-chat-source) { transition: none; }
+}

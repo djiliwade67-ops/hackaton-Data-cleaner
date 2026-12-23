@@ -12,6 +12,7 @@ def check(browser, path, width):
     page.on("pageerror",lambda exc:errors.append(str(exc)))
     page.goto(os.environ["DATACOACH_URL"])
     page.locator("#file-input").set_input_files(str(path))
+    page.locator("#home-send").click()
     expect(page.locator("#dashboard-screen")).to_be_visible(timeout=60000)
     for tab, section in [("quality","#quality-kpis"),("report",".brief-question")]:
         page.locator(f".v3-tabs [data-tab='{tab}']").click()

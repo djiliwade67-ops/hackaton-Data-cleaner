@@ -1,0 +1,131 @@
+* {box-sizing: border-box}
+html, body {margin: 0; min-height: 100%}
+body, #dc-v3 {
+  font: 15px/1.55 "DataCoach Sans", "Segoe UI", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+body {overflow-wrap: anywhere}
+button, input, textarea, select {font: inherit; color: inherit}
+button {cursor: pointer; border: 0; background: transparent}
+button:disabled {cursor: default; opacity: .55}
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--blue-text);
+  outline-offset: 3px;
+}
+[hidden] {display: none !important}
+h1, h2, h3, p {margin: 0}
+h1 {font-size: clamp(28px, 3.4vw, 40px); line-height: 1.12; letter-spacing: -.04em}
+h2 {font-size: 22px; line-height: 1.25; letter-spacing: -.03em}
+h3 {font-size: 16px; line-height: 1.35; letter-spacing: -.01em}
+svg {max-width: 100%}
+button svg, .v3-logo svg, .v5-message-avatar svg {flex: none}
+.v3-app {min-height: 100dvh}
+.v3-toolbar {
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px clamp(14px, 3vw, 36px);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.v3-brand, .v3-toolbar-end, .v3-head-actions, .v3-composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.v3-brand {font-size: 19px; letter-spacing: -.04em; gap: 9px}
+.v3-logo, .dc-brand-mark, .v3-file-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--tint);
+  color: var(--blue-text);
+}
+.v3-logo {background: var(--blue); color: var(--surface)}
+.v3-logo-large {width: 54px; height: 54px; border-radius: 17px}
+.v3-logo-large svg {width: 28px; height: 28px}
+.v3-button, .v3-fab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 7px 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.v3-button svg {width: 17px; height: 17px}
+.v3-button:hover, .v3-fab:hover {background: var(--soft)}
+.v3-primary, .v3-new {background: var(--blue); color: var(--surface); border-color: transparent}
+.v3-primary:hover, .v3-new:hover {background: var(--blue-text); color: var(--surface)}
+.v3-icon {width: 38px; padding: 0}
+.v3-ghost {background: transparent; border-color: transparent}
+.mode-label, .v3-disclaimer {color: var(--muted); font-size: 12px}
+.mode-label {white-space: nowrap}
+#theme-label {display: none}
+#file-memory {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px clamp(14px, 3vw, 36px);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+}
+select {
+  max-width: 100%;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 7px 9px;
+}
+.error-banner {padding: 12px 18px; background: var(--warn-bg); color: var(--warn)}
+.v3-processing {
+  min-height: 65dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.v3-processing-inner {display: grid; justify-items: center; gap: 12px; text-align: center; max-width: 520px}
+.live-progress {width: 100%; height: 5px; background: var(--line); border-radius: 8px; overflow: hidden}
+.live-progress span {display: block; width: 35%; height: 100%; background: var(--blue); animation: progress 1.5s ease-in-out infinite}
+@keyframes progress {from {transform: translateX(-100%)} to {transform: translateX(300%)}}
+.dc-sheet {
+  width: min(520px, calc(100% - 28px));
+  max-height: 85dvh;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 24px;
+  box-shadow: var(--shadow);
+}
+.dc-sheet::backdrop {background: #15181e66}
+.dc-sheet form {float: right}
+.dc-sheet p, .dc-sheet h3 {margin: 10px 0}
+.dc-saved, .dc-explore {display: flex; flex-wrap: wrap; align-items: center; gap: 8px}
+@media (max-width: 600px) {
+  .v3-toolbar {padding: 8px 12px; gap: 6px}
+  .v3-toolbar-end {gap: 4px}
+  .mode-label {display: none}
+  .v3-brand {font-size: 17px}
+  .v3-toolbar-end .v3-button {padding: 7px 9px}
+  .v3-toolbar-end .v3-icon {width: 34px}
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important}
+}

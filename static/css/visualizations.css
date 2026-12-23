@@ -1,7 +1,7 @@
 /* Graphiques SVG et tableaux produits par les composants JavaScript. */
 .decision-plot-scroll, .price-scroll {max-width: 100%; overflow: auto}
 .decision-plot {display: block; width: 100%; height: auto; color: var(--muted)}
-.decision-plot text {font-family: SG, "Segoe UI", sans-serif}
+.decision-plot text {font-family: "DataCoach Sans", "Segoe UI", sans-serif}
 .v4-donut-content {
   display: grid;
   grid-template-columns: minmax(90px, 38%) minmax(0, 1fr);
@@ -59,7 +59,7 @@
 .decision-heatmap {border-collapse: separate; border-spacing: 3px; font-size: 11px}
 .decision-heatmap :is(th,td) {padding: 7px; border-radius: 5px; text-align: center}
 .live-placeholder {color: var(--muted); font-size: 13px; padding: 12px}
-@media (max-width: 620px) {
+@container (max-width: 410px) {
   .v4-donut-content {grid-template-columns: minmax(0, 1fr)}
   .v4-donut {width: 140px}
   .live-bar-row {grid-template-columns: minmax(55px, 1fr) minmax(30px, 1fr) auto; gap: 5px}

@@ -33,22 +33,21 @@ python app.py
 ## Organisation de l’interface
 
 - `static/index.html` décrit la structure des écrans.
-- `static/css/app.css` rassemble les surfaces communes. `chat.css` définit le chat compact et `motion.css` les animations. Les styles de la maquette, des graphiques, de la qualité et du rapport restent séparés.
-- `static/js/views.js` gère la navigation et le volet de conversation. `motion.js` déclenche les apparitions au défilement. Les autres modules gèrent les échanges, le rendu et les appels à l’API.
+- `static/css/app.css` rassemble les styles locaux. Les fichiers de styles sont séparés par thème, conversation, tableau de bord, graphiques, qualité et rapport.
+- `static/js/views.js` gère la navigation et le volet de conversation. Les autres modules JavaScript gèrent les échanges, le rendu et les appels à l’API.
 - `server.py` expose l’API et sert les fichiers statiques. Les calculs restent dans `datacoach/` et `agent.py`.
 
-Le chat s’ouvre en volet sur le tableau de bord. La commande **Plein écran**
-ouvre le fil complet. L’icône du tableau de bord permet de revenir aux résultats.
-Les sources restent accessibles sous la saisie. Les animations respectent la
-préférence de réduction des mouvements du système.
+Le chat s’ouvre en volet sur le tableau de bord. Le bouton **Plein écran**
+ouvre le fil de conversation complet. **Voir les résultats** permet de revenir
+au tableau de bord.
 
 Sur macOS/Linux, remplacer `.venv\Scripts\python.exe` par `.venv/bin/python`.
 
 ## 2. Tester le parcours
 
 1. Ouvrir DataCoach en mode clair ou sombre.
-2. Choisir un CSV/XLSX/XLS ou sélectionner un exemple du hackathon. L’analyse démarre immédiatement.
-3. Pour orienter l’analyse, saisir éventuellement une question avant de choisir le fichier.
+2. Joindre un CSV/XLSX/XLS, ou choisir un exemple du hackathon.
+3. Saisir éventuellement une question ou un objectif, puis envoyer.
 4. Consulter la synthèse, les graphiques adaptés, les contrôles de qualité.
 5. Dans Qualité, vérifier et corriger les correspondances des colonnes, puis appliquer. Corriger le secteur si la détection est erronée. Si des doublons suspects
    existent, comparer le scénario d'exclusion au scénario observé.

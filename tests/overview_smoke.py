@@ -12,6 +12,7 @@ def verifier(browser, source, width, dark):
     if dark:
         page.locator("#theme").click()
     page.locator("#file-input").set_input_files(str(source))
+    page.locator("#home-send").click()
     expect(page.locator("#dashboard-screen")).to_be_visible(timeout=45000)
     panels = page.locator("#hero-chart .dc-panel, #charts .dc-panel")
     assert 1 <= panels.count() <= 5
@@ -22,7 +23,6 @@ def verifier(browser, source, width, dark):
     for panel in panels.all():
         switch = panel.locator(".dc-switch")
         if switch.is_visible():
-            panel.hover()
             switch.click()
             expect(panel.locator(".dc-table")).to_be_visible()
             switch.click()
