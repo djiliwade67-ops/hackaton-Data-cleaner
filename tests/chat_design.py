@@ -11,11 +11,11 @@ def verifier(browser,width):
     erreurs=[]
     page.on("pageerror",lambda e:erreurs.append(str(e)))
     page.goto(os.environ["DATACOACH_URL"])
-    page.locator("#file-input").set_input_files("data/05_commandes.csv")
     page.locator("#home-input").fill("Fais le point sur mes commandes.")
-    page.locator("#home-send").click()
-    expect(page.locator("#back-chat")).to_be_visible()
-    page.locator("#back-chat").click()
+    page.locator("#file-input").set_input_files("data/05_commandes.csv")
+    expect(page.locator("#dashboard-screen")).to_be_visible()
+    page.locator("#open-drawer").click()
+    page.locator("#expand-drawer").click()
     expect(page.locator("#full-thread .dc-chat-file")).to_be_visible()
     expect(page.locator("#full-thread .dc-advice")).to_be_visible()
     def capture(name):
@@ -36,7 +36,7 @@ def verifier(browser,width):
     page.locator("#theme").click()
     capture("dark")
     page.locator("#open-dashboard").click()
-    page.locator("#open-drawer").click()
+    expect(page.locator("#drawer")).to_be_visible()
     expect(page.locator("#drawer-thread table")).to_be_visible()
     capture("drawer")
     assert not erreurs,erreurs

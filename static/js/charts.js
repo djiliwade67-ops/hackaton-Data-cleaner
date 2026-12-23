@@ -6,7 +6,7 @@ const colors = ["#315be8", "#23a6a0", "#8195f5", "#e1aa59", "#8b78c4", "#65758b"
 export function drawMetrics(target, metrics, report = false) {
   target.replaceChildren();
   metrics.forEach((metric, index) => {
-    const card = node("article", report ? "live-fact" : "v4-score" + (index === 0 ? " v4-score-lead" : ""));
+    const card = node("article", report ? "live-fact" : "v4-score card" + (index === 0 ? " v4-score-lead" : ""));
     const header = node("div", "v4-score-heading", metric.display_label || metric.label);
     const symbol = node("span", "v4-score-icon");
     symbol.append(icon(["chart-no-axes-combined", "chart-pie", "database", "shield-check"][index % 4]));

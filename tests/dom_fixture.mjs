@@ -36,7 +36,10 @@ export class Element {
   get childElementCount() { return this.children.filter(x => x instanceof Element).length; }
   append(...children) {
     for (const child of children) {
-      if (child instanceof Element) child.parent = this;
+      if (child instanceof Element) {
+        if (child.parent) child.parent.children = child.parent.children.filter(item => item !== child);
+        child.parent = this;
+      }
       this.children.push(child);
     }
   }
@@ -105,6 +108,7 @@ export function installerDOM() {
     element.textContent = label;
     return element;
   };
-  globalThis.window = {scrollTo(){},confirm(){return true;},location:{href:""},print(){this.printed=true;}};
+  globalThis.window = {scrollTo(){},addEventListener(){},confirm(){return true;},location:{href:""},print(){this.printed=true;}};
+  globalThis.requestAnimationFrame = callback => callback();
   return id => document.getElementById(id);
 }

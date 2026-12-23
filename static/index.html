@@ -3,45 +3,31 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DataCoach</title>
-<link rel="stylesheet" href="/static/css/interface-01.css">
-<link rel="stylesheet" href="/static/css/interface-02.css">
-<link rel="stylesheet" href="/static/css/interface-03.css">
-<link rel="stylesheet" href="/static/css/interface-04.css">
-<link rel="stylesheet" href="/static/css/interface-05.css">
-<link rel="stylesheet" href="/static/css/interface-06.css">
-<link rel="stylesheet" href="/static/css/interface-07.css">
-<link rel="stylesheet" href="/static/css/interface-08.css">
-<link rel="stylesheet" href="/static/css/interface-09.css">
-<link rel="stylesheet" href="/static/css/interface-10.css">
-<link rel="stylesheet" href="/static/css/interface-11.css">
-<link rel="stylesheet" href="/static/css/interface-12.css">
-<link rel="stylesheet" href="/static/css/application.css">
-<link rel="stylesheet" href="/static/css/overview.css">
-<link rel="stylesheet" href="/static/css/brief.css">
-<link rel="stylesheet" href="/static/css/chat.css">
+<title>DataCoach · Espace d’analyse</title>
+<link rel="stylesheet" href="/static/css/template-v4.css?v=4.1">
+<link rel="stylesheet" href="/static/css/visualizations.css?v=4.1">
+<link rel="stylesheet" href="/static/css/quality.css?v=4.1">
+<link rel="stylesheet" href="/static/css/report.css?v=4.1">
+<link rel="stylesheet" href="/static/css/integration.css?v=4.1">
+<link rel="stylesheet" href="/static/css/app.css?v=4.4">
+<link rel="stylesheet" href="/static/css/chat.css?v=4.5">
+<link rel="stylesheet" href="/static/css/motion.css?v=4.5">
+<link rel="stylesheet" href="/static/css/agent.css?v=4.5">
 </head>
 <body>
 <div id="dc-v3" data-theme="light" data-view="chat" data-device="desktop">
  <div class="v3-app">
   <header class="v3-toolbar">
-   <div class="v3-brand"><span class="v3-logo"><i data-lucide="chart-no-axes-combined"></i></span><strong>DataCoach</strong></div>
+   <div class="v3-brand logo"><strong>Data<span>Coach</span></strong></div>
    <div class="v3-toolbar-end">
     <span id="mode" class="mode-label">Mode local</span>
-    <button id="library" class="v3-button v3-secondary" title="Conversations sauvegardées">Mémoire</button>
+    <button id="library" class="v3-button v3-secondary" title="Conversations sauvegardées" aria-label="Conversations sauvegardées"><i data-lucide="archive"></i><span class="toolbar-label">Mémoire</span></button>
+    <button id="open-dashboard" class="v3-button v3-icon" aria-label="Voir les résultats" title="Voir les résultats" hidden><i data-lucide="layout-dashboard"></i></button>
     <button id="back-chat" class="v3-button v3-secondary" hidden><i data-lucide="message-circle"></i> Conversation</button>
-    <button id="theme" class="v3-button v3-icon" aria-label="Changer le thème"><i data-lucide="moon"></i><span id="theme-label">Sombre</span></button>
+    <button id="theme" class="round" aria-label="Changer le thème"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg><span id="theme-label" hidden>Sombre</span></button>
     <button id="new-top" class="v3-button v3-icon" aria-label="Nouvelle conversation"><i data-lucide="square-pen"></i></button>
    </div>
   </header>
-  <div id="file-memory" hidden>
-   <label for="active-source" id="source-count">Fichier actif</label>
-   <select id="active-source" aria-label="Fichier actif"></select>
-   <button id="add-source" class="v3-button v3-secondary">+ Ajouter</button>
-   <button id="compare-files" class="v3-button v3-secondary">Comparer</button>
-   <select id="link-source" aria-label="Rapprocher le fichier actif avec une autre source" hidden></select>
-   <button id="forget-source" class="v3-button v3-ghost" title="Retirer le fichier actif et ses messages">Retirer</button>
-  </div>
   <dialog id="archive" class="dc-sheet">
    <form method="dialog"><button class="v3-button v3-secondary">Fermer</button></form>
    <h2>Mes conversations</h2>
@@ -65,27 +51,10 @@
     </div>
    </aside>
    <div class="v3-chat-main v5-chat-main">
-    <div id="chat-context" class="v5-conversation-top" hidden>
-     <span class="dc-brand-mark"><i data-lucide="chart-no-axes-combined"></i></span>
-     <div><span class="v5-chat-status"><b></b> DataCoach</span><h1 id="chat-title">Analyse des données</h1><p id="chat-subtitle"></p></div>
-     <button id="open-dashboard" class="v3-button v3-secondary"><i data-lucide="layout-dashboard"></i> Voir les résultats</button>
-    </div>
     <div id="welcome" class="v3-welcome v5-welcome">
-     <div class="v5-welcome-logo"><span class="v3-logo v3-logo-large"><i data-lucide="chart-no-axes-combined"></i></span></div>
-     <h1>Que souhaitez-vous<br>analyser aujourd'hui ?</h1>
-     <p>Importez un fichier ou décrivez la décision que vous souhaitez éclairer.</p>
-     <div class="v5-starter-grid live-starters">
-      <button id="import-main" class="v5-starter v5-starter-featured">
-       <span class="v5-starter-icon v5-green"><i data-lucide="file-spreadsheet"></i></span><span><strong>Analyser un fichier</strong><small>CSV ou Excel · jusqu'à 20 Mo</small></span><i data-lucide="arrow-up-right"></i>
-      </button>
-      <button id="sample-main" class="v5-starter">
-       <span class="v5-starter-icon"><i data-lucide="layout-dashboard"></i></span><span><strong>Essayer un exemple</strong><small>Jeux de données fictifs du hackathon.</small></span><i data-lucide="arrow-up-right"></i>
-      </button>
-     </div>
-     <div id="sample-picker" class="sample-picker" hidden>
-      <label for="sample-choice">Jeu de données</label><select id="sample-choice"></select>
-      <button id="sample-confirm" class="v3-button v3-secondary">Joindre</button>
-     </div>
+     <div class="agent-mark" aria-hidden="true"><i data-lucide="chart-no-axes-combined"></i></div>
+     <h1>Que souhaitez-vous analyser&nbsp;?</h1>
+     <p class="mut">Importez un fichier CSV ou Excel. L’analyse démarre automatiquement.</p>
     </div>
     <div id="full-thread" class="v3-thread v5-thread" aria-live="polite" hidden></div>
     <div id="full-suggestions" class="v5-full-suggestions" hidden><span>Suggestions</span><div id="full-prompts" class="v5-prompt-grid"></div></div>
@@ -97,33 +66,78 @@
       <textarea id="home-input" enterkeyhint="send" aria-label="Message" rows="2" placeholder="Posez votre question ou indiquez votre objectif d'analyse…"></textarea>
       <div class="v3-composer-tools"><button type="button" id="attach" aria-label="Joindre un fichier" title="Joindre un fichier" class="v3-button v3-ghost v5-attach-btn"><i data-lucide="paperclip"></i> Joindre un fichier</button><button type="submit" id="home-send" aria-label="Envoyer" class="v3-button v3-primary v5-send"><i data-lucide="arrow-up"></i> Envoyer</button></div>
      </form>
+     <div id="chat-context" class="chat-context-line" hidden>
+      <i data-lucide="file-spreadsheet"></i><span id="chat-title"></span><span aria-hidden="true">·</span><span id="chat-subtitle"></span>
+     </div>
+     <details id="chat-sources" class="chat-sources" hidden>
+      <summary>Gérer les fichiers</summary>
+      <div id="chat-file-slot">
+       <div id="file-memory" hidden>
+        <label for="active-source" id="source-count">Fichier actif</label>
+        <select id="active-source" aria-label="Fichier actif"></select>
+        <button id="add-source" class="v3-button v3-secondary">+ Ajouter</button>
+        <button id="compare-files" class="v3-button v3-secondary">Comparer</button>
+        <select id="link-source" aria-label="Rapprocher le fichier actif avec une autre source" hidden></select>
+        <button id="forget-source" class="v3-button v3-ghost" title="Retirer le fichier actif et ses messages">Retirer</button>
+       </div>
+      </div>
+     </details>
+     <div class="welcome-options">
+      <div class="agent-starters">
+       <button id="import-main" class="agent-starter"><i data-lucide="file-spreadsheet"></i><span>Importer un fichier</span></button>
+       <button id="sample-main" class="agent-starter"><i data-lucide="layout-dashboard"></i><span>Essayer un exemple</span></button>
+      </div>
+     <div id="sample-picker" class="sample-picker" hidden>
+      <label for="sample-choice">Jeu de données</label><select id="sample-choice"></select>
+      <button id="sample-confirm" class="v3-button v3-secondary">Analyser</button>
+     </div>
+     </div>
      <p id="privacy-note" class="v3-disclaimer">Les fichiers sont analysés localement. Le mode IA transmet les questions et agrégats au fournisseur configuré.</p>
     </div>
    </div>
   </section>
-  <section id="processing" class="v3-processing" hidden>
-   <div class="v3-processing-inner">
-    <span class="v3-logo v3-logo-large"><i data-lucide="chart-no-axes-combined"></i></span>
-    <h1>Analyse en cours</h1><p id="processing-file"></p>
-    <div class="live-progress" role="status" aria-label="Traitement en cours"><span></span></div>
-    <p>Lecture, contrôle qualité, calcul des indicateurs et génération du rapport.</p>
-    <small>Les résultats s'affichent lorsque le moteur Python a terminé.</small>
+  <section id="processing" class="agent-processing" hidden aria-label="Analyse du fichier">
+   <div class="processing-card">
+    <div class="processing-visual" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+    <div class="processing-copy" role="status" aria-live="polite">
+     <p class="processing-eyebrow">DataCoach</p>
+     <h1>Analyse en cours</h1>
+     <p id="processing-file"></p>
+     <p class="processing-description">Préparation de vos indicateurs et du tableau de bord.</p>
+    </div>
+    <div class="processing-progress" role="progressbar" aria-label="Analyse en cours"><span></span></div>
+    <p class="processing-hint">Le temps de traitement dépend de la taille du fichier.</p>
    </div>
   </section>
   <section id="dashboard-screen" class="v3-dashboard-screen" hidden>
    <div id="dashboard-layout" class="v3-dash-layout">
     <main class="v3-dashboard">
-     <div class="v3-dash-heading">
-      <div><div class="v3-breadcrumb"><i data-lucide="file-spreadsheet"></i><span id="dash-file"></span></div><h1 id="dash-title"></h1><p id="dash-period"></p></div>
-      <div class="v3-head-actions"><button id="report-top" class="v3-button v3-secondary"><i data-lucide="file-text"></i> Rapport</button></div>
+     <div class="top v3-dash-heading">
+      <div><h1 id="dash-title"></h1><div class="mut"><span id="dash-file"></span> · <span id="dash-period"></span></div></div>
+      <details id="source-menu"><summary id="dash-base" title="Gérer les fichiers"></summary><div id="dash-file-slot"></div></details>
      </div>
-     <nav class="v3-tabs" aria-label="Sections du rapport">
-      <button data-tab="overview" aria-current="page"><i data-lucide="layout-dashboard"></i> Synthèse</button>
-      <button data-tab="quality"><i data-lucide="shield-check"></i> Qualité <span id="quality-count" class="v3-tab-count"></span></button>
-      <button data-tab="report"><i data-lucide="file-text"></i> Rapport</button>
-     </nav>
-     <section data-panel="overview" class="v4-overview">
-      <div class="v4-context">
+     <div class="bar0">
+      <nav class="seg v3-tabs" aria-label="Sections du rapport"><i aria-hidden="true"></i>
+       <button data-tab="overview" aria-current="page" aria-pressed="true">Tableau de bord</button>
+       <button data-tab="report" aria-pressed="false">Rapport</button>
+       <button data-tab="quality" aria-pressed="false">Données <span id="quality-count" class="v3-tab-count"></span></button>
+      </nav>
+      <div id="scenario-segments" class="seg" role="group" aria-label="Lignes prises en compte"><i aria-hidden="true"></i>
+       <button data-scenario="current" aria-pressed="true">Toutes les lignes</button>
+       <button data-scenario="without" aria-pressed="false">Sans les suspectes</button>
+      </div>
+      <button class="round" id="dashboard-theme" aria-label="Changer de thème"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z" fill="currentColor"/></svg></button>
+      <button id="report-top" hidden>Rapport</button>
+     </div>
+     <section data-panel="overview" class="v4-overview view on">
+      <div id="metrics" class="hero dc-overview-hero">
+       <div class="dc-hero-main card"><div id="hero-highlight"></div><p id="hero-story" class="mut"></p><div id="hero-chart"></div></div>
+       <div id="side-metrics" class="kpis"></div>
+      </div>
+      <details id="more-metrics" class="dc-more" hidden><summary>Autres indicateurs</summary><div id="extra-metrics" class="v4-score-grid"></div></details>
+      <div class="sec" id="chart-section"><h2>Analyses complémentaires</h2></div><div id="charts" class="g a mt insight-grid"></div>
+      <details id="more-charts" class="dc-more" hidden><summary>Autres graphiques</summary><div id="extra-charts" class="insight-grid"></div></details>
+      <details class="analysis-options"><summary>Options de l’analyse</summary>      <div class="v4-context">
        <div><span class="v4-state-dot"></span><strong id="quality-state"></strong><button data-tab="quality" class="v4-text-link">Examiner <i data-lucide="chevron-right"></i></button></div>
        <div class="live-filters"><label>Secteur <select id="sector"></select></label><label id="scenario-label">Scénario <select id="scenario"><option value="current">Données observées</option><option value="without">Sans doublons suspects</option></select></label></div>
       </div>
@@ -136,11 +150,10 @@
        <button hidden id="explore-clear" class="v3-button v3-secondary">Tout afficher</button>
        <span id="explore-info" role="status"></span>
       </div>
-      <div id="metrics" class="v4-score-grid"></div>
-      <div id="charts" class="insight-grid"></div>
+</details>
       <section id="takeaways" class="next-steps"><h2>À retenir</h2><p id="dashboard-summary"></p><div id="actions"></div></section>
      </section>
-     <section data-panel="quality" hidden>
+     <section data-panel="quality" class="view" hidden>
       <div class="v3-quality-header"><div><h2>Qualité des données</h2><p>Les valeurs manquantes restent vides. Le fichier d’origine est conservé.</p></div><button id="export-clean" class="v3-button v3-secondary">Exporter le CSV nettoyé</button></div>
       <div id="quality-kpis"></div>
       <div class="review-grid">
@@ -155,9 +168,9 @@
       </div>
       <details class="v3-panel v3-review"><summary>Voir les transformations effectuées</summary><div id="journal" class="v3-journal"></div></details>
      </section>
-     <section data-panel="report" class="v5-report-page" hidden>
+     <section data-panel="report" class="view v5-report-page" hidden>
       <div class="v5-report-toolbar"><div class="v5-report-file"><span class="v5-report-icon"><i data-lucide="file-text"></i></span><div><strong>Rapport d'aide à la décision</strong><small id="report-file"></small></div></div><div class="v5-report-tools"><button id="print" class="v3-button v3-primary"><i data-lucide="file-text"></i> Imprimer / PDF</button></div></div>
-      <div id="report-document" class="v5-report-document">
+      <div id="report-document" class="v5-report-document card paper">
        <header class="v5-report-cover"><div class="v5-report-brand"><strong>DataCoach</strong><span class="v5-report-status">Rapport de décision</span></div><h1 id="report-title"></h1><p id="report-period"></p><div id="report-meta" class="v5-report-meta"></div></header>
        <div class="v5-report-body">
         <section class="brief-intro"><h2>En bref</h2><p id="report-summary"></p><div id="report-metrics"></div></section>
@@ -173,15 +186,15 @@
    </div>
   </section>
  </div>
-     <div class="v3-fab-row"><button id="open-drawer" class="v3-fab" aria-label="Ouvrir le chat" aria-controls="drawer" aria-expanded="false" title="Discuter avec DataCoach" hidden><i data-lucide="message-circle"></i></button></div>
+     <div class="v3-fab-row"><button id="open-drawer" class="btn fab sh" aria-label="Ouvrir le chat" aria-controls="drawer" aria-expanded="false" hidden>Demander au coach <b>→</b></button></div>
     <aside id="drawer" class="v3-drawer v5-drawer" hidden aria-label="Conversation" role="dialog">
-     <header class="v3-drawer-header"><div class="v3-brand"><span class="v3-logo"><i data-lucide="chart-no-axes-combined"></i></span><div><strong>DataCoach</strong><small>Assistant d'analyse</small></div></div><div><button id="expand-drawer" class="v3-button v3-icon" aria-label="Plein écran"><i data-lucide="maximize-2"></i></button><button id="close-drawer" class="v3-button v3-icon" aria-label="Fermer"><i data-lucide="x"></i></button></div></header>
-     <div class="v5-drawer-context"><span class="v3-file-icon"><i data-lucide="file-spreadsheet"></i></span><div><strong id="drawer-file"></strong><small id="drawer-sector"></small></div></div>
+     <div class="v3-drawer-header"><div><button id="drawer-new" class="v3-button v3-icon" aria-label="Nouvelle analyse" title="Nouvelle analyse"><i data-lucide="square-pen"></i></button><button id="expand-drawer" class="v3-button v3-icon" aria-label="Ouvrir le chat en plein écran" title="Plein écran"><i data-lucide="maximize-2"></i></button><button id="close-drawer" class="v3-button v3-icon" aria-label="Fermer le volet" title="Fermer"><i data-lucide="x"></i></button></div></div>
      <div id="drawer-thread" class="v3-thread v5-thread" aria-live="polite"></div>
      <div class="v3-suggestions v5-drawer-suggestions" id="drawer-prompts"></div>
-     <form id="drawer-form" class="v3-composer v5-composer"><textarea id="drawer-input" aria-label="Question" enterkeyhint="send" aria-describedby="drawer-tips" rows="2" placeholder="Interroger les résultats…"></textarea><div class="v3-composer-tools"><span class="v3-context" id="drawer-mode"></span><button type="submit" id="drawer-send" class="v3-button v3-primary" aria-label="Envoyer"><i data-lucide="arrow-up"></i></button></div></form>
+     <form id="drawer-form" class="v3-composer v5-composer"><textarea id="drawer-input" aria-label="Question" enterkeyhint="send" aria-describedby="drawer-tips" rows="2" placeholder="Interroger les résultats…"></textarea><div class="v3-composer-tools"><button type="submit" id="drawer-send" class="v3-button v3-primary" aria-label="Envoyer"><i data-lucide="arrow-up"></i></button></div></form>
+     <div class="v5-drawer-context"><i data-lucide="file-spreadsheet"></i><span><strong id="drawer-file"></strong> · <span id="drawer-sector"></span></span><small id="drawer-mode"></small></div>
      <small id="drawer-tips">Entrée pour envoyer · Maj + Entrée pour aller à la ligne</small>
     </aside>
 </div>
-<script type="module" src="/static/js/app.js"></script>
+<script type="module" src="/static/js/app.js?v=4.5"></script>
 </body></html>

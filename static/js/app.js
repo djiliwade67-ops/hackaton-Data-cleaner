@@ -6,33 +6,15 @@ import { renderConversation } from "./conversation.js";
 import { readCorrections } from "./quality.js";
 
 import { library } from "./archive.js";
+import { workspaceViews } from "./views.js";
+import { bindSegments } from "./segments.js";
 const state = {
   files: [], nextId: 1, session: null, report: null, sector: "auto", scenario: "current",
   attachment: null, history: [], busy: false, view: "chat", mode: "local"
 };
 const root = $("dc-v3");
-
-function showView(view) {
-  state.view = view;
-  root.dataset.view = view;
-  $("chat-screen").hidden = view !== "chat";
-  $("processing").hidden = view !== "processing";
-  $("dashboard-screen").hidden = view !== "dashboard";
-  $("back-chat").hidden = view !== "dashboard";
-  drawer(false);
-  window.scrollTo(0, 0);
-  refresh();
-}
-
-function drawer(open) {
-  $("drawer").hidden = !open;
-  $("open-drawer").hidden = open || state.view!=="dashboard";
-  $("open-drawer").setAttribute("aria-expanded",String(open));
-  if (open) {
-    $("drawer-input").focus({preventScroll:true});
-    $("drawer-thread").scrollTop=$("drawer-thread").scrollHeight;
-  }
-}
+const { showView, drawer } = workspaceViews(state, root, refresh);
+bindSegments();
 
 function lastQuestion(){
   return state.history.findLast(m=>m.role==="user" && !m.localOnly);
@@ -79,6 +61,13 @@ function attach(attachment) {
   state.attachment = attachment;
   $("sample-picker").hidden = true;
   refresh();
+}
+
+// La sélection lance immédiatement l’analyse, avec la question déjà saisie si elle existe.
+function startImport(attachment) {
+  if (state.busy || !attachment) return;
+  attach(attachment);
+  return send($("home-input"));
 }
 
 async function send(input, fromDrawer = false) {
@@ -429,9 +418,9 @@ $("drawer-form").onsubmit = event => { event.preventDefault(); send($("drawer-in
 for (const id of ["attach", "import-main"]) $(id).onclick = () => $("file-input").click();
 $("file-input").onchange = event => {
   const file = event.target.files[0];
-  if (file && file.size <= 20 * 1024 * 1024) attach({ file, name: file.name });
-  else if (file) error("Le fichier dépasse 20 Mo.");
   event.target.value = "";
+  if (file && file.size <= 20 * 1024 * 1024) return startImport({ file, name: file.name });
+  if (file) error("Le fichier dépasse 20 Mo.");
 };
 $("remove-file").onclick = () => attach(null);
 $("sample-main").onclick = async () => {
@@ -447,23 +436,31 @@ $("sample-main").onclick = async () => {
   state.busy = false;
   refresh();
 };
-$("sample-confirm").onclick = () => { if ($("sample-choice").value) attach({ name: $("sample-choice").value }); };
+$("sample-confirm").onclick = () => {
+  if ($("sample-choice").value) return startImport({ name: $("sample-choice").value });
+};
 $("back-chat").onclick = $("expand-drawer").onclick = () => showView("chat");
 $("open-dashboard").onclick = () => showView("dashboard");
 $("open-drawer").onclick = () => drawer(true);
 $("close-drawer").onclick = () => {
-  drawer(false);
-  $("open-drawer").focus({preventScroll:true});
+  drawer(false,true,true);
 };
 $("drawer").onkeydown=event=>{
   if(event.key==="Escape" && !event.isComposing) $("close-drawer").click();
 };
-$("new-top").onclick = $("new-chat").onclick = reset;
+$("new-top").onclick = $("new-chat").onclick = $("drawer-new").onclick = reset;
 $("history-active").onclick = () => showView("chat");
 $("theme").onclick = () => {
   root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
   set("theme-label", root.dataset.theme === "dark" ? "Clair" : "Sombre");
 };
+$("dashboard-theme").onclick = () => $("theme").click();
+document.querySelectorAll("[data-scenario]").forEach(button => {
+  button.onclick = () => {
+    $("scenario").value = button.dataset.scenario;
+    $("scenario").dispatchEvent(new Event("change"));
+  };
+});
 document.querySelectorAll("[data-tab]").forEach(button => button.onclick = () => showTab(button.dataset.tab));
 $("report-top").onclick = () => showTab("report");
 $("sector").onchange = $("scenario").onchange = updateReport;

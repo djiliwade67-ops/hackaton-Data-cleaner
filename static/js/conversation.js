@@ -3,6 +3,8 @@ import { drawMetrics, drawCharts } from "./charts.js";
 
 import { formatReply, attachmentCard, initialReply } from "./message.js";
 
+const presented = new WeakMap();
+
 function choiceCard(body,message,choose,disabled) {
   const {prompt,options}=message.clarification;
   body.append(node("strong","dc-response-title",prompt));
@@ -94,9 +96,13 @@ function promptLabel(question) {
 
 function suggestions(target, questions, onQuestion) {
   target.replaceChildren();
+  const labels=new Set();
   for (const item of questions) {
+    const label=promptLabel(item.question);
+    if(labels.has(label)) continue;
+    labels.add(label);
     const button = node("button", "v3-button");
-    button.append(node("span","",promptLabel(item.question)));
+    button.append(node("span","",label));
     button.setAttribute("aria-label",item.question);
     button.type = "button";
     button.prepend(icon("arrow-up-right"));
@@ -111,10 +117,12 @@ export function renderConversation(state, onQuestion, onChoice, onPin) {
   const lastMessage=state.history.findLast(m=>m.file===file?.id && m.context===file?.context);
   const pending=lastMessage?.clarification && file ? lastMessage : null;
   const hasReport = !!state.report;
-  $("home-input").placeholder=state.history.length?"Votre message…":"Posez votre question ou indiquez votre objectif d’analyse…";
+  $("home-input").placeholder=state.history.length?"Posez votre question":"Posez une question ou importez un fichier…";
   $("welcome").hidden = state.history.length > 0 || hasReport;
   $("full-thread").hidden = !state.history.length;
   $("chat-context").hidden = !hasReport;
+  $("open-dashboard").hidden = !hasReport;
+  $("chat-sources").hidden = !hasReport;
   $("history-active").hidden = !state.history.length;
   $("no-history").hidden = state.history.length > 0;
   set("history-name", hasReport ? state.report.filename : "Conversation en cours");
@@ -141,7 +149,14 @@ export function renderConversation(state, onQuestion, onChoice, onPin) {
     const scroll=target.scrollTop;
     const follow=target.childElementCount!==state.history.length || target.clientHeight===0 ||
       target.scrollHeight-scroll-target.clientHeight<50;
-    target.replaceChildren(...state.history.map(m=>messageRow(m,state.files.length>1,m===pending?onChoice:null,state.busy || !!state.attachment,file && m.file===file.id && m.context===file.context?onPin:null)));
+    const seen=presented.get(target) || new WeakSet();
+    presented.set(target,seen);
+    target.replaceChildren(...state.history.map(m=>{
+      const row=messageRow(m,state.files.length>1,m===pending?onChoice:null,
+        state.busy || !!state.attachment,file && m.file===file.id && m.context===file.context?onPin:null);
+      if(!seen.has(m)) {row.className+=" message-arrive";seen.add(m);}
+      return row;
+    }));
     if (state.busy && state.view !== "processing") target.append(node("p", "dc-writing", "DataCoach prépare sa réponse…"));
     target.scrollTop = follow?target.scrollHeight:scroll;
     // Pour une longue réponse, ouvrir sur son titre sans faire défiler la page.

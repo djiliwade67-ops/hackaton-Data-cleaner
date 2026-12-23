@@ -18,8 +18,7 @@ else:
         page=browser.new_page(viewport={"width":1366,"height":1070})
         page.goto(os.environ["DATACOACH_URL"])
         page.locator("#file-input").set_input_files(source)
-        page.locator("#home-send").click()
-        expect(page.locator("#back-chat")).to_be_visible(timeout=60000)
+        expect(page.locator("#dashboard-screen")).to_be_visible(timeout=60000)
         fab=page.locator("#open-drawer")
         initial=fab.bounding_box()
         if os.getenv("DC_PREVIEW"):

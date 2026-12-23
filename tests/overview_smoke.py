@@ -12,10 +12,9 @@ def verifier(browser, source, width, dark):
     if dark:
         page.locator("#theme").click()
     page.locator("#file-input").set_input_files(str(source))
-    page.locator("#home-send").click()
     expect(page.locator("#dashboard-screen")).to_be_visible(timeout=45000)
-    panels = page.locator("#charts .dc-panel")
-    assert 1 <= panels.count() <= 2
+    panels = page.locator("#hero-chart .dc-panel, #charts .dc-panel")
+    assert 1 <= panels.count() <= 5
     assert 1 <= page.locator("#metrics article").count() <= 4
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2"), source
     if os.getenv("DC_PREVIEW"):
@@ -23,6 +22,7 @@ def verifier(browser, source, width, dark):
     for panel in panels.all():
         switch = panel.locator(".dc-switch")
         if switch.is_visible():
+            panel.hover()
             switch.click()
             expect(panel.locator(".dc-table")).to_be_visible()
             switch.click()
