@@ -150,6 +150,7 @@ body:not(.home) #clr{font-size:12px;border-radius:99px}
 <p class="note mut">Vérifiez les résultats avant de décider.</p></div>
 <div class="mq" aria-hidden="true"><div id="mq"></div></div></aside>
 <link rel="stylesheet" href="/static/charts.css">
+<link rel="stylesheet" href="/static/css/report-page.css">
 <script src="/static/charts-renderer.js"></script>
 <script>
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -204,23 +205,26 @@ function render(){
   reveal();ticker();report();data();$('#mode').textContent=clean?'Sans les suspectes':'Toutes les lignes';
 }
 function report(){
-const section=(title,html)=>html?`<h2>${esc(title)}</h2>${html}`:'';
+let sectionNumber=0;
+const section=(title,html,kind='')=>html?`<section class="report-section ${kind}"><div class="report-section-heading"><span class="report-section-number">${String(++sectionNumber).padStart(2,'0')}</span><h2>${esc(title)}</h2></div><div class="report-section-content">${html}</div></section>`:'';
 const details=(x,i)=>`<details ${i?'':'open'}><summary>${esc(x.title||x.question||x.titre||'')}</summary><p>${esc(x.detail||x.fact||x.action||'')}</p>${x.limit?`<p>Limite · ${esc(x.limit)}</p>`:''}</details>`;
 const rec=(R.recommendations?.recommandations||[]).map(x=>`<div class="report-item"><b>${esc(x.titre)}</b><p>${esc(x.action)}</p><p class="mut">Preuve · ${esc(x.preuve)}</p><p class="mut">Limite · ${esc(x.limite)}</p></div>`).join('');
 const brief=(R.brief||[]).map((x,i)=>details({question:x.question,fact:x.fact,limit:x.limit},i)+`<p class="mut">Action · ${esc(x.action)}</p>`).join('');
 const coverage=(R.diagnostic?.coverage||[]).map(x=>`<div class="report-item"><b>${esc(x.column)}</b> · ${esc(x.available)} / ${esc(x.total)} valeurs utilisables</div>`).join('');
 const evidence=(R.decision_evidence||[]).map(x=>`<div class="report-item"><b>${esc(x.id)}</b><p>${esc(x.method)} · ${esc(x.used)} utilisées, ${esc(x.excluded)} exclues</p><p class="mut">${esc(x.note)}</p></div>`).join('');
 const sourceEvidence=(R.evidence||[]).map((x,i)=>details({title:x.id,detail:x.method,limit:x.result?.note},i)).join('');
-$('#paper').innerHTML=`<div class="mut sm">${esc(R.filename)} · ${R.rows} lignes · ${esc(R.period)}</div><p class="lead">${esc(R.summary)}</p>`+
-(R.objective?section('Objectif',`<p>${esc(R.objective)}</p><p class="mut">${esc(R.objective_status)}</p>`):'')+
-section('Indicateurs',allMetrics().map(metricItem).join(''))+
-section('Questions et décisions',brief)+section('Constats',(R.findings||[]).map(details).join(''))+
+const metrics=allMetrics();
+const scenario=R.scenario==='without'?'Sans répétitions suspectes':'Données observées';
+$('#paper').innerHTML=`<header class="report-cover"><div class="report-cover-top"><span class="report-eyebrow">DataCoach <i></i> Rapport d’analyse</span><span class="report-status">Analyse prête</span></div><h1>${esc(R.sector_label)}</h1><p class="report-summary">${esc(R.summary)}</p><div class="report-meta"><div><span>Fichier</span><strong title="${esc(R.filename)}">${esc(R.filename)}</strong></div><div><span>Période couverte</span><strong>${esc(R.period)}</strong></div><div><span>Lignes analysées</span><strong>${num(R.rows)}</strong></div><div><span>Scénario</span><strong>${esc(scenario)}</strong></div></div></header>`+
+(R.objective?section('Objectif de l’analyse',`<div class="report-objective"><span class="report-objective-mark">✦</span><div><p>${esc(R.objective)}</p><small>${esc(R.objective_status||'')}</small></div></div>`,'report-objective-section'):'')+
+section('Indicateurs clés',`<div class="report-metrics">${metrics.slice(0,4).map((k,i)=>`<article class="report-metric ${i===0?'report-metric-lead':''}"><span>${esc(k.display_label||k.label)}</span><strong>${fmt(k.value,k.unit)}</strong><p>${esc(k.display_detail||k.detail||k.interpretation||'')}</p></article>`).join('')}</div>${metrics.length>4?`<details class="report-more"><summary>Voir les ${metrics.length-4} autres indicateurs</summary><div class="report-metric-list">${metrics.slice(4).map(metricItem).join('')}</div></details>`:''}`,'report-key-section')+
+section('Questions et décisions',brief,'report-decisions-section')+section('Constats',(R.findings||[]).map(details).join(''))+
 section('Actions',(R.actions||[]).map(details).join(''))+
 section('Recommandations',rec)+section('Actions décisionnelles',(R.decision_actions||[]).map(details).join(''))+
-section('Visualisations',`<div class="report-charts">${allCharts().map(c=>`<div class="report-chart"><h3>${esc(c.title)}</h3>${DataCoachCharts.render(c)}<p class="mut sm">${esc(c.note)}</p></div>`).join('')}</div>`)+
+section('Visualisations',`<div class="report-charts">${allCharts().map(c=>`<article class="report-chart"><div class="report-chart-title"><span>Analyse visuelle</span><h3>${esc(c.title)}</h3></div>${DataCoachCharts.render(c)}<p class="mut sm">${esc(c.note)}</p></article>`).join('')}</div>`,'report-visual-section')+
 section('Couverture des données',coverage)+section('Contrôles qualité',(R.quality||[]).map(q=>`<div class="report-item"><b>${esc(q.titre)}</b> · ${esc(q.nombre)}<p>${esc(q.detail)}</p></div>`).join(''))+section('Indicateurs de qualité',(R.quality_metrics||[]).map(metricItem).join(''))+section('Sources des constats',sourceEvidence)+section('Méthodes de calcul',evidence+`<p>${esc(R.method)}</p>`)+
 section('Limites',(R.limits||[]).map(x=>`<p class="mut">${esc(x)}</p>`).join(''))+
-`<p class="noprint"><button class="btn sh" id="print">Imprimer ou enregistrer en PDF <b>→</b></button></p>`;
+`<footer class="report-footer noprint"><span>Rapport généré par DataCoach · ${esc(R.filename)}</span><button class="btn sh" id="print">Imprimer ou enregistrer en PDF <b>→</b></button></footer>`;
 $('#print').onclick=()=>{$$('#paper details').forEach(d=>d.open=true);print()}}
 function data(){const a=clean?other:R,b=clean?R:other,m=x=>x?.metrics[0]?fmt(x.metrics[0].value,x.metrics[0].unit):'—';
 $('#ca0').textContent=m(a);$('#ca1').textContent=m(b);$('#c0').className=clean?'':'on';$('#c1').className=clean?'on':'';

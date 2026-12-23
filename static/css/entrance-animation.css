@@ -1,0 +1,323 @@
+/* ============================================================
+   Animation d'entrée DataCoach — couleurs de la plateforme
+   ============================================================ */
+
+#dc-entrance {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  background: #f5f7fb;
+  background-image:
+    radial-gradient(600px 800px at 20% -10%, rgba(49, 91, 232, 0.16), transparent 60%),
+    radial-gradient(500px 600px at 110% 10%, rgba(129, 140, 248, 0.12), transparent 60%);
+  transition: opacity 0.7s ease, visibility 0.7s ease;
+  opacity: 1;
+  visibility: visible;
+  font-family: var(--dc-font-body);
+}
+
+#dc-entrance.fade-out {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Blobs décoratifs aux couleurs de la plateforme */
+.entrance-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(64px);
+  opacity: 0.5;
+  animation: dc-float 10s ease-in-out infinite;
+}
+.entrance-blob.b1 {
+  width: 460px; height: 460px; background: #315be8;
+  top: -140px; left: -160px; animation-delay: 0s;
+}
+.entrance-blob.b2 {
+  width: 380px; height: 380px; background: #818cf8;
+  bottom: -120px; right: -140px; animation-delay: -3s;
+}
+.entrance-blob.b3 {
+  width: 320px; height: 320px; background: #159588;
+  top: 40%; left: 48%; animation-delay: -6s;
+}
+
+@keyframes dc-float {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(30px, -40px) scale(1.05); }
+  66% { transform: translate(-20px, 30px) scale(0.95); }
+}
+
+/* Carte centrale */
+.entrance-card {
+  position: relative;
+  z-index: 2;
+  width: min(900px, 90vw);
+  padding: 48px 40px;
+  border-radius: 1rem;
+  background: #fff;
+  border: 1px solid #e3e9f2;
+  box-shadow: 0 25px 50px -12px rgba(23,36,59,0.15);
+  text-align: center;
+  opacity: 0;
+  animation: dc-card-in 0.9s ease 0.2s forwards;
+  max-height: min(620px, 88vh);
+  overflow-y: auto;
+}
+
+@keyframes dc-card-in {
+  from { opacity: 0; transform: translateY(22px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Logo */
+.entrance-logo {
+  font-size: clamp(40px, 7vw, 56px);
+  font-weight: 900;
+  letter-spacing: -2px;
+  color: #315be8;
+  margin-bottom: 8px;
+  display: inline-block;
+  opacity: 0;
+  animation: dc-logo-in 0.8s ease 0.4s forwards;
+  font-family: var(--dc-font-title);
+}
+.entrance-logo span { color: #159588; }
+
+@keyframes dc-logo-in {
+  from { opacity: 0; transform: scale(0.85) rotate(-2deg); }
+  to   { opacity: 1; transform: scale(1) rotate(0); }
+}
+
+/* Slogan */
+.entrance-tagline {
+  color: #67768c;
+  font-size: clamp(14px, 2.5vw, 17px);
+  margin-bottom: 36px;
+  opacity: 0;
+  animation: dc-fade-up 0.7s ease 0.75s forwards;
+}
+
+@keyframes dc-fade-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Métriques */
+.entrance-metrics {
+  display: flex;
+  justify-content: center;
+  gap: clamp(14px, 3vw, 28px);
+  margin-bottom: 30px;
+  flex-wrap: wrap;
+  opacity: 0;
+  animation: dc-fade-up 0.7s ease 1.05s forwards;
+}
+
+.entrance-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 140px;
+}
+
+.entrance-counter {
+  font-size: clamp(20px, 4vw, 30px);
+  font-weight: 800;
+  color: #315be8;
+  line-height: 1;
+  font-family: var(--dc-font-title);
+}
+.entrance-metric .entrance-sub {
+  color: #67768c;
+  font-size: 11.5px;
+  margin-top: 6px;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+/* Sparkline (courbe animée) */
+.entrance-chart-wrap {
+  margin: 0 auto 28px auto;
+  width: clamp(320px, 80vw, 650px);
+  height: 130px;
+  opacity: 0;
+  animation: dc-fade-up 0.7s ease 1.35s forwards;
+  position: relative;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 0.75rem;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+}
+.entrance-chart-wrap canvas {
+  width: 100%; height: 100%; display: block;
+}
+
+/* Barre de progression */
+.entrance-progress {
+  width: 100%; height: 5px;
+  background: #e3e9f2;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-bottom: 26px;
+  opacity: 0;
+  animation: dc-fade-up 0.6s ease 1.65s forwards;
+}
+.entrance-progress-bar {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, #315be8, #159588);
+  border-radius: 3px;
+  transition: width 3.2s linear;
+  box-shadow: 0 0 16px rgba(49,91,232,0.3);
+}
+
+/* Boutons */
+.entrance-btn-wrap {
+  opacity: 0; transform: translateY(12px);
+  animation: dc-btn-in 0.7s ease 2.0s forwards;
+}
+@keyframes dc-btn-in {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+button.entrance-btn {
+  width: 100%; max-width: 300px;
+  padding: 12px 24px;
+  border-radius: 1rem;
+  border: 1px solid #e3e9f2;
+  background: #fff;
+  color: #17243b;
+  font-size: 14.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-family: var(--dc-font-body);
+}
+button.entrance-btn:hover {
+  background: #315be8;
+  color: #fff;
+  border-color: #315be8;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(49,91,232,0.3);
+}
+button.entrance-btn:active { transform: translateY(0); }
+
+.entrance-skip {
+  position: absolute;
+  bottom: 24px; right: 28px;
+  color: #67768c;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(103,118,140,0.35);
+  text-underline-offset: 3px;
+  transition: color 0.2s;
+  opacity: 0;
+  animation: dc-fade-up 0.5s ease 2.3s forwards;
+}
+.entrance-skip:hover { color: #17243b; }
+
+/* ============================================================
+   Animations de la page de synthèse (dashboard)
+   ============================================================ */
+
+/* État initial : éléments cachés pour l'animation d'apparition */
+.dc-stat-card,
+.dc-chart-panel,
+.dc-stat-value,
+.dc-chart-bar,
+.dc-chart-line {
+  opacity: 0;
+}
+
+/* Apparition des cartes de stats */
+.dc-stat-card.dc-animate-in {
+  animation: dc-stat-up 0.8s ease forwards;
+}
+.dc-stat-card.dc-animate-in.delay-1 { animation-delay: 0.1s; }
+.dc-stat-card.dc-animate-in.delay-2 { animation-delay: 0.2s; }
+.dc-stat-card.dc-animate-in.delay-3 { animation-delay: 0.3s; }
+.dc-stat-card.dc-animate-in.delay-4 { animation-delay: 0.4s; }
+
+@keyframes dc-stat-up {
+  from { opacity: 0; transform: translateY(20px) scale(0.95); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Compteur animé (chiffre qui monte) */
+.dc-count-up {
+  animation: dc-count 1.5s ease-out forwards;
+}
+
+@keyframes dc-count {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Apparition des panneaux de graphiques */
+.dc-chart-panel.dc-animate-in {
+  animation: dc-chart-up 0.8s ease forwards;
+}
+.dc-chart-panel.dc-animate-in.delay-1 { animation-delay: 0.3s; }
+.dc-chart-panel.dc-animate-in.delay-2 { animation-delay: 0.5s; }
+.dc-chart-panel.dc-animate-in.delay-3 { animation-delay: 0.7s; }
+.dc-chart-panel.dc-animate-in.delay-4 { animation-delay: 0.9s; }
+
+@keyframes dc-chart-up {
+  from { opacity: 0; transform: translateY(25px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* Titre de section */
+.dc-section-title {
+  animation: dc-fade-down 0.6s ease forwards;
+}
+.dc-section-title.delay-1 { animation-delay: 0.2s; }
+.dc-section-title.delay-2 { animation-delay: 0.4s; }
+.dc-section-title.delay-3 { animation-delay: 0.6s; }
+.dc-section-title.delay-4 { animation-delay: 0.8s; }
+
+/* Barres qui se remplissent */
+.dc-chart-bar {
+  animation: dc-bar-fill 1.2s ease-out forwards;
+}
+.dc-chart-bar.delay-1 { animation-delay: 0.4s; }
+.dc-chart-bar.delay-2 { animation-delay: 0.6s; }
+.dc-chart-bar.delay-3 { animation-delay: 0.8s; }
+.dc-chart-bar.delay-4 { animation-delay: 1.0s; }
+
+@keyframes dc-bar-fill {
+  from { transform: scaleY(0); transform-origin: bottom; opacity: 0; }
+  to   { transform: scaleY(1); transform-origin: bottom; opacity: 1; }
+}
+
+/* Titre de section */
+.dc-section-title {
+  animation: dc-fade-down 0.6s ease forwards;
+}
+@keyframes dc-fade-down {
+  from { opacity: 0; transform: translateY(-10px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 480px) {
+  .dc-stat-card.dc-animate-in { animation-delay: 0 !important; }
+  .dc-chart-panel.dc-animate-in { animation-delay: 0.2s !important; }
+  .dc-chart-bar { animation-delay: 0.3s !important; }
+}
+
+/* Images dans le chat (.png, .jpg, etc.) */
+.dc-image {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  margin: 12px 0;
+  display: block;
+  background: var(--surface);
+}

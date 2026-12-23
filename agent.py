@@ -296,6 +296,136 @@ def traitement_utilitaire(question, historique, donnees, rapport):
     return _variation_prix_dakar(question, donnees)
 
 
+def graphique_local(question, historique, donnees, scenario="current", selection=None):
+    """Construit localement un graphique demandé, sans dépendre de la réponse IA."""
+    from datacoach.groupements import grouper, candidats
+    from datacoach.requete import dimensions, mesures, norm
+    from datacoach.selection_kpi import plan_local
+    from datacoach.profils import detecter
+    from datacoach.kpi_decision import additive
+
+    q = norm(question)
+    if not re.search(r"\b(?:diagramme|graphique|graphe|histogramme|courbe|nuage de points)\b", q):
+        return None
+
+    if re.search(r"\bnuage de points\b", q):
+        import pandas as pd
+        from datacoach.requete import table
+        nums = mesures(donnees)
+        axes_match = re.search(r"\bentre\s+(.+?)\s+et\s+(.+?)(?=\s+(?:en|avec|pour)\b|$)", q)
+        x_col = y_col = None
+        if axes_match:
+            x_matches = candidats(donnees, axes_match.group(1), nums)
+            y_matches = candidats(donnees, axes_match.group(2), nums)
+            if len(x_matches) == len(y_matches) == 1 and x_matches[0] != y_matches[0]:
+                x_col, y_col = x_matches[0], y_matches[0]
+        if x_col is None or y_col is None:
+            profil = detecter(donnees.propre.columns)
+            association = next((p for p in plan_local(donnees, question, profil)
+                                if p.get("operation") == "association"
+                                and p.get("measure") in nums and p.get("related") in nums), None)
+            if association:
+                x_col, y_col = association["measure"], association["related"]
+        if x_col is None or y_col is None:
+            return {"answer":"Je ne trouve pas deux mesures numériques distinctes pour construire le nuage de points.",
+                    "mode":"local","tools":[]}
+        df = table(donnees, scenario)
+        x_values, y_values = pd.to_numeric(df[x_col], errors="coerce"), pd.to_numeric(df[y_col], errors="coerce")
+        valid = x_values.notna() & y_values.notna()
+        points = [{"x":float(x),"y":float(y),"n":1}
+                  for x,y in zip(x_values[valid],y_values[valid])]
+        if len(points) < 2:
+            return {"answer":"Il faut au moins deux lignes avec les deux mesures pour tracer ce nuage de points.",
+                    "mode":"local","tools":[]}
+        from datacoach.resultats import nom
+        x_label, y_label = nom(x_col), nom(y_col)
+        if donnees.unites.get(x_col): x_label += f" ({donnees.unites[x_col]})"
+        if donnees.unites.get(y_col): y_label += f" ({donnees.unites[y_col]})"
+        return {"answer":f"Nuage de points de {x_label} et {y_label} · {len(points)} paires exploitables.",
+                "mode":"local","tools":["interroger_donnees"],
+                "charts":[{"type":"scatter","title":f"{y_label} selon {x_label}",
+                           "x_label":x_label,"y_label":y_label,"points":points}]}
+
+    if re.search(r"\bcourbe\b", q):
+        from datacoach.groupements import afficher, candidats
+        from datacoach.resultats import nom
+        nums = mesures(donnees)
+        dates = [c for c in donnees.dates if c in donnees.propre.columns]
+        axe_match = re.search(r"\b(?:par|selon|pour chaque)\s+(.+?)(?=\s+(?:en|avec|pour)\b|$)", q)
+        axe = axe_match.group(1) if axe_match else ""
+        date_matches = candidats(donnees, axe, dates) if axe else []
+        date_col = date_matches[0] if len(date_matches) == 1 else None
+        measure_match = re.search(r"\bcourbe\s+(?:de |du |des )?(.+?)(?=\s+(?:par|selon|pour chaque)\b|$)", q)
+        measure_matches = candidats(donnees, measure_match.group(1), nums) if measure_match else []
+        measure = measure_matches[0] if len(measure_matches) == 1 else None
+        profil = detecter(donnees.propre.columns)
+        plans = plan_local(donnees, question, profil)
+        if date_col is None:
+            date_col = next((p["date"] for p in plans if p.get("operation") == "evolution"
+                             and p.get("date") in dates), dates[0] if dates else None)
+        if measure is None:
+            measure = next((p["measure"] for p in plans if p.get("operation") == "evolution"
+                            and p.get("measure") in nums), None)
+        if date_col and measure:
+            grain = "day" if re.search(r"\bjour\b", q) else "year" if re.search(r"\bannuel|annee\b", q) else "month"
+            operation = "sum" if additive(measure) else "mean"
+            resultat = afficher(donnees, scenario,
+                {"operation":operation,"groups":[date_col],"measure":measure,"date_grain":grain},
+                nom(date_col), question, True, False, False, selection or {})
+            if resultat and resultat.get("charts"):
+                resultat["mode"] = "local"
+                return resultat
+
+    # Keep explicit axes/measures where the existing local parser understands them.
+    resultat = grouper(question, historique, donnees, scenario, selection)
+    if resultat and resultat.get("charts"):
+        return resultat
+
+    cats, nums = dimensions(donnees), mesures(donnees)
+    if not cats:
+        return None
+
+    axe_match = re.search(r"\b(?:par|selon|pour chaque)\s+(.+?)(?=\s+(?:en|sous forme|avec)\b|$)", q)
+    axe = axe_match.group(1).strip() if axe_match else ""
+    groupes = candidats(donnees, axe, cats) if axe else []
+    groupe = groupes[0] if len(groupes) == 1 else None
+    if selection and selection.get("group") in cats:
+        groupe = selection["group"]
+
+    if groupe is None:
+        profil = detecter(donnees.propre.columns)
+        plans = plan_local(donnees, question, profil)
+        groupe = next((p["group"] for p in plans if p.get("group") in cats), cats[0])
+
+    mesure_match = re.search(r"\b(?:montant|chiffre d affaires|ca|revenu|vente|prix|quantite|volume|moyenne|total|somme)\b", q)
+    operation = "count"
+    mesure = None
+    if mesure_match and nums:
+        phrase_mesure = q[mesure_match.start():]
+        phrase_mesure = re.split(r"\b(?:par|selon|pour chaque)\b", phrase_mesure, maxsplit=1)[0].strip()
+        trouves = candidats(donnees, phrase_mesure, nums)
+        if not trouves:
+            profil = detecter(donnees.propre.columns)
+            plans = plan_local(donnees, question, profil)
+            mesure = next((p["measure"] for p in plans if p.get("measure") in nums and p.get("group")==groupe), None)
+        elif len(trouves) == 1:
+            mesure = trouves[0]
+        if mesure is None and len(nums) == 1:
+            mesure = nums[0]
+        if mesure:
+            operation = "mean" if "moyenne" in q else "sum" if additive(mesure) else "mean"
+
+    sujet = f"total de {mesure}" if operation == "sum" else f"moyenne de {mesure}" if operation == "mean" else "nombre de lignes"
+    forme = " en diagramme circulaire" if re.search(r"\b(?:circulaire|camembert|secteurs)\b", q) else " en graphique"
+    demande = f"{sujet} par {groupe}{forme}"
+    resultat = grouper(demande, historique, donnees, scenario, selection)
+    if resultat and resultat.get("charts"):
+        resultat["mode"] = "local"
+        resultat["tools"] = ["interroger_donnees"]
+        return resultat
+    return None
+
+
 def contexte_court(rapport, donnees):
     if not rapport:
         return {}
@@ -410,6 +540,10 @@ def repondre(question, historique, donnees=None, rapport=None, scenario="current
                                   resultat["fallback_reason"])
         return {"answer":accueil,"mode":"local","tools":[],"social":True}
     confirmation=donnees is not None and _pending_nettoyage(donnees) and norm(question) in CONFIRMATIONS
+    if donnees is not None:
+        visuel = graphique_local(question, historique, donnees, scenario, selection)
+        if visuel:
+            return visuel
     utilitaire = traitement_utilitaire(question, historique, donnees, rapport) if donnees is not None and (confirmation or not pret()) else None
     if utilitaire:
         return commenter_groupe(question,donnees,scenario,utilitaire)

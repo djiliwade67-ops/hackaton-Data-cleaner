@@ -44,6 +44,23 @@
     } else if (c.type === 'donut' && numeric.length === values.length && numeric.every(v=>v.value>=0) && numeric.reduce((a,v)=>a+v.value,0)>0) {
       const total=numeric.reduce((a,v)=>a+v.value,0);let offset=0;
       body=svg(c,200,200,numeric.map((v,i)=>{const len=v.value/total*100, s=`<circle cx="100" cy="100" r="70" fill="none" stroke="${color(i)}" stroke-width="36" pathLength="100" stroke-dasharray="${len} ${100-len}" stroke-dashoffset="${-offset}" transform="rotate(-90 100 100)">${title(`${v.label} · ${valueText(v.value,c.unit)}`)}</circle>`;offset+=len;return s}).join(''))+`<ul class="viz-legend">${numeric.map((v,i)=>`<li><i style="background:${color(i)}"></i>${escape(v.label)} <b>${escape(valueText(v.value,c.unit))}</b></li>`).join('')}</ul>`;
+    } else if (c.type === 'bar' && numeric.length) {
+      const lo=Math.min(0,...numeric.map(v=>v.value)),hi=Math.max(0,...numeric.map(v=>v.value));
+      const y=v=>205-(v-lo)/(hi-lo||1)*165, zero=y(0), slot=365/values.length, width=Math.min(44,slot*.66);
+      let plot=`<path d="M55 30V205H425" class="viz-axis"/>`;
+      for(let i=0;i<=4;i++){
+        const v=lo+(hi-lo)*i/4,yy=y(v);
+        plot+=`<path d="M55 ${yy}H425" stroke="currentColor" stroke-opacity=".14"/>`+label(49,yy+4,format(v),'end');
+      }
+      plot+=values.map((v,i)=>{
+        if(!valid(v.value))return '';
+        const x=55+(i+.5)*slot-width/2,yy=y(v.value),top=Math.min(yy,zero),height=Math.max(1,Math.abs(zero-yy));
+        return `<rect x="${x}" y="${top}" width="${width}" height="${height}" rx="2" fill="${color(i)}">${title(`${v.label} · ${valueText(v.value,c.unit)}`)}</rect>`+
+          label(x+width/2,Math.max(23,top-6),format(v.value))+
+          label(x+width/2,225,short(v.label,12));
+      }).join('');
+      body=svg(c,470,245,plot);
+      data=table(['Catégorie',`Valeur${c.unit?' ('+c.unit+')':''}`],rows);
     } else if ((c.type === 'line' || c.type === 'pareto') && numeric.length) {
       const lo=Math.min(0,...numeric.map(v=>v.value)),hi=Math.max(0,...numeric.map(v=>v.value));
       const x=i=>55+(values.length<2?0.5:i/(values.length-1))*365,y=v=>205-(v-lo)/(hi-lo||1)*170;

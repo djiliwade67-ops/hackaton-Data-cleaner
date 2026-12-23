@@ -73,7 +73,7 @@ def analyser_demande(q):
     else:
         return None
     mesure = re.sub(r"^(?:de la |de l |des |de |du |d |la |le )", "", " ".join(termes))
-    if not mesure or any(t in OPERATIONS for t in termes):
+    if not mesure or any(t in OPERATIONS and t != "total" for t in termes):
         return None
     return op,mesure,axe
 
