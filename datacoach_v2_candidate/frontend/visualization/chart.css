@@ -1,0 +1,18 @@
+.dc-chart {
+  display: block;
+  width: 100%;
+  max-width: 960px;
+  height: auto;
+  overflow: visible;
+  color: var(--ink, #15181e);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+.dc-chart__title { fill: currentColor; font-size: 16px; font-weight: 650; }
+.dc-chart__axis { stroke: var(--mut, #5c6472); stroke-width: 1; }
+.dc-chart__axis-label { fill: currentColor; font-size: 12px; }
+.dc-chart__label { fill: var(--mut, #5c6472); font-size: 11px; }
+.dc-chart__bar { fill: var(--c0, #2f55d4); }
+.dc-chart__line { stroke: var(--c0, #2f55d4); stroke-width: 2.5; }
+.dc-chart__point { fill: var(--c0, #2f55d4); stroke: var(--card, white); stroke-width: 1.5; }
+

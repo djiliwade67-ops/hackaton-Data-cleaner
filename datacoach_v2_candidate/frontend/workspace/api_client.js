@@ -1,0 +1,119 @@
+/** HTTP et WebSocket API; le token d’application est injecté depuis la session. */
+export class WorkspaceApiClient {
+  constructor({ baseUrl = "", getAccessToken }) {
+    if (typeof getAccessToken !== "function") {
+      throw new TypeError("Une fonction de session d’authentification est requise.");
+    }
+    const base = new URL(baseUrl || "/", location.href);
+    if (base.origin !== location.origin) {
+      throw new Error("L’API workspace doit partager l’origine de l’application.");
+    }
+    this.baseUrl = base.href.replace(/\/$/, "");
+    this.getAccessToken = getAccessToken;
+  }
+
+  async request(path, options = {}) {
+    const token = await this.getAccessToken();
+    if (!token) throw new Error("Session expirée; reconnecte-toi à l’application.");
+    const headers = new Headers(options.headers || {});
+    headers.set("Authorization", `Bearer ${token}`);
+    const response = await fetch(new URL(path, `${this.baseUrl}/`), {
+      ...options, headers, credentials: "same-origin", cache: "no-store",
+    });
+    if (!response.ok) {
+      let message = `Erreur API HTTP ${response.status}.`;
+      try {
+        const body = await response.json();
+        if (typeof body.detail === "string") message = body.detail.slice(0, 300);
+      } catch { /* réponse non JSON */ }
+      throw new Error(message);
+    }
+    return response;
+  }
+
+  async listProjects() {
+    return (await (await this.request("/api/projects")).json()).projects;
+  }
+
+  async createProject(name) {
+    return (await this.request("/api/projects", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    })).json();
+  }
+
+  async listDatasets(projectId) {
+    return (await (await this.request(
+      `/api/projects/${encodeURIComponent(projectId)}/datasets`)).json()).datasets;
+  }
+
+  async previewWorkbook(projectId, file) {
+    if (!(file instanceof Blob)) throw new TypeError("Sélectionne un classeur Excel.");
+    return (await this.request(
+      `/api/projects/${encodeURIComponent(projectId)}/datasets/preview`, {
+        method: "POST", headers: { "X-File-Name": file.name || "dataset.xlsx" }, body: file,
+      })).json();
+  }
+
+  async uploadDataset(projectId, file, { sheetName = "", headerRow = 1 } = {}) {
+    if (!(file instanceof Blob)) throw new TypeError("Sélectionne un fichier tabulaire.");
+    const headers = { "X-File-Name": file.name || "dataset.csv" };
+    if (sheetName) headers["X-Sheet-Name"] = sheetName;
+    headers["X-Header-Row"] = String(headerRow);
+    return (await this.request(
+      `/api/projects/${encodeURIComponent(projectId)}/datasets`, {
+        method: "POST", headers, body: file,
+      })).json();
+  }
+
+  async getDatasetCsv(ref) {
+    const url = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/content`;
+    const response = await this.request(url);
+    const content = await response.text();
+    if (new TextEncoder().encode(content).byteLength > 50 * 1024 * 1024) {
+      throw new RangeError("CSV reçu au-dessus de la limite du workspace.");
+    }
+    return content;
+  }
+
+  async prepareWebSocketSession() {
+    return (await this.request("/api/session/websocket", { method: "POST" })).json();
+  }
+
+  async inspectDataset(ref, { includeSamples = false } = {}) {
+    return (await this.request("/api/agent/inspect", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref, include_samples: includeSamples }),
+    })).json();
+  }
+
+  async getProfile(ref) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/profile`;
+    return (await (await this.request(path)).json());
+  }
+
+  async prepareDataset(ref, actions) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/prepare`;
+    return (await this.request(path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ actions }),
+    })).json();
+  }
+
+  async ask(ref, question) {
+    return (await this.request("/api/agent/chat", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ref, question }),
+    })).json();
+  }
+
+  openWorkspace(ref) {
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    const query = new URLSearchParams({ project_id: ref.project_id,
+      dataset_id: ref.dataset_id, version_id: ref.version_id });
+    return new WebSocket(`${scheme}//${location.host}/api/agent/workspace?${query}`);
+  }
+}

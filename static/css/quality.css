@@ -1,0 +1,27 @@
+/* Contrôles de qualité et correspondances. */
+.check-ring {
+  width: 105px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(var(--teal) var(--share), var(--line) 0);
+}
+.check-ring strong {display: grid; place-items: center; width: 82%; height: 82%; border-radius: 50%; background: var(--surface); font-size: 20px}
+#quality-kpis {display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 16px}
+.check-info p, .check-info small, .check-line small, .check-alert p {font-size: 12px; color: var(--muted)}
+.check-steps > div, .check-label {display: flex; justify-content: space-between; gap: 10px; align-items: baseline}
+.check-steps > div, .check-line {padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 12px}
+.check-track {height: 7px; border-radius: 9px; background: var(--line); overflow: hidden; margin: 5px 0}
+.check-track div {height: 100%; background: var(--teal)}
+.check-alert {padding: 10px; border-left: 3px solid var(--c2); background: var(--warn-bg); border-radius: 8px; margin: 8px 0}
+#mapping-list {margin: 10px 0}
+@container (max-width: 650px) {
+  #quality-kpis {grid-template-columns: auto minmax(0, 1fr)}
+  .check-steps {grid-column: 1 / -1}
+}
+
+@container (max-width: 650px) {
+  .review-grid {grid-template-columns: minmax(0, 1fr)}
+  .live-journal-row {grid-template-columns: minmax(0, 1fr)}
+}

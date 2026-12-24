@@ -1,0 +1,59 @@
+/* Présentation du rapport et impression. */
+.v5-report-toolbar, .v5-report-file, .v5-report-tools, .v5-report-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.v5-report-toolbar {justify-content: space-between; margin: 12px 0 16px}
+.v5-report-file small {display: block; color: var(--muted)}
+.v5-report-icon {display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--tint); color: var(--blue-text)}
+.v5-report-document {
+  max-width: 940px;
+  margin-inline: auto;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+}
+.v5-report-cover {padding: clamp(20px, 4vw, 42px); background: linear-gradient(120deg, #172b50, #294f91); color: #fff}
+.v5-report-cover h1 {font-size: clamp(24px, 3.5vw, 38px); margin: 16px 0 5px}
+.v5-report-cover p, .v5-report-status {color: #d9e4ff}
+.v5-report-brand {justify-content: space-between}
+.v5-report-status {font-size: 11px; border: 1px solid #ffffff55; border-radius: 99px; padding: 3px 9px}
+.v5-report-meta {display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; margin-top: 20px; border-top: 1px solid #ffffff40; padding-top: 12px}
+.v5-report-meta span, .v5-report-meta strong {display: block}
+.v5-report-meta span {font-size: 11px; color: #d9e4ff}
+.v5-report-body {padding: clamp(17px, 3vw, 32px)}
+.brief-intro, .brief-question, .brief-trust, .brief-more {margin-bottom: 16px; min-width: 0}
+.brief-question h2, .brief-trust h2 {font-size: 20px; margin-bottom: 10px}
+.brief-rule {padding: 12px 15px; border-left: 3px solid var(--teal); background: var(--teal-soft); border-radius: 0 10px 10px 0; margin: 10px 0}
+.brief-rule p {margin-top: 4px}
+#report-metrics, #all-metrics, #report-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 9px;
+  margin: 14px 0;
+}
+#report-metrics article, #all-metrics article {background: var(--bg); border: 0; box-shadow: none; border-radius: 12px}
+.brief-more {border-top: 1px solid var(--line); padding-top: 12px}
+.brief-more summary {cursor: pointer; color: var(--blue-text); font-weight: 600}
+.v5-report-footer {padding: 12px 20px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted)}
+.price-scroll {overflow: auto}
+.price-table {border-collapse: collapse; width: 100%; font-size: 12px}
+.price-table small {display: block; color: var(--muted)}
+.price-up {color: var(--warn)}
+.price-down {color: var(--teal)}
+@media print {
+  .v3-toolbar, #file-memory, .v3-dash-heading, .v3-tabs, .v3-fab-row, #drawer, .v5-report-toolbar, .brief-more:not([open]) {display: none !important}
+  .v3-dashboard, .v5-report-body, .v5-report-cover {padding: 8px !important}
+  .v5-report-document {border: 0; box-shadow: none}
+  .brief-question, .brief-rule, tr {break-inside: avoid}
+}
+
+.brief-question h2 {display: flex; align-items: baseline; gap: 10px}
+.brief-question h2 span:first-child {color: var(--teal); font-size: 13px}
+.brief-limit {color: var(--muted); font-size: 12px}
+.brief-plot {max-width: 680px; margin: 12px auto}
+.brief-plot .v4-card {box-shadow: none; border: 0; padding: 8px}
+.brief-plot .decision-plot {max-height: 250px}

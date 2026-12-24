@@ -6,3 +6,8 @@ __pycache__/
 .pytest_cache/
 datacoach_v2/runtime/
 /sauvegarde-230.zip
+
+# DataCoach V2 local credentials and runtime databases
+datacoach_v2_candidate/.local-token
+datacoach_v2_candidate/.env
+datacoach_v2_candidate/data/

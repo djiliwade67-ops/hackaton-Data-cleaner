@@ -1,0 +1,135 @@
+"""Lecture bornée des classeurs XLSX/XLS vers une représentation CSV canonique."""
+
+import csv
+import io
+from datetime import date, datetime, time
+from pathlib import Path
+from zipfile import ZipFile
+
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_EXPANDED_BYTES = 200 * 1024 * 1024
+MAX_ZIP_MEMBERS = 5000
+MAX_ROWS = 1_000_000
+MAX_COLUMNS = 500
+
+
+def _text(value):
+    if value is None:
+        return ""
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    return str(value)
+
+
+def list_sheet_names(filename: str, raw: bytes) -> list[str]:
+    extension = Path(filename).suffix.casefold()
+    if not raw or len(raw) > MAX_UPLOAD_BYTES:
+        raise ValueError("Le classeur est vide ou dépasse 50 Mo.")
+    if extension == ".xlsx":
+        try:
+            with ZipFile(io.BytesIO(raw)) as archive:
+                entries = archive.infolist()
+                if len(entries) > MAX_ZIP_MEMBERS or sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES:
+                    raise ValueError("Le classeur décompressé dépasse les limites autorisées.")
+            from openpyxl import load_workbook
+            workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+            try:
+                return list(workbook.sheetnames)
+            finally:
+                workbook.close()
+        except Exception as exc:
+            if isinstance(exc, ValueError):
+                raise
+            raise ValueError("Le classeur XLSX est illisible ou endommagé.") from exc
+    if extension == ".xls":
+        try:
+            import xlrd
+            workbook = xlrd.open_workbook(file_contents=raw, on_demand=True)
+            try:
+                return list(workbook.sheet_names())
+            finally:
+                workbook.release_resources()
+        except Exception as exc:
+            raise ValueError("Le classeur XLS est illisible ou endommagé.") from exc
+    raise ValueError("Extensions Excel acceptées : XLSX et XLS.")
+
+
+def canonicalize_excel(filename: str, raw: bytes, sheet_name: str | None = None,
+                       header_row: int = 1) -> tuple[bytes, str, int]:
+    names = list_sheet_names(filename, raw)
+    if not names:
+        raise ValueError("Le classeur ne contient aucune feuille.")
+    if sheet_name is None:
+        if len(names) != 1:
+            raise ValueError("Choisis une feuille parmi : " + ", ".join(names[:30]))
+        sheet_name = names[0]
+    if sheet_name not in names:
+        raise ValueError("La feuille sélectionnée n’existe pas dans le classeur.")
+    if not 1 <= header_row <= 10_000:
+        raise ValueError("La ligne d’en-tête doit être entre 1 et 10 000.")
+
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\n")
+    extension = Path(filename).suffix.casefold()
+    try:
+        if extension == ".xlsx":
+            from openpyxl import load_workbook
+            workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+            try:
+                sheet = workbook[sheet_name]
+                if sheet.max_column and sheet.max_column > MAX_COLUMNS:
+                    raise ValueError("La feuille dépasse la limite de 500 colonnes.")
+                row_count = 0
+                for row_index, values in enumerate(sheet.iter_rows(values_only=True), start=1):
+                    if row_index < header_row:
+                        continue
+                    row = [_text(value) for value in values]
+                    if row_count == 0:
+                        if len(row) > MAX_COLUMNS:
+                            raise ValueError("La feuille dépasse la limite de 500 colonnes.")
+                        writer.writerow(row)
+                    else:
+                        if not any(value.strip() for value in row):
+                            continue
+                        if row_count > MAX_ROWS:
+                            raise ValueError("La feuille dépasse la limite d’un million de lignes.")
+                        writer.writerow(row)
+                    row_count += 1
+            finally:
+                workbook.close()
+        else:
+            import xlrd
+            workbook = xlrd.open_workbook(file_contents=raw, on_demand=True)
+            try:
+                sheet = workbook.sheet_by_name(sheet_name)
+                if sheet.ncols > MAX_COLUMNS:
+                    raise ValueError("La feuille dépasse la limite de 500 colonnes.")
+                if sheet.nrows == 0:
+                    raise ValueError("La feuille Excel est vide.")
+                for row_index in range(header_row - 1, sheet.nrows):
+                    if row_index - (header_row - 1) > MAX_ROWS:
+                        raise ValueError("La feuille dépasse la limite d’un million de lignes.")
+                    row = []
+                    for cell in sheet.row(row_index):
+                        value = cell.value
+                        if cell.ctype == xlrd.XL_CELL_DATE:
+                            value = xlrd.xldate_as_datetime(value, workbook.datemode)
+                        row.append(_text(value))
+                    if row_index > header_row - 1 and not any(value.strip() for value in row):
+                        continue
+                    writer.writerow(row)
+            finally:
+                workbook.release_resources()
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("Impossible de lire la feuille Excel sélectionnée.") from exc
+
+    canonical = output.getvalue().encode("utf-8")
+    if not canonical:
+        raise ValueError("La feuille Excel ne contient pas de ligne d’en-tête à la position choisie.")
+    if len(canonical) > MAX_UPLOAD_BYTES:
+        raise ValueError("La feuille normalisée dépasse 50 Mo.")
+    return canonical, sheet_name, header_row

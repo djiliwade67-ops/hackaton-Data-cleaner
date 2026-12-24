@@ -1,0 +1,64 @@
+/* Mouvement discret des vues et des données. */
+@keyframes view-arrive {
+  from {opacity: 0; transform: translateY(8px)}
+  to {opacity: 1; transform: none}
+}
+@keyframes drawer-arrive {
+  from {opacity: 0; transform: translateX(32px)}
+  to {opacity: 1; transform: none}
+}
+@keyframes bar-arrive {
+  from {transform: scaleX(0)}
+  to {transform: scaleX(1)}
+}
+@keyframes line-arrive {
+  from {stroke-dashoffset: 1}
+  to {stroke-dashoffset: 0}
+}
+.v3-dashboard [data-panel].on:not([hidden]) {
+  animation: view-arrive .38s var(--ease) both;
+}
+.motion-pending {opacity: 0; transform: translateY(14px)}
+.motion-enter {
+  animation: view-arrive .55s var(--ease) both;
+  animation-delay: var(--motion-delay, 0ms);
+}
+.v5-message-row.message-arrive, .dc-writing {
+  animation: view-arrive .35s var(--ease) both;
+}
+#drawer:not([hidden]) {animation: drawer-arrive .42s var(--ease) both}
+.live-bar-track b, .dc-track b {
+  animation: bar-arrive .75s var(--ease) both;
+  transform-origin: left;
+}
+.dc-track b {transform-origin: center; animation-name: view-dot-arrive}
+@keyframes view-dot-arrive {
+  from {opacity: 0; scale: .4}
+  to {opacity: 1; scale: 1}
+}
+.trend-v4 path[fill="none"] {
+  stroke-dasharray: 1;
+  animation: line-arrive 1s var(--ease) both;
+}
+.trend-v4 circle {animation: view-dot-arrive .5s .45s var(--ease) both}
+.v3-toolbar, .v3-button, .v3-icon, .dc-panel, .v4-score, .review-panel {
+  transition: background-color .25s, border-color .25s, color .25s, box-shadow .3s;
+}
+#dc-v3 {transition: background-color .35s, color .35s}
+.v3-dashboard .card:hover {box-shadow: 0 16px 34px -28px var(--shadow)}
+.live-bar-track.diverging b.negative {transform-origin: right}
+.dc-writing {color: var(--mut); font-size: 13px}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .motion-pending {opacity: 1; transform: none}
+}
+@media print {
+  .motion-pending {opacity: 1; transform: none}
+  *, *::before, *::after {animation: none !important; transition: none !important}
+}

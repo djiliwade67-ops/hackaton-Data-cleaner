@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>DataCoach · Espace d’analyse</title>
+  <link rel="stylesheet" href="/frontend/css/app.css?v=20261224-2">
+  <link rel="stylesheet" href="/frontend/visualization/chart.css">
+  <link rel="stylesheet" href="/frontend/workspace/official.css?v=20261224-5">
+  <script type="module" src="/frontend/workspace/workspace.js?v=20261224-5"></script>
+</head>
+<body>
+<div id="dc-v3" data-theme="light" data-view="chat">
+  <div class="v3-app">
+    <header class="v3-toolbar">
+      <a class="v3-brand official-brand" href="/workspace" aria-label="DataCoach, accueil">
+        <span class="v3-logo" aria-hidden="true">D</span><strong>DataCoach</strong>
+      </a>
+      <div class="v3-toolbar-end">
+        <span id="mode" class="mode-label">Gemini · Flash-Lite</span>
+        <a class="v3-button v3-secondary" href="/docs">API</a>
+        <button id="theme-button" class="v3-button v3-secondary" type="button">Thème sombre</button>
+        <button id="login-button" class="v3-button v3-primary" type="button">Connexion</button>
+        <button id="logout-button" class="v3-button v3-secondary" type="button" hidden>Déconnexion</button>
+        <button id="new-analysis" class="v3-button v3-secondary" type="button" hidden>Nouvelle analyse</button>
+      </div>
+    </header>
+
+    <section id="file-memory" hidden aria-label="Sources du workspace">
+      <label for="project-select">Projet</label>
+      <select id="project-select" aria-label="Projet actif"><option value="">Aucun projet</option></select>
+      <button id="new-project" class="v3-button v3-secondary" type="button">Nouveau projet</button>
+      <label for="dataset-select">Dataset</label>
+      <select id="dataset-select" aria-label="Dataset actif"><option value="">Joindre ou sélectionner un dataset</option></select>
+      <button id="open-quality" class="v3-button v3-secondary" type="button">Profil et qualité</button>
+      <button id="toolbar-attach" class="v3-button v3-secondary" type="button">+ Ajouter un fichier</button>
+    </section>
+
+    <dialog id="project-dialog" class="dc-sheet">
+      <form id="project-form">
+        <h2>Nouveau projet</h2>
+        <label for="project-name">Nom du projet</label>
+        <input id="project-name" name="name" required maxlength="120" placeholder="Ex. Analyse des élus municipaux">
+        <div class="dialog-actions">
+          <button id="cancel-project" class="v3-button v3-secondary" type="button">Annuler</button>
+          <button class="v3-button v3-primary" type="submit">Créer le projet</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="error" class="error-banner" role="alert" hidden></div>
+
+    <section id="chat-screen" class="v3-chat-screen v5-chat-screen">
+      <aside class="v3-history" aria-hidden="true"></aside>
+      <main class="v3-chat-main v5-chat-main">
+        <div id="welcome" class="v3-welcome v5-welcome">
+          <div class="v5-welcome-logo"><span class="v3-logo v3-logo-large" aria-hidden="true">D</span></div>
+          <h1>Que voulez-vous comprendre<br>dans vos données ?</h1>
+          <p>Joignez un fichier ou posez une question sur un dataset. DataCoach prépare votre tableau de bord.</p>
+
+          <section id="auth-card" class="v3-panel official-auth">
+            <span class="v3-history-label">SESSION LOCALE</span>
+            <h2>Connecter votre espace</h2>
+            <p>Collez le jeton local une fois. La session est restaurée automatiquement sur ce navigateur.</p>
+            <form id="auth-form">
+              <label for="access-token">Jeton d’accès</label>
+              <input id="access-token" type="password" autocomplete="off" required minlength="32" placeholder="Jeton local">
+              <button class="v3-button v3-primary" type="submit">Ouvrir le workspace</button>
+            </form>
+          </section>
+
+          <div id="starter-actions" class="v5-starter-grid live-starters" hidden>
+            <button id="import-main" class="v5-starter v5-starter-featured" type="button">
+              <span class="v5-starter-icon v5-green" aria-hidden="true">＋</span>
+              <span><strong>Analyser un fichier</strong><small>CSV, TSV, XLSX ou XLS · jusqu’à 50 Mo</small></span>
+              <span aria-hidden="true">↗</span>
+            </button>
+            <button id="open-sources" class="v5-starter" type="button">
+              <span class="v5-starter-icon" aria-hidden="true">▤</span>
+              <span><strong>Choisir un dataset</strong><small>Ouvrir un projet existant</small></span>
+              <span aria-hidden="true">↗</span>
+            </button>
+          </div>
+
+          <div id="sample-picker" class="sample-picker" hidden>
+            <span>Choisissez un projet et un dataset dans la barre des sources.</span>
+            <button id="use-selected-dataset" class="v3-button v3-secondary" type="button">Utiliser ce dataset</button>
+          </div>
+        </div>
+
+        <div id="full-thread" class="v3-thread v5-thread" aria-live="polite" hidden></div>
+
+        <div class="v5-composer-wrap">
+          <div id="attachment" class="v3-attachment v5-attachment" hidden>
+            <span id="attachment-type" class="v3-file-icon" aria-hidden="true">CSV</span>
+            <div><strong id="attachment-name"></strong><small id="attachment-info"></small></div>
+            <label id="sheet-picker" class="sheet-picker" hidden>Feuille Excel
+              <select id="sheet-name" aria-label="Feuille Excel"></select>
+            </label>
+            <label id="header-row-picker" class="sheet-picker" hidden>Ligne d’en-tête
+              <input id="header-row" type="number" min="1" max="10000" step="1" value="1" aria-label="Ligne d’en-tête Excel">
+            </label>
+            <button id="remove-file" class="v3-button v3-icon" type="button" aria-label="Retirer le fichier">×</button>
+          </div>
+          <input id="file-input" type="file" accept=".csv,.tsv,.xlsx,.xls,text/csv,text/tab-separated-values" hidden>
+          <form id="home-form" class="v3-composer v5-composer">
+            <textarea id="home-input" aria-label="Question à DataCoach" rows="2" maxlength="6000" placeholder="Posez votre question ou indiquez votre objectif d’analyse…" disabled></textarea>
+            <div class="v3-composer-tools">
+              <button type="button" id="attach" class="v3-button v3-ghost v5-attach-btn" disabled>Joindre un fichier</button>
+              <button type="submit" id="home-send" class="v3-button v3-primary v5-send" disabled>Envoyer</button>
+            </div>
+          </form>
+          <p class="v3-disclaimer">Les calculs Python et SQL s’exécutent localement. Les questions et agrégats utiles sont envoyés à Gemini.</p>
+        </div>
+      </main>
+    </section>
+
+    <section id="processing" class="v3-processing" hidden>
+      <div class="v3-processing-inner">
+        <span class="v3-logo v3-logo-large" aria-hidden="true">D</span>
+        <h1>Préparation de votre tableau de bord</h1>
+        <p id="processing-file"></p>
+        <div class="live-progress" role="status" aria-label="Analyse en cours"><span></span></div>
+        <ol id="processing-steps" class="proc">
+          <li data-step="upload">Préparation du dataset</li>
+          <li data-step="inspect">Inspection du schéma et du profil</li>
+          <li data-step="runtime">Connexion au moteur d’analyse local</li>
+          <li data-step="agent">Analyse et synthèse par l’agent</li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="dashboard-screen" class="v3-dashboard-screen" hidden>
+      <div class="v3-dash-layout" id="dashboard-layout">
+        <main class="v3-dashboard">
+          <div class="v3-dash-heading">
+            <div>
+              <div class="v3-breadcrumb"><span aria-hidden="true">▤</span><span id="dash-file">Dataset actif</span></div>
+              <h1 id="dash-title">Votre analyse</h1>
+              <p id="dash-period">Résultats et preuves de calcul</p>
+            </div>
+            <div class="v3-head-actions">
+              <button id="back-chat" class="v3-button v3-secondary" type="button">Conversation</button>
+              <button id="print-report" class="v3-button v3-primary" type="button">Imprimer / PDF</button>
+            </div>
+          </div>
+          <nav class="v3-tabs" aria-label="Sections du tableau de bord">
+            <button data-tab="overview" aria-current="page" type="button">Synthèse</button>
+            <button data-tab="quality" type="button">Qualité des données</button>
+            <button data-tab="report" type="button">Rapport</button>
+          </nav>
+
+          <section data-panel="overview" class="v4-overview">
+            <div class="v4-context">
+              <div><span id="dashboard-state-dot" class="v4-state-dot"></span><strong id="quality-state">Analyse en cours</strong></div>
+              <span id="dashboard-meta"></span>
+            </div>
+            <section id="dashboard-summary" class="v3-panel dashboard-summary"></section>
+            <div id="dashboard-kpis" class="v4-score-grid"></div>
+            <div id="dashboard-charts" class="insight-grid"></div>
+            <details id="dashboard-evidence" class="dc-more" hidden>
+              <summary>Voir les calculs et les preuves</summary>
+              <div id="dashboard-evidence-content"></div>
+            </details>
+          </section>
+
+          <section data-panel="quality" hidden>
+            <div class="v3-quality-header"><div><h2>Qualité des données</h2><p>Profil agrégé du dataset sélectionné. Les lignes ne sont pas affichées.</p></div></div>
+            <p id="quality-version" class="v4-score-meta"></p>
+            <div id="quality-kpis"></div>
+            <section class="v3-panel v3-review">
+              <h2>Points à vérifier</h2>
+              <ul id="quality-issues" class="quality-issue-list"></ul>
+            </section>
+            <section class="v3-panel v3-review">
+              <h2>Schéma et complétude</h2>
+              <div class="scroll"><table class="quality-table"><thead><tr><th>Colonne</th><th>Type</th><th>Valeurs distinctes</th><th>Manquants</th></tr></thead><tbody id="quality-table-body"></tbody></table></div>
+            </section>
+            <section class="v3-panel v3-review">
+              <h2>Créer une version préparée</h2>
+              <p>Chaque action conserve la source et ajoute une version traçable.</p>
+              <div class="quality-actions">
+                <button id="prepare-trim" class="v3-button v3-secondary" type="button">Retirer les espaces autour du texte</button>
+                <button id="prepare-deduplicate" class="v3-button v3-secondary" type="button">Retirer les doublons exacts</button>
+              </div>
+              <p id="quality-feedback" role="status" aria-live="polite"></p>
+            </section>
+          </section>
+
+          <section data-panel="report" class="v5-report-page" hidden>
+            <article id="report-document" class="v5-report-document">
+              <header class="v5-report-cover"><div class="v5-report-brand"><strong>DataCoach</strong><span class="v5-report-status">Aide à la décision</span></div><h1 id="report-title"></h1><p id="report-file"></p></header>
+              <div class="v5-report-body">
+                <section class="brief-intro"><h2>En bref</h2><div id="report-summary" class="markdown-content"></div></section>
+                <section class="brief-trust"><h2>Preuves et calculs</h2><div id="report-evidence"></div></section>
+                <section class="brief-trust"><h2>Limites et avertissements</h2><ul id="report-warnings"></ul></section>
+              </div>
+            </article>
+          </section>
+        </main>
+      </div>
+      <div class="v3-fab-row"><button id="open-drawer" class="v3-fab" type="button" aria-label="Ouvrir le chat flottant" aria-controls="drawer" aria-expanded="false">Chat</button></div>
+      <aside id="drawer" class="v3-drawer v5-drawer" hidden aria-label="Conversation DataCoach" role="dialog">
+        <header class="v3-drawer-header"><div class="v3-brand"><span class="v3-logo" aria-hidden="true">D</span><div><strong>DataCoach</strong><small>Assistant d’analyse</small></div></div><button id="close-drawer" class="v3-button v3-secondary" type="button" aria-label="Fermer le chat">Fermer</button></header>
+        <div class="v5-drawer-context"><span id="drawer-type" class="v3-file-icon" aria-hidden="true">CSV</span><div><strong id="drawer-file"></strong><small>Dataset actif · WebAssembly local</small></div></div>
+        <div id="drawer-thread" class="v3-thread v5-thread" aria-live="polite"></div>
+        <form id="drawer-form" class="v3-composer v5-composer"><textarea id="drawer-input" aria-label="Question de suivi" rows="2" maxlength="6000" placeholder="Interroger les résultats…"></textarea><div class="v3-composer-tools"><button type="submit" id="drawer-send" class="v3-button v3-primary" aria-label="Envoyer">Envoyer</button></div></form>
+        <small id="drawer-tips">Entrée pour envoyer · Maj + Entrée pour aller à la ligne</small>
+      </aside>
+    </section>
+  </div>
+</div>
+</body>
+</html>

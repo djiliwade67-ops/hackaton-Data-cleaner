@@ -1,0 +1,52 @@
+@font-face {
+  font-family: DataCoach Sans;
+  src: url("../fonts/sg-latin.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: DataCoach Sans;
+  src: url("../fonts/sg-latin-ext.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+  unicode-range: U+0100-024F, U+1E00-1EFF;
+}
+:root {
+  color-scheme: light;
+  --bg: #f2f3f5;
+  --surface: #fff;
+  --ink: #15181e;
+  --muted: #5c6472;
+  --line: #e2e5ea;
+  --soft: #eef0f5;
+  --blue: #2f55d4;
+  --blue-text: #2f55d4;
+  --teal: #0f8a78;
+  --teal-soft: #e2f4ef;
+  --warn: #8a5200;
+  --warn-bg: #fff1d8;
+  --tint: #e9edfb;
+  --shadow: 0 18px 38px -24px #1b263c45;
+  --ease: cubic-bezier(.16,1,.3,1);
+  --c0: var(--blue);
+  --c1: var(--teal);
+  --c2: #d99116;
+  --c3: #cc4b64;
+}
+:root[data-theme="dark"], #dc-v3[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --surface: #181b21;
+  --ink: #eef0f4;
+  --muted: #a5aebc;
+  --line: #303640;
+  --soft: #22262e;
+  --blue: #829aff;
+  --blue-text: #9aafff;
+  --teal: #3cc4ae;
+  --teal-soft: #17332f;
+  --warn: #f0b44c;
+  --warn-bg: #372a17;
+  --tint: #232a45;
+  --shadow: 0 18px 38px -20px #000a;
+}
