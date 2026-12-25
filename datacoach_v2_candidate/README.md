@@ -17,6 +17,14 @@ démarrage, le lanceur crée et conserve dans `.env` un secret de session local.
 La page web principale est servie à `/workspace`; la documentation de l’API
 reste accessible à `/docs`.
 
+Les imports PDF texte utilisent pdfplumber. Les PDF scannés utilisent Tesseract
+local pour l’OCR, avec les langues française et anglaise installées.
+
+Les projets, datasets, profils et conversations sont conservés dans la base
+SQLite locale configurée par le lanceur. Le navigateur mémorise aussi le projet
+et le dataset actifs et restaure leur conversation et leur tableau de bord au
+retour; un dataset déjà importé n’a pas besoin d’être téléversé de nouveau.
+
 ## Runtimes du navigateur
 
 Pyodide et DuckDB-WASM sont servis depuis `frontend/vendor/`. Pour vérifier les

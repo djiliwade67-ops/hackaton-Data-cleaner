@@ -1,16 +1,17 @@
-import { WorkspaceApiClient } from "./api_client.js?v=20261224-4";
-import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261225-2";
-import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261224-5";
+import { WorkspaceApiClient } from "./api_client.js?v=20261225-1";
+import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261225-st4";
+import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261225-st6";
 import { buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261224-8";
 
 const $ = (id) => document.getElementById(id);
 const state = { api: null, token: "", projects: [], datasets: [], ref: null,
   file: null, runtime: null, inspection: null, response: null, history: [], busy: false,
-  standaloneQuality: false, sheetName: "", headerRow: 1, dashboardConfig: null };
+  standaloneQuality: false, sheetName: "", headerRow: 1, dashboardConfig: null, contextEpoch: 0,
+  explorer: null };
 const root = $("dc-v3");
 
 function usableChartsFrom(operations) {
-  const allowed = new Set(["bar", "line", "scatter", "histogram", "area", "pie", "donut"]);
+  const allowed = new Set(["bar", "hbar", "line", "scatter", "histogram", "area", "pie", "donut"]);
   return (Array.isArray(operations) ? operations : []).flatMap((operation) => {
     const charts = Array.isArray(operation?.charts) ? operation.charts : [];
     return charts.map(normalizeChartSpec).filter((spec) => {
@@ -28,6 +29,11 @@ function usableChartCount(operations) {
 
 function text(id, value) { $(id).textContent = value == null ? "" : String(value); }
 function error(message = "") { const node = $("error"); node.textContent = message; node.hidden = !message; }
+function workspaceStatus(message = "") {
+  const node = $("workspace-status");
+  node.textContent = message;
+  node.hidden = !message;
+}
 function kpiIdentity(kpi) {
   if (kpi?.aggregation && kpi.metric_column !== undefined) return `${kpi.aggregation}:${kpi.metric_column}`;
   const label = String(kpi?.label || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
@@ -36,23 +42,57 @@ function kpiIdentity(kpi) {
   return label;
 }
 function setTheme(theme, persist = true) {
-  root.dataset.theme = theme;
-  $("theme-button").textContent = theme === "dark" ? "Mode clair" : "Mode sombre";
-  if (persist) try { localStorage.setItem("dc-theme", theme); } catch { /* facultatif */ }
+  const next = theme === "dark" ? "dark" : "light";
+  root.dataset.theme = next;
+  document.documentElement.dataset.theme = next;
+  const label = $("st-theme-label");
+  if (label) label.textContent = next === "dark" ? "Clair" : "Sombre";
+  else if ($("theme-button")) $("theme-button").textContent = next === "dark" ? "Clair" : "Sombre";
+  if (persist) try { localStorage.setItem("dc-theme", next); } catch { /* facultatif */ }
+  document.dispatchEvent(new CustomEvent("dc:theme", { detail: { theme: next } }));
 }
-try { setTheme(localStorage.getItem("dc-theme") || "light", false); } catch { setTheme("light", false); }
+try {
+  const savedTheme = localStorage.getItem("dc-theme");
+  const initialTheme = savedTheme || (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  setTheme(initialTheme, false);
+} catch { setTheme("light", false); }
+
+function emitDc(name, detail = {}) {
+  document.dispatchEvent(new CustomEvent(name, { detail }));
+}
+function emitState() { emitDc("dc:state", { state }); }
 
 function showView(view) {
   root.dataset.view = view;
-  $("chat-screen").hidden = view !== "chat";
-  $("processing").hidden = view !== "processing";
-  $("dashboard-screen").hidden = view !== "dashboard";
+  const processing = $("processing");
+  if (processing) processing.hidden = view !== "processing";
   if (view !== "dashboard") closeDrawer();
+  emitDc("dc:show-view", { view });
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 function closeDrawer() { $("drawer").hidden = true; $("open-drawer").setAttribute("aria-expanded", "false"); }
-function openDrawer() { $("drawer").hidden = false; $("open-drawer").setAttribute("aria-expanded", "true"); $("drawer-input").focus(); }
+function openDrawer() {
+  if (root.dataset.stitchActive === "agent") return;
+  $("drawer").hidden = false;
+  $("open-drawer").setAttribute("aria-expanded", "true");
+  $("drawer-input").focus();
+}
 function getRef() { return state.ref; }
+function resetSourceView() {
+  workspaceStatus("");
+  state.contextEpoch += 1;
+  state.busy = false;
+  state.runtime?.close(); state.runtime = null;
+  state.file = null; state.sheetName = ""; state.headerRow = 1;
+  state.history = []; state.pending = ""; state.response = null; state.inspection = null;
+  state.dashboardConfig = null; state.lastRef = "";
+  $("file-input").value = ""; $("header-row").value = "1";
+  $("sheet-picker").hidden = true; $("header-row-picker").hidden = true;
+  $("attachment").hidden = true; $("home-input").value = ""; $("drawer-input").value = "";
+  $("home-send").disabled = !state.api; $("drawer-send").disabled = !state.api;
+  $("home-form").removeAttribute("aria-busy"); $("drawer-form").removeAttribute("aria-busy");
+  error(""); syncThreads(); showView("chat");
+}
 
 function appendInline(parent, value) {
   const pattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
@@ -111,24 +151,239 @@ function renderMarkdown(container, source) {
   flushParagraph();
 }
 
-function addMessage(container, role, content, model = "") {
-  const row = document.createElement("article"); row.className = `v5-message-row ${role === "user" ? "user" : "bot"}`;
+const UI_LANG = {
+  fr: {
+    langBtn: "EN",
+    langAria: "Switch interface to English",
+    you: "Vous",
+    thinking: "DataCoach prépare sa réponse…",
+    copy: "Copier",
+    copied: "Copié",
+    copyFail: "Indisponible",
+    homePlaceholder: "Posez votre question ou demandez un graphique (ex. « Montre un graphique par catégorie »)…",
+    drawerPlaceholder: "Interroger les résultats ou demander un graphique…",
+    attach: "Joindre un fichier",
+    send: "Envoyer",
+    backChat: "Conversation",
+    drawerTips: "Entrée pour envoyer · Maj + Entrée pour aller à la ligne",
+    drawerContext: "Dataset actif · calculs locaux",
+    starterLabel: "Pour commencer",
+    welcomeSub: "Joignez un fichier ou posez une question sur un dataset. Demandez des graphiques directement dans le chat.",
+    newAnalysis: "Nouvelle analyse",
+    themeDark: "Thème sombre",
+    themeLight: "Thème clair",
+    disclaimer: "Les calculs Python et SQL s’exécutent localement. Les questions et agrégats utiles sont envoyés à Gemini.",
+    starters: [
+      { label: "Première lecture", prompt: "Fais une première lecture de ce dataset et résume les tendances principales." },
+      { label: "Créer un graphique", prompt: "Crée un graphique clair des principales tendances et explique ce qu’il montre." },
+      { label: "Vérifier les anomalies", prompt: "Repère les anomalies et explique leur impact sur les indicateurs." },
+      { label: "Comparer les résultats", prompt: "Compare les résultats selon les principales catégories disponibles." }
+    ]
+  },
+  en: {
+    langBtn: "FR",
+    langAria: "Passer l’interface en français",
+    you: "You",
+    thinking: "DataCoach is thinking…",
+    copy: "Copy",
+    copied: "Copied",
+    copyFail: "Unavailable",
+    homePlaceholder: "Ask anything or request a chart (e.g. “Show a bar chart by category”)…",
+    drawerPlaceholder: "Ask a follow-up or request a chart…",
+    attach: "Attach file",
+    send: "Send",
+    backChat: "Chat",
+    drawerTips: "Enter to send · Shift + Enter for a new line",
+    drawerContext: "Active dataset · local compute",
+    starterLabel: "Get started",
+    welcomeSub: "Attach a file or ask a question about any dataset. Request interactive charts directly in the chat.",
+    newAnalysis: "New analysis",
+    themeDark: "Dark theme",
+    themeLight: "Light theme",
+    disclaimer: "Python and SQL run locally in your browser. Questions and relevant aggregates are sent to Gemini.",
+    starters: [
+      { label: "First overview", prompt: "Give me a clear overview of this dataset and summarize the main trends in English." },
+      { label: "Create a chart", prompt: "Create a clear chart of the main trends and explain what it shows in English." },
+      { label: "Check anomalies", prompt: "Identify anomalies or missing values and explain their impact on key metrics in English." },
+      { label: "Compare categories", prompt: "Compare results across the main categories and show a chart in English." }
+    ]
+  }
+};
+let uiLang = "fr";
+try { if (localStorage.getItem("dc-lang") === "en") uiLang = "en"; } catch {}
+const uiText = (key) => (UI_LANG[uiLang] || UI_LANG.fr)[key];
+
+function applyUiLanguage() {
+  document.documentElement.lang = uiLang;
+  const langBtn = $("lang-toggle");
+  if (langBtn) { langBtn.textContent = uiText("langBtn"); langBtn.setAttribute("aria-label", uiText("langAria")); }
+  const setLabelKeepIcon = (node, label) => {
+    if (!node) return;
+    const span = node.querySelector("span");
+    if (span) span.textContent = label;
+    else if (!node.querySelector("svg")) node.textContent = label;
+    else node.setAttribute("aria-label", label);
+  };
+  if ($("home-input")) $("home-input").placeholder = uiText("homePlaceholder");
+  if ($("drawer-input")) $("drawer-input").placeholder = uiText("drawerPlaceholder");
+  setLabelKeepIcon($("attach"), uiText("attach"));
+  setLabelKeepIcon($("home-send"), uiText("send"));
+  setLabelKeepIcon($("drawer-send"), uiText("send"));
+  if ($("back-chat")) {
+    const label = uiLang === "en" ? "Ask a question" : "Poser une question";
+    setLabelKeepIcon($("back-chat"), label);
+  }
+  if ($("drawer-tips")) $("drawer-tips").textContent = uiText("drawerTips");
+  if ($("drawer-context-detail")) $("drawer-context-detail").textContent = uiText("drawerContext");
+  if ($("starter-label")) $("starter-label").textContent = uiText("starterLabel");
+  if ($("new-analysis")) $("new-analysis").textContent = uiText("newAnalysis");
+  const disclaimer = document.querySelector(".v3-disclaimer");
+  if (disclaimer) disclaimer.textContent = uiText("disclaimer");
+  const welcomeSub = document.querySelector("#welcome > p");
+  if (welcomeSub) welcomeSub.textContent = uiText("welcomeSub");
+  const themeBtn = $("theme-button");
+  if (themeBtn) {
+    const label = $("st-theme-label");
+    const text = $("dc-v3").dataset.theme === "dark" ? "Clair" : "Sombre";
+    if (label) label.textContent = text;
+    else themeBtn.textContent = text;
+  }
+  const chips = $("starter-questions")?.querySelectorAll("button[data-prompt]");
+  if (chips && uiLang === "en") {
+    uiText("starters").forEach((item, index) => {
+      if (!chips[index]) return;
+      chips[index].textContent = item.label;
+      chips[index].dataset.prompt = item.prompt;
+    });
+  }
+}
+
+function extractMessageCharts(response) {
+  const specs = [];
+  for (const op of response?.operations || []) {
+    if (op?.status !== "succeeded") continue;
+    for (const raw of op.charts || []) {
+      const normalized = normalizeChartSpec(raw);
+      if (normalized && normalized.points?.length) specs.push(normalized);
+      if (specs.length >= 4) return specs;
+    }
+  }
+  return specs;
+}
+
+function extractMessageKpis(response) {
+  const out = [];
+  const seen = new Set();
+  for (const op of response?.operations || []) {
+    if (op?.status !== "succeeded") continue;
+    for (const kpi of op.kpis || []) {
+      if (!kpi || typeof kpi.label !== "string" || !kpi.label.trim()) continue;
+      const key = kpi.label.trim().toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(kpi);
+      if (out.length >= 4) return out;
+    }
+  }
+  return out;
+}
+
+function addMessage(container, role, content, model = "", extras = {}) {
+  const isUser = role === "user";
+  const row = document.createElement("article");
+  row.className = `v5-message-row ${isUser ? "user" : "bot"}${extras.pending ? " dc-typing-row" : ""}`;
+  if (!isUser) {
+    const avatar = document.createElement("span");
+    avatar.className = "v5-message-avatar dc-chat-avatar";
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.textContent = "D";
+    row.append(avatar);
+  }
   const bubble = document.createElement("div"); bubble.className = "v5-message-body";
   const label = document.createElement("strong"); label.className = "v5-message-label";
-  label.textContent = role === "user" ? "Vous" : model ? `DataCoach · ${model}` : "DataCoach";
+  label.textContent = isUser ? uiText("you") : model ? `DataCoach · ${model}` : "DataCoach";
   const contentBox = document.createElement("div"); contentBox.className = "v5-message-content";
-  const message = document.createElement("div"); message.className = "v5-message-text"; renderMarkdown(message, content);
-  bubble.append(label, message); contentBox.append(bubble); row.append(contentBox); container.append(row);
+  if (extras.pending) {
+    const typing = document.createElement("div");
+    typing.className = "dc-typing-bubble";
+    const dots = document.createElement("span");
+    dots.className = "dc-typing-dots";
+    dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+    const statusText = document.createElement("span");
+    statusText.textContent = content || uiText("thinking");
+    typing.append(dots, statusText);
+    bubble.append(label, typing);
+  } else {
+    const message = document.createElement("div"); message.className = "v5-message-text";
+    renderMarkdown(message, content);
+    bubble.append(label, message);
+    if (!isUser && extras.kpis?.length) {
+      const kpiStrip = document.createElement("div");
+      kpiStrip.className = "dc-chat-kpis";
+      for (const kpi of extras.kpis) {
+        const chip = document.createElement("div");
+        chip.className = "dc-chat-kpi";
+        const kLabel = document.createElement("span");
+        kLabel.textContent = kpi.label;
+        const kVal = document.createElement("strong");
+        const numVal = Number(kpi.value);
+        const formatted = (kpi.value != null && kpi.value !== "" && Number.isFinite(numVal))
+          ? new Intl.NumberFormat(uiLang === "en" ? "en-US" : "fr-FR", { maximumFractionDigits: 2 }).format(numVal)
+          : String(kpi.value ?? "—");
+        kVal.textContent = formatted + (kpi.unit ? ` ${kpi.unit}` : "");
+        chip.append(kLabel, kVal);
+        kpiStrip.append(chip);
+      }
+      bubble.append(kpiStrip);
+    }
+    if (!isUser && extras.charts?.length) {
+      const openBtn = document.createElement("button");
+      openBtn.type = "button";
+      openBtn.className = "st-chat-chart-link";
+      openBtn.textContent = extras.charts.length > 1
+        ? `📊 Voir les ${extras.charts.length} diagrammes interactifs →`
+        : `📊 Voir le diagramme : ${extras.charts[0].title || "Visualisation"} →`;
+      openBtn.addEventListener("click", () => emitDc("dc:open-visual", { chart: extras.charts[0] }));
+      bubble.append(openBtn);
+    }
+    if (!isUser) {
+      const footer = document.createElement("div");
+      footer.className = "dc-msg-footer";
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "dc-copy-btn";
+      copyBtn.textContent = uiText("copy");
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(String(content || ""));
+          copyBtn.textContent = uiText("copied");
+        } catch { copyBtn.textContent = uiText("copyFail"); }
+        setTimeout(() => { copyBtn.textContent = uiText("copy"); }, 1600);
+      });
+      footer.append(copyBtn);
+      bubble.append(footer);
+    }
+  }
+  contentBox.append(bubble); row.append(contentBox); container.append(row);
 }
 function syncThreads() {
   for (const container of [$("full-thread"), $("drawer-thread")]) {
+    if (!container) continue;
     container.replaceChildren();
-    for (const item of state.history) addMessage(container, item.role, item.content, item.model || "");
-    if (state.pending) addMessage(container, "assistant", state.pending);
+    for (const item of state.history) {
+      addMessage(container, item.role, item.content, item.model || "", { charts: item.charts, kpis: item.kpis });
+    }
+    if (state.pending) addMessage(container, "assistant", state.pending, "", { pending: true });
     container.scrollTop = container.scrollHeight;
   }
-  $("full-thread").hidden = !state.history.length;
-  $("welcome").hidden = state.history.length > 0;
+  const empty = $("st-agent-empty-state");
+  if (empty) {
+    empty.hidden = state.history.length > 0 || Boolean(state.pending);
+    if (!empty.hidden && $("full-thread")) $("full-thread").append(empty);
+  }
+  if ($("full-thread")) $("full-thread").hidden = false;
+  if ($("welcome")) $("welcome").hidden = state.history.length > 0 || Boolean(state.pending);
+  emitState();
 }
 
 function setProcessingStep(step) {
@@ -138,6 +393,7 @@ function setProcessingStep(step) {
     item.classList.toggle("ok1", index < target);
     item.classList.toggle("run", index === target);
   }
+  emitDc("dc:processing-step", { step });
 }
 function getDatasetName() {
   return state.file?.name || state.datasets.find((item) => item.ref.dataset_id === state.ref?.dataset_id
@@ -159,10 +415,92 @@ function updateSourcePicker() {
 function currentRefFromSelect() {
   return state.datasets.find(({ ref }) => `${ref.dataset_id}:${ref.version_id}` === $("dataset-select").value)?.ref || null;
 }
+function dashboardCacheKey(ref) {
+  return ref ? `dc-dashboard:${ref.project_id}:${ref.dataset_id}:${ref.version_id}` : "";
+}
+function activeDatasetKey(projectId) { return `dc-active-dataset:${projectId}`; }
+function applyDashboardTab(tabName) {
+  const tabs = [...document.querySelectorAll(".v3-tabs [data-tab]")];
+  if (!tabs.some((tab) => tab.dataset.tab === tabName)) tabName = "overview";
+  for (const tab of tabs) {
+    tab.hidden = false;
+    if (tab.dataset.tab === tabName) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
+  }
+  if (tabName === "quality") void loadDatasetExplorer();
+  emitDc("dc:tab", { tab: tabName });
+}
+function parseCsvText(source) {
+  const rows = []; let row = [], field = "", quoted = false;
+  const textSource = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
+  for (let index = 0; index < textSource.length; index++) {
+    const char = textSource[index];
+    if (quoted) {
+      if (char === '"' && textSource[index + 1] === '"') { field += '"'; index++; }
+      else if (char === '"') quoted = false;
+      else field += char;
+    } else if (char === '"' && field === "") quoted = true;
+    else if (char === ",") { row.push(field); field = ""; }
+    else if (char === "\n" || char === "\r") {
+      if (char === "\r" && textSource[index + 1] === "\n") index++;
+      row.push(field); field = "";
+      if (row.some((value) => value !== "")) rows.push(row);
+      row = [];
+    } else field += char;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  const headers = rows.shift() || [];
+  return { headers, rows: rows.map((values) => Object.fromEntries(headers.map((name, column) => [name, values[column] ?? ""]))) };
+}
+async function loadDatasetExplorer() {
+  if (!state.api || !state.ref) return;
+  const refKey = dashboardRefKey(state.ref);
+  if (state.explorer?.refKey === refKey) { renderDatasetExplorer(); return; }
+  text("dataset-explorer-status", "Chargement des données…");
+  try {
+    const csv = await state.api.getDatasetCsv(state.ref);
+    if (dashboardRefKey(state.ref) !== refKey) return;
+    const parsed = parseCsvText(csv);
+    $("dataset-explorer-search").value = "";
+    state.explorer = { ...parsed, refKey, page: 0, query: "" };
+    renderDatasetExplorer();
+    emitDc("dc:explorer-loaded", { explorer: state.explorer });
+  } catch (failure) { text("dataset-explorer-status", failure.message || "Impossible de charger les données."); }
+}
+function renderDatasetExplorer() {
+  const data = state.explorer; if (!data) return;
+  data.query = $("dataset-explorer-search").value.trim().toLocaleLowerCase("fr");
+  const matches = data.rows.filter((row) => !data.query || data.headers.some((column) => String(row[column] ?? "").toLocaleLowerCase("fr").includes(data.query)));
+  const pageSize = Number($("dataset-explorer-page-size").value) || 25;
+  const pageCount = Math.max(1, Math.ceil(matches.length / pageSize)); data.page = Math.min(data.page, pageCount - 1);
+  const visibleColumns = data.headers.slice(0, 20);
+  const head = $("dataset-explorer-head"); head.replaceChildren();
+  const heading = document.createElement("tr");
+  for (const column of visibleColumns) { const th = document.createElement("th"); th.textContent = column; heading.append(th); }
+  head.append(heading);
+  const body = $("dataset-explorer-body"); body.replaceChildren();
+  for (const row of matches.slice(data.page * pageSize, (data.page + 1) * pageSize)) {
+    const tr = document.createElement("tr");
+    for (const column of visibleColumns) { const td = document.createElement("td"); td.textContent = String(row[column] ?? ""); tr.append(td); }
+    body.append(tr);
+  }
+  text("dataset-explorer-status", `${new Intl.NumberFormat("fr-FR").format(matches.length)} ligne(s) affichable(s) · ${data.headers.length} colonne(s)${data.headers.length > 20 ? " · 20 premières colonnes visibles" : ""}`);
+  text("dataset-explorer-page-label", `Page ${data.page + 1} / ${pageCount}`);
+  $("dataset-explorer-prev").disabled = data.page === 0; $("dataset-explorer-next").disabled = data.page >= pageCount - 1;
+}
+function saveDashboardTab(tabName) {
+  if (!state.ref) return;
+  try {
+    const cacheKey = dashboardCacheKey(state.ref);
+    const saved = JSON.parse(localStorage.getItem(cacheKey) || "{}");
+    localStorage.setItem(cacheKey, JSON.stringify({ ...saved, ref: state.ref, activePanel: tabName }));
+  } catch { /* le tableau de bord reste disponible sans stockage navigateur */ }
+}
 
 async function refreshDatasets(preferred = "") {
   const projectId = $("project-select").value;
   const rows = projectId ? await state.api.listDatasets(projectId) : [];
+  if ($("project-select").value !== projectId) return;
   state.datasets = rows.map((dataset) => ({ ...dataset, ref: {
     project_id: projectId, dataset_id: dataset.dataset_id, version_id: dataset.version_id,
   } }));
@@ -175,32 +513,74 @@ async function refreshDatasets(preferred = "") {
       `${item.ref.dataset_id}:${item.ref.version_id}`));
   }
   if (preferred) select.value = preferred;
+  if (!select.value && projectId) {
+    try { select.value = localStorage.getItem(activeDatasetKey(projectId)) || ""; }
+    catch { /* le sélecteur reste utilisable sans stockage local */ }
+  }
   if (!select.value && state.datasets.length) select.value = `${state.datasets[0].ref.dataset_id}:${state.datasets[0].ref.version_id}`;
   state.ref = currentRefFromSelect();
+  if (projectId && select.value) {
+    try { localStorage.setItem(activeDatasetKey(projectId), select.value); }
+    catch { /* le sélecteur reste utilisable sans stockage local */ }
+  }
 }
 async function refreshProjects(selected = "") {
   state.projects = await state.api.listProjects();
   const select = $("project-select"); select.replaceChildren(new Option("Sélectionner un projet", ""));
   for (const project of state.projects) select.add(new Option(project.name, project.project_id));
-  if (selected && state.projects.some((project) => project.project_id === selected)) select.value = selected;
+  let remembered = selected;
+  if (!remembered) try { remembered = localStorage.getItem("dc-active-project") || ""; } catch { /* facultatif */ }
+  if (remembered && state.projects.some((project) => project.project_id === remembered)) select.value = remembered;
   else if (state.projects.length) select.value = state.projects[0].project_id;
+  if (select.value) try { localStorage.setItem("dc-active-project", select.value); } catch { /* facultatif */ }
   await refreshDatasets();
 }
 async function restoreSavedDashboard() {
+  const ref = state.ref;
+  if (!ref) {
+    workspaceStatus($("project-select").value
+      ? "Ce projet n’a pas encore de dataset. Ajoute un fichier pour commencer."
+      : "Sélectionne un projet ou ajoute un fichier pour commencer.");
+    return false;
+  }
+  const epoch = state.contextEpoch;
+  const refKey = dashboardRefKey(ref);
+  const stillSelected = () => epoch === state.contextEpoch && dashboardRefKey(state.ref) === refKey;
+  workspaceStatus("Recherche de la dernière analyse enregistrée…");
   let saved;
-  try { saved = JSON.parse(sessionStorage.getItem("dc-last-dashboard") || "null"); }
-  catch { return false; }
-  if (!saved?.ref || !saved?.response || !saved?.inspection
-      || !state.projects.some((project) => project.project_id === saved.ref.project_id)) return false;
-  $("project-select").value = saved.ref.project_id;
-  await refreshDatasets(`${saved.ref.dataset_id}:${saved.ref.version_id}`);
-  if (!state.ref || state.ref.version_id !== saved.ref.version_id) return false;
-  state.ref = saved.ref;
-  state.lastRef = JSON.stringify(state.ref);
-  state.dashboardConfig = saved.dashboardConfig || { ...createDashboardConfig(saved.inspection), refKey: dashboardRefKey(saved.ref) };
-  state.history = Array.isArray(saved.history) ? saved.history : [];
-  state.response = saved.response; state.inspection = saved.inspection;
-  const savedOperations = saved.response.operations || [];
+  try { saved = JSON.parse(localStorage.getItem(dashboardCacheKey(ref)) || "null"); }
+  catch { saved = null; }
+  const session = await state.api.getDatasetSession(ref);
+  if (!stillSelected()) return false;
+  if (!Array.isArray(session.conversation) || !session.conversation.length) {
+    workspaceStatus("Dataset prêt. Aucune conversation n’est encore enregistrée pour cette version.");
+    return false;
+  }
+  state.inspection = await state.api.inspectDataset(ref);
+  if (!stillSelected()) return false;
+  state.history = session.conversation.map((turn) => ({ ...turn }));
+  const answer = [...state.history].reverse().find((turn) => turn.role === "assistant")?.content || "";
+  if (!answer) {
+    syncThreads();
+    workspaceStatus("Dataset prêt. Pose une question pour commencer une analyse.");
+    return false;
+  }
+  const lastAssistant = [...state.history].reverse().find((turn) => turn.role === "assistant");
+  const restoredAgentOps = (session.operations || []).filter((op) => !op.local_dashboard && op.status === "succeeded");
+  if (lastAssistant && restoredAgentOps.length) {
+    const restoredCharts = extractMessageCharts({ operations: restoredAgentOps });
+    const restoredKpis = extractMessageKpis({ operations: restoredAgentOps });
+    if (restoredCharts.length) lastAssistant.charts = restoredCharts;
+    if (restoredKpis.length) lastAssistant.kpis = restoredKpis;
+  }
+  state.lastRef = JSON.stringify(ref);
+  state.dashboardConfig = dashboardRefKey(saved?.ref) === refKey && saved.dashboardConfig
+    ? saved.dashboardConfig : { ...createDashboardConfig(state.inspection), refKey };
+  state.response = { answer, status: (session.operations || []).some((operation) => operation.status === "failed")
+    ? "needs_review" : "succeeded", operations: session.operations || [],
+    warnings: [], models_used: session.models_used || [], model_usage: session.model_usage || {} };
+  syncThreads();
+  const savedOperations = state.response.operations || [];
   const savedLocalOperations = savedOperations.filter((operation) => operation.local_dashboard
     && operation.status === "succeeded");
   const savedChartCount = usableChartCount(savedOperations);
@@ -208,16 +588,20 @@ async function restoreSavedDashboard() {
     .filter((kpi) => kpi && typeof kpi.label === "string" && kpi.label.trim()
       && kpi.value != null && Number.isFinite(Number(kpi.value)))
     .map(kpiIdentity)).size;
-  const savedNeedsLocalView = Boolean(saved.dashboardConfig?.forceLocalView
-    || saved.dashboardConfig?.excludeSuspects || saved.dashboardConfig?.filters?.length);
+  const savedNeedsLocalView = Boolean(state.dashboardConfig?.forceLocalView
+    || state.dashboardConfig?.excludeSuspects || state.dashboardConfig?.filters?.length);
   if (!savedLocalOperations.length && (savedNeedsLocalView || savedAllKpiCount < 4 || savedChartCount < 4)) {
     try {
       const localOperation = await executeDashboardView(state.dashboardConfig);
-      state.response = { ...saved.response,
+      if (!stillSelected()) return false;
+      state.response = { ...state.response,
         operations: [...savedOperations.filter((operation) => !operation.local_dashboard), localOperation] };
     } catch { /* le dashboard sauvegardé reste consultable si le complément local échoue */ }
   }
-  renderDashboard(state.response, saved.inspection); showView("dashboard");
+  if (!stillSelected()) return false;
+  syncThreads();
+  renderDashboard(state.response, state.inspection); showView("dashboard");
+  workspaceStatus("");
   return true;
 }
 async function activateSession(token, { persist = true } = {}) {
@@ -230,10 +614,14 @@ async function activateSession(token, { persist = true } = {}) {
     $("home-input").disabled = false; $("attach").disabled = false; $("home-send").disabled = false;
     $("starter-questions").hidden = false;
     $("logout-button").hidden = false; $("new-analysis").hidden = false;
-    $("retry-session").hidden = true; error(""); await restoreSavedDashboard();
+    $("retry-session").hidden = true; error("");
+    const restored = await restoreSavedDashboard();
+    emitState();
+    emitDc("dc:session-ready", { restored });
     return true;
   } catch (failure) {
     state.api = null; state.token = "";
+    workspaceStatus("");
     try { localStorage.removeItem("dc-access-token"); } catch { /* stockage indisponible */ }
     text("auth-title", "Connexion locale indisponible");
     text("auth-status", failure.message || "Vérifie que le serveur local est démarré, puis réessaie.");
@@ -284,11 +672,15 @@ function renderQuality(inspection) {
   $("quality-table-body").replaceChildren();
   for (const column of schema) {
     const data = byName.get(column.name) || {};
+    const semantic = inspection?.semantic_map?.[column.name] || {};
     const tr = document.createElement("tr");
+    const confidence = Number(semantic.confidence);
     for (const value of [column.name, column.physical_type || column.type || "—",
+      semantic.role || "non déterminé", Number.isFinite(confidence) ? `${Math.round(confidence * 100)} %` : "—",
       data.distinct_count ?? data.distinct ?? "—", data.missing ?? data.null_count ?? data.missing_count ?? "—"]) {
       const td = document.createElement("td"); td.textContent = String(value); tr.append(td);
     }
+    if (semantic.reason) tr.title = semantic.reason;
     $("quality-table-body").append(tr);
   }
   const issues = Array.isArray(inspection?.quality_issues) ? inspection.quality_issues : [];
@@ -540,6 +932,7 @@ async function openQualityWorkspace() {
       catch (failure) { text("quality-feedback", `Aperçu des lignes indisponible : ${failure.message || "erreur de calcul"}`); }
     }
     state.standaloneQuality = true;
+    saveDashboardTab("quality");
     text("dash-file", getDatasetName());
     text("dash-title", "Profil des données");
     text("dash-period", "Profil et contrôles qualité de la version sélectionnée");
@@ -552,6 +945,7 @@ async function openQualityWorkspace() {
     for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== "quality";
     renderQuality(state.inspection);
     renderFilteredData(dataOperation, state.inspection, activeFilterContext());
+    void loadDatasetExplorer();
     showView("dashboard");
   } catch (failure) { error(failure.message || "Profil indisponible."); }
 }
@@ -568,7 +962,6 @@ async function prepareSelectedDataset(kind) {
     state.ref = result.ref; state.file = null; state.response = null; state.history = []; state.lastRef = "";
     state.inspection = await state.api.getProfile(state.ref);
     state.dashboardConfig = { ...createDashboardConfig(state.inspection), refKey: dashboardRefKey(state.ref) };
-    try { sessionStorage.removeItem("dc-last-dashboard"); } catch { /* cache facultatif */ }
     text("dash-file", getDatasetName());
     text("dash-title", "Profil des données");
     text("dash-period", "Profil et contrôles qualité de la version préparée");
@@ -893,7 +1286,8 @@ function renderDashboard(response, inspection) {
   renderGroundedReading(summary, { inspection, sourceRows: rowCount, localOperation, filters: appliedFilters, chartRows, kpis: agentKpis });
   renderQuality(inspection); renderFilteredData(localOperation, inspection, appliedFilters); renderEvidence(response);
   text("report-title", "Rapport d’analyse"); text("report-file", name);
-  document.dispatchEvent(new CustomEvent("dc:dashboard", { detail: { api: state.api, ref: state.ref, name } }));
+  emitDc("dc:dashboard", { api: state.api, ref: state.ref, name, response, inspection, chartRows, kpis: agentKpis, appliedFilters, excludeSuspects, localOperation });
+  emitState();
   const reportSummary = $("report-summary"); reportSummary.replaceChildren();
   renderGroundedReading(reportSummary, { inspection, sourceRows: rowCount, localOperation, filters: appliedFilters, chartRows, kpis: agentKpis }, false);
   const warnings = [...(response.warnings || []), ...operations.flatMap((op) => op.warnings || [])];
@@ -902,17 +1296,22 @@ function renderDashboard(response, inspection) {
   const overviewTab = document.querySelector('.v3-tabs [data-tab="overview"]');
   for (const tab of document.querySelectorAll(".v3-tabs [data-tab]")) tab.removeAttribute("aria-current");
   overviewTab?.setAttribute("aria-current", "page");
-  for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== "overview";
+  applyDashboardTab("overview");
   try {
-    sessionStorage.setItem("dc-last-dashboard", JSON.stringify({
-      ref: state.ref, response, inspection, history: state.history, dashboardConfig: state.dashboardConfig,
+    const saved = JSON.parse(localStorage.getItem(dashboardCacheKey(state.ref)) || "null");
+    if (saved?.activePanel) applyDashboardTab(saved.activePanel);
+  } catch { /* vue d'ensemble par défaut */ }
+  try {
+    localStorage.setItem(dashboardCacheKey(state.ref), JSON.stringify({
+      ref: state.ref, dashboardConfig: state.dashboardConfig,
+      activePanel: document.querySelector(".v3-tabs [aria-current='page']")?.dataset.tab || "overview",
     }));
-  } catch { /* le dashboard reste consultable même si le cache de session est plein */ }
+  } catch { /* la mémoire serveur permet de reprendre la conversation si le cache navigateur est plein */ }
 }
 
 async function ensureProject() {
   if ($("project-select").value) return $("project-select").value;
-  const name = (state.file?.name || "Mon premier projet").replace(/\.(csv|tsv)$/i, "").slice(0, 120) || "Mon premier projet";
+  const name = (state.file?.name || "Mon premier projet").replace(/\.(csv|tsv|xlsx|xls|json|pdf)$/i, "").slice(0, 120) || "Mon premier projet";
   const result = await state.api.createProject(name);
   await refreshProjects(result.project_id);
   return result.project_id;
@@ -956,20 +1355,23 @@ async function updateDashboardView(config) {
 }
 async function runAnalysis(question, file = null) {
   if (state.busy) return;
+  const contextEpoch = state.contextEpoch;
+  const contextIsCurrent = () => contextEpoch === state.contextEpoch;
   if (!file && !state.ref) {
     error("Joignez un fichier ou choisissez un dataset avant d’envoyer votre question.");
     if (state.api) $("home-input").focus();
     return;
   }
-  state.busy = true; error("");
+  state.busy = true; error(""); workspaceStatus("");
   const isFollowup = Boolean(state.response && !file && state.lastRef === JSON.stringify(state.ref));
   const ask = question.trim() || "Présente les principales caractéristiques de ce dataset et propose une première analyse utile.";
   $("home-send").disabled = true; $("drawer-send").disabled = true;
   $("home-form").setAttribute("aria-busy", "true"); $("drawer-form").setAttribute("aria-busy", "true");
   state.history.push({ role: "user", content: ask });
   state.pending = "Analyse de votre question…"; syncThreads();
-  if (isFollowup && root.dataset.view === "dashboard") openDrawer();
-  else if (isFollowup) showView("chat");
+  if (isFollowup && root.dataset.view === "dashboard" && root.dataset.stitchActive !== "agent") openDrawer();
+  else if (isFollowup && root.dataset.stitchActive !== "agent") showView("chat");
+  else if (isFollowup) closeDrawer();
   else { showView("processing"); text("processing-file", file?.name || getDatasetName()); setProcessingStep("upload"); }
   try {
     if (file) {
@@ -977,15 +1379,18 @@ async function runAnalysis(question, file = null) {
       const projectId = await ensureProject();
       const result = await state.api.uploadDataset(projectId, file,
         { sheetName: state.sheetName, headerRow: state.headerRow });
+      if (!contextIsCurrent()) return;
       await refreshDatasets(`${result.ref.dataset_id}:${result.ref.version_id}`);
+      if (!contextIsCurrent()) return;
       state.ref = result.ref;
       state.dashboardConfig = null;
       // Le fichier vient d’être enregistré par le serveur. Le conserver dans state.file
       // provoquerait une seconde importation si le formulaire d’accueil était réutilisé.
       state.file = null;
     }
-    if (!state.ref) throw new Error("Choisis un dataset ou joins un fichier CSV ou TSV avant d’envoyer ta question.");
+    if (!state.ref) throw new Error("Choisis un dataset ou joins un fichier CSV, TSV, XLSX, XLS, JSON tabulaire ou PDF avant d’envoyer ta question.");
     if (!isFollowup) { setProcessingStep("inspect"); state.inspection = await state.api.inspectDataset(state.ref); }
+    if (!contextIsCurrent()) return;
     const activeRefKey = dashboardRefKey(state.ref);
     if (!state.dashboardConfig || state.dashboardConfig.refKey !== activeRefKey) {
       state.dashboardConfig = { ...createDashboardConfig(state.inspection), refKey: activeRefKey };
@@ -997,6 +1402,7 @@ async function runAnalysis(question, file = null) {
       state.runtime.refKey = dashboardRefKey(state.ref);
     }
     await state.runtime.ready;
+    if (!contextIsCurrent()) return;
     if (!isFollowup) setProcessingStep("agent");
     const activeFilters = isFollowup ? activeFilterContext() : [];
     const contextualAsk = activeFilters.length
@@ -1008,20 +1414,36 @@ async function runAnalysis(question, file = null) {
       response = { answer: `L’agent n’a pas pu répondre : ${failure.message || "erreur inconnue"}. Les indicateurs et graphiques locaux restent disponibles.`,
         status: "needs_review", operations: [], warnings: [failure.message || "Réponse de l’agent indisponible."], models_used: [] };
     }
+    if (!contextIsCurrent()) return;
     if (isFollowup) {
       // Une question de suivi utilise le dataset déjà sélectionné et le runtime déjà ouvert.
-      // On ne réinspecte pas le dataset et on ne remonte pas le dashboard sous le chat.
+      // On fusionne les nouvelles opérations pour mettre à jour la preuve visuelle et le code.
       state.pending = "";
       state.lastRef = JSON.stringify(state.ref);
+      const newOps = Array.isArray(response.operations) ? response.operations : [];
+      if (state.response) {
+        const mergedModels = [...new Set([...(state.response.models_used || []), ...(response.models_used || [])])];
+        const mergedWarnings = [...new Set([...(state.response.warnings || []), ...(response.warnings || [])])];
+        state.response = {
+          ...state.response,
+          answer: response.answer || state.response.answer,
+          status: response.status || state.response.status,
+          operations: [...(state.response.operations || []), ...newOps],
+          warnings: mergedWarnings,
+          models_used: mergedModels,
+        };
+      } else {
+        state.response = response;
+      }
+      const msgCharts = extractMessageCharts(response);
       state.history.push({ role: "assistant", content: response.answer || "L’agent n’a pas fourni de réponse.",
-        model: response.models_used?.join(" · ") || "" });
+        model: response.models_used?.join(" · ") || "",
+        charts: msgCharts,
+        kpis: extractMessageKpis(response) });
       syncThreads();
-      try {
-        const saved = JSON.parse(sessionStorage.getItem("dc-last-dashboard") || "null");
-        if (saved?.ref?.version_id === state.ref.version_id) {
-          sessionStorage.setItem("dc-last-dashboard", JSON.stringify({ ...saved, history: state.history }));
-        }
-      } catch { /* la conversation reste visible si le cache de session est indisponible */ }
+      if (msgCharts.length || newOps.some((op) => op.code)) {
+        emitDc("dc:agent-reply", { response, hasCharts: msgCharts.length > 0 });
+      }
       return;
     }
     if (!(state.dashboardConfig.filters || []).length) {
@@ -1043,6 +1465,7 @@ async function runAnalysis(question, file = null) {
         || modelKpiCount < 4 || modelChartCount < 4) {
       try {
         const localOperation = await executeDashboardView(state.dashboardConfig);
+        if (!contextIsCurrent()) return;
         response = { ...response, status: response.status === "failed" ? "needs_review" : response.status,
           operations: [...(response.operations || []).filter((operation) => !operation.local_dashboard), localOperation] };
       } catch (failure) {
@@ -1051,30 +1474,44 @@ async function runAnalysis(question, file = null) {
     }
     state.pending = ""; state.lastRef = JSON.stringify(state.ref);
     state.history.push({ role: "assistant", content: response.answer || "L’agent n’a pas fourni de réponse.",
-      model: response.models_used?.join(" · ") || "" });
+      model: response.models_used?.join(" · ") || "",
+      charts: extractMessageCharts(response),
+      kpis: extractMessageKpis(response) });
     syncThreads(); renderDashboard(response, state.inspection);
     if (!isFollowup) showView("dashboard");
   } catch (failure) {
+    if (!contextIsCurrent()) return;
     state.pending = "";
     state.history.push({ role: "assistant", content: `L’analyse n’a pas abouti : ${failure.message || "erreur inconnue"}` });
     syncThreads(); error(failure.message || "Une erreur est survenue pendant l’analyse.");
     if (!isFollowup) showView("chat");
   } finally {
-    state.busy = false;
-    $("home-send").disabled = !state.api; $("drawer-send").disabled = !state.api;
-    $("home-form").removeAttribute("aria-busy"); $("drawer-form").removeAttribute("aria-busy");
+    if (contextIsCurrent()) {
+      state.busy = false;
+      $("home-send").disabled = !state.api; $("drawer-send").disabled = !state.api;
+      $("home-form").removeAttribute("aria-busy"); $("drawer-form").removeAttribute("aria-busy");
+      emitState();
+    }
   }
 }
 function pickFile() { $("file-input").click(); }
 async function setFile(file) {
   if (!file) return;
-  if (!/\.(csv|tsv|xlsx|xls)$/i.test(file.name)
-      && !["text/csv", "text/tab-separated-values", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel"].includes(file.type)) {
+  if (!/\.(csv|tsv|xlsx|xls|json|pdf)$/i.test(file.name)
+      && !["text/csv", "text/tab-separated-values", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "application/json", "application/pdf"].includes(file.type)) {
     state.file = null; state.sheetName = ""; state.headerRow = 1;
     $("file-input").value = ""; $("attachment").hidden = true;
     $("sheet-picker").hidden = true; $("header-row-picker").hidden = true;
-    error("Sélectionne un fichier CSV, TSV, XLSX ou XLS."); return;
+    error("Sélectionne un fichier CSV, TSV, XLSX, XLS, JSON tabulaire ou PDF."); return;
   }
+  if (file.size > 50 * 1024 * 1024) {
+    state.file = null; state.sheetName = ""; state.headerRow = 1;
+    $("file-input").value = ""; $("attachment").hidden = true;
+    $("sheet-picker").hidden = true; $("header-row-picker").hidden = true;
+    error("Le fichier dépasse la limite de 50 Mo. Choisis un fichier plus petit."); return;
+  }
+  if (root.dataset.view === "dashboard") resetSourceView();
+  if (root.dataset.stitchActive !== "import") emitDc("dc:navigate", { nav: "import" });
   try {
     state.sheetName = "";
     state.headerRow = 1; $("header-row").value = "1";
@@ -1094,7 +1531,9 @@ async function setFile(file) {
     text("attachment-name", file.name);
     text("attachment-type", getDatasetType(file.name));
     text("attachment-info", `${(file.size / 1024 / 1024).toFixed(2)} Mo · importé au lancement de l’analyse`);
-    $("attachment").hidden = false; error(""); $("home-input").focus();
+    $("attachment").hidden = false; error(""); workspaceStatus("");
+    emitDc("dc:file", { file, name: file.name, type: getDatasetType(file.name) });
+    if (root.dataset.stitchActive !== "import") $("home-input").focus();
   } catch (failure) {
     state.file = null; state.sheetName = ""; state.headerRow = 1;
     $("file-input").value = ""; $("attachment").hidden = true;
@@ -1108,7 +1547,6 @@ $("logout-button").addEventListener("click", () => {
   void fetch("/api/session/logout", { method: "POST", credentials: "same-origin", cache: "no-store" }).catch(() => {});
   try { localStorage.removeItem("dc-access-token"); } catch { /* ancienne session facultative */ }
   try { sessionStorage.removeItem("dc-access-token"); } catch { /* ancienne session facultative */ }
-  try { sessionStorage.removeItem("dc-last-dashboard"); } catch { /* cache facultatif */ }
   state.runtime?.close(); state.runtime = null; state.api = null; state.token = ""; state.ref = null; state.history = []; state.file = null;
   $("auth-card").hidden = false; $("starter-actions").hidden = true; $("file-memory").hidden = true;
   $("home-input").disabled = true; $("attach").disabled = true; $("home-send").disabled = true;
@@ -1117,16 +1555,66 @@ $("logout-button").addEventListener("click", () => {
   $("logout-button").hidden = true; $("new-analysis").hidden = true;
   $("attachment").hidden = true; syncThreads(); showView("chat");
 });
-$("new-analysis").addEventListener("click", () => { state.history = []; state.pending = ""; state.response = null; state.inspection = null; state.lastRef = ""; state.file = null; state.sheetName = ""; state.headerRow = 1; $("file-input").value = ""; $("header-row").value = "1"; $("header-row-picker").hidden = true; $("sheet-picker").hidden = true; try { sessionStorage.removeItem("dc-last-dashboard"); } catch { /* cache facultatif */ } $("attachment").hidden = true; $("home-input").value = ""; $("drawer-input").value = ""; syncThreads(); showView("chat"); });
+$("new-analysis").addEventListener("click", resetSourceView);
 $("new-project").addEventListener("click", () => $("project-dialog").showModal());
 $("cancel-project").addEventListener("click", () => $("project-dialog").close());
 $("project-form").addEventListener("submit", async (event) => {
-  event.preventDefault(); try { const result = await state.api.createProject($("project-name").value.trim()); $("project-name").value = ""; $("project-dialog").close(); await refreshProjects(result.project_id); } catch (failure) { error(failure.message); }
+  event.preventDefault(); try { const result = await state.api.createProject($("project-name").value.trim()); $("project-name").value = ""; $("project-dialog").close(); resetSourceView(); await refreshProjects(result.project_id); await restoreSavedDashboard(); } catch (failure) { error(failure.message); }
 });
-$("project-select").addEventListener("change", async () => { try { await refreshDatasets(); } catch (failure) { error(failure.message); } });
-$("dataset-select").addEventListener("change", () => { state.ref = currentRefFromSelect(); state.file = null; $("attachment").hidden = true; });
+$("project-select").addEventListener("change", async () => {
+  resetSourceView();
+  const changeEpoch = state.contextEpoch;
+  workspaceStatus("Chargement des données du projet…");
+  try {
+    localStorage.setItem("dc-active-project", $("project-select").value);
+    await refreshDatasets();
+    if (changeEpoch !== state.contextEpoch) return;
+    await restoreSavedDashboard();
+  } catch (failure) {
+    if (changeEpoch !== state.contextEpoch) return;
+    workspaceStatus(""); error(failure.message);
+  }
+});
+$("dataset-select").addEventListener("change", async () => {
+  const selected = currentRefFromSelect(); resetSourceView(); state.ref = selected;
+  const changeEpoch = state.contextEpoch;
+  if (!selected) { workspaceStatus("Sélectionne un dataset pour reprendre ou démarrer une analyse."); return; }
+  workspaceStatus("Ouverture du dataset…");
+  try {
+    localStorage.setItem(activeDatasetKey(selected.project_id), `${selected.dataset_id}:${selected.version_id}`);
+    await restoreSavedDashboard();
+  } catch (failure) {
+    if (changeEpoch !== state.contextEpoch) return;
+    workspaceStatus(""); error(failure.message);
+  }
+});
 $("toolbar-attach").addEventListener("click", pickFile); $("attach").addEventListener("click", pickFile); $("import-main").addEventListener("click", pickFile);
 $("file-input").addEventListener("change", () => setFile($("file-input").files[0]));
+let fileDragDepth = 0;
+function isFileDrag(event) { return Array.from(event.dataTransfer?.types || []).includes("Files"); }
+document.addEventListener("dragenter", (event) => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault(); fileDragDepth += 1; $("drop-overlay").hidden = false;
+});
+document.addEventListener("dragover", (event) => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault(); if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+});
+document.addEventListener("dragleave", () => {
+  if (!fileDragDepth) return;
+  fileDragDepth -= 1;
+  if (!fileDragDepth) $("drop-overlay").hidden = true;
+});
+document.addEventListener("drop", (event) => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault(); fileDragDepth = 0; $("drop-overlay").hidden = true;
+  if (!root.contains(event.target)) return;
+  const files = Array.from(event.dataTransfer?.files || []);
+  if (!state.api) { error("La session locale n’est pas prête. Réessaie après la connexion."); return; }
+  if (state.busy) { error("Attends la fin de l’analyse en cours avant d’ajouter un fichier."); return; }
+  if (files.length !== 1) { error("Dépose un seul fichier à la fois."); return; }
+  void setFile(files[0]);
+});
 $("sheet-name").addEventListener("change", () => { state.sheetName = $("sheet-name").value; });
 $("header-row").addEventListener("change", () => { state.headerRow = Number($("header-row").value) || 1; });
 $("remove-file").addEventListener("click", () => {
@@ -1134,6 +1622,7 @@ $("remove-file").addEventListener("click", () => {
   $("file-input").value = ""; $("header-row").value = "1";
   $("attachment").hidden = true; $("sheet-picker").hidden = true;
   $("header-row-picker").hidden = true;
+  emitDc("dc:file", { file: null });
 });
 $("open-sources").addEventListener("click", () => { $("sample-picker").hidden = false; $("project-select").focus(); });
 $("use-selected-dataset").addEventListener("click", () => { state.ref = currentRefFromSelect(); if (!state.ref) { error("Sélectionne un dataset dans la barre des sources."); return; } $("sample-picker").hidden = true; $("home-input").focus(); });
@@ -1515,17 +2004,74 @@ $("chart-form").addEventListener("submit", (event) => {
   $("chart-dialog").close(); $("chart-goal").value = "";
   void updateDashboardView(actionConfig);
 });for (const tab of document.querySelectorAll(".v3-tabs [data-tab]")) tab.addEventListener("click", () => {
-  for (const other of document.querySelectorAll(".v3-tabs [data-tab]")) other.removeAttribute("aria-current");
-  tab.setAttribute("aria-current", "page");
-  for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== tab.dataset.tab;
+  applyDashboardTab(tab.dataset.tab); saveDashboardTab(tab.dataset.tab);
 });
+$("dataset-explorer-search").addEventListener("input", () => { if (state.explorer) state.explorer.page = 0; renderDatasetExplorer(); });
+$("dataset-explorer-page-size").addEventListener("change", () => { if (state.explorer) state.explorer.page = 0; renderDatasetExplorer(); });
+$("dataset-explorer-prev").addEventListener("click", () => { if (state.explorer) { state.explorer.page--; renderDatasetExplorer(); } });
+$("dataset-explorer-next").addEventListener("click", () => { if (state.explorer) { state.explorer.page++; renderDatasetExplorer(); } });
 $("open-quality").addEventListener("click", () => openQualityWorkspace());
+$("open-version-history").addEventListener("click", () => {
+  const body = $("version-history-body"); body.replaceChildren();
+  const rows = [...state.datasets].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  for (const item of rows) {
+    const tr = document.createElement("tr");
+    const values = [item.name, item.version_kind === "prepared" ? "Préparée" : "Source",
+      item.parent_version_id ? item.parent_version_id.slice(0, 8) : "—", item.created_at || "—"];
+    for (const value of values) { const td = document.createElement("td"); td.textContent = String(value); tr.append(td); }
+    const actionCell = document.createElement("td"); const open = document.createElement("button");
+    open.type = "button"; open.className = "v3-button v3-secondary"; open.textContent = "Ouvrir";
+    open.addEventListener("click", () => {
+      $("version-history-dialog").close();
+      $("dataset-select").value = `${item.ref.dataset_id}:${item.ref.version_id}`;
+      $("dataset-select").dispatchEvent(new Event("change"));
+    });
+    actionCell.append(open); tr.append(actionCell); body.append(tr);
+  }
+  if (!rows.length) { const tr = document.createElement("tr"); const td = document.createElement("td"); td.colSpan = 5; td.textContent = "Aucune version disponible pour ce projet."; tr.append(td); body.append(tr); }
+  $("version-history-dialog").showModal();
+});
+$("close-version-history").addEventListener("click", () => $("version-history-dialog").close());
 $("prepare-trim").addEventListener("click", () => prepareSelectedDataset("trim_text"));
 $("prepare-deduplicate").addEventListener("click", () => prepareSelectedDataset("remove_exact_duplicates"));
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });
 window.addEventListener("beforeunload", () => state.runtime?.close());
+window.__dcWorkspace = {
+  getState: () => state,
+  runAnalysis: (question, file = null) => runAnalysis(question, file),
+  prepareDataset: (kind) => prepareSelectedDataset(kind),
+  refreshProjects: async (selected = "") => { await refreshProjects(selected); emitState(); },
+  refreshDatasets: async (preferred = "") => { await refreshDatasets(preferred); emitState(); },
+  restoreSavedDashboard: () => restoreSavedDashboard(),
+  loadDatasetExplorer: () => loadDatasetExplorer(),
+  renderDatasetExplorer: () => renderDatasetExplorer(),
+  openQualityWorkspace: () => openQualityWorkspace(),
+  pickFile: () => pickFile(),
+  setFile: (file) => setFile(file),
+  resetSourceView: () => resetSourceView(),
+  showView: (view) => showView(view),
+  error: (message) => error(message),
+  workspaceStatus: (message) => workspaceStatus(message),
+  renderMarkdown: (el, src) => renderMarkdown(el, src),
+  usableChartsFrom: (ops) => usableChartsFrom(ops),
+  inferDashboardColumns: (insp) => inferDashboardColumns(insp),
+  formatNumber: (v) => formatReadingNumber(v),
+  parseCsvText: (src) => parseCsvText(src),
+  renderChart: (el, spec) => renderChart(el, spec),
+  syncThreads: () => syncThreads(),
+  emitState: () => emitState(),
+};
 try {
   localStorage.removeItem("dc-access-token");
   sessionStorage.removeItem("dc-access-token");
 } catch { /* stockage facultatif */ }
+if ($("lang-toggle")) {
+  $("lang-toggle").addEventListener("click", () => {
+    uiLang = uiLang === "fr" ? "en" : "fr";
+    try { localStorage.setItem("dc-lang", uiLang); } catch {}
+    applyUiLanguage();
+    syncThreads();
+  });
+}
+applyUiLanguage();
 void connectLocalSession();

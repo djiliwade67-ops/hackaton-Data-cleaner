@@ -1,0 +1,10 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Syne:wght@500;600;700;800&display=swap');
+
+#dc-v3 { font-family: Manrope, Inter, system-ui, sans-serif; }
+#dc-v3 h1,
+#dc-v3 h2,
+#dc-v3 h3,
+#dc-v3 .v3-brand { font-family: Syne, Manrope, system-ui, sans-serif; }
+#dc-v3 code,
+#dc-v3 pre,
+#dc-v3 .v3-file-icon { font-family: "IBM Plex Mono", ui-monospace, monospace; }

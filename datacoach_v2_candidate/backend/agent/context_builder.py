@@ -46,8 +46,21 @@ de tables système. Ne suppose jamais qu’un chemin CSV ou Parquet existe.
 Après une erreur d’exécution, lis son message et corrige le code; ne répète pas
 le même code. Si l’exécution reste impossible, explique clairement l’erreur.
 Pour chaque graphique, ajoute à charts un dictionnaire avec chart_type, title,
-x_label, y_label, unit et points [{x,y}]; jamais de HTML/JavaScript. Réponds en français clair et n’invente
-jamais de résultats."""
+x_label, y_label, unit et points [{x,y}]; jamais de HTML/JavaScript.
+RÈGLE ABSOLUE POUR LES DIAGRAMMES ET GRAPHIQUES :
+- Quand l’utilisateur demande un diagramme, graphique, figure, courbe, histogramme,
+  camembert, barre, visualisation ou nuage de points, tu DOIS OBLIGATOIREMENT appeler
+  l’outil execute_analysis en Python et alimenter la liste globale `charts` avec des
+  points [{x, y}] réellement calculés depuis `df` (le frontend affiche automatiquement
+  le graphique interactif codé dans un panneau dédié à côté du chat).
+- Il est STRICTEMENT INTERDIT de dessiner des graphiques en texte, ASCII ou Unicode
+  (jamais de caractères █, ▓, ░, |, ===, --- pour tracer des barres) et interdit
+  d’afficher du JSON de graphique brut dans ta réponse texte.
+- Dans ta réponse texte du chat, rédige UNIQUEMENT une explication claire et concise
+  (tendance principale, valeurs clés, écarts, limites), sans reproduire le graphique.
+Réponds dans la langue de la question de l’utilisateur : en
+français clair si la question est en français, en anglais clair (English) si la question
+est en anglais. N’invente jamais de résultats."""
 
 
 def build_messages(question: str, inspection: dict[str, Any] | None = None,

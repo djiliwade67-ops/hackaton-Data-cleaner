@@ -1,28 +1,31 @@
 """Vérification légère des résultats avant de les présenter comme preuves."""
 
 import re
+import unicodedata
 from typing import Any
 
 from .contracts import DatasetRef, ExecutionResult
 
-_NUMBER = re.compile(r"(?<![\w])[-+]?(?:\d{1,3}(?:[ ,.]\d{3})+|\d+)(?:[.,]\d+)?(?:e[-+]?\d+)?%?(?![\w])", re.I)
+_NUMBER = re.compile(r"(?<![\w])[-+]?(?:\d{1,3}(?:[ ,.]\d{3})+|\d+)(?:[.,]\d+)?(?:e[-+]?\d+)?\s*%?(?![\w])", re.I)
 
 
 def _numbers(value: Any):
     if isinstance(value, bool) or value is None:
         return []
     if isinstance(value, (int, float)):
-        return [float(value)]
+        return [(float(value), False)]
     if isinstance(value, str):
         result = []
         for token in _NUMBER.findall(value):
-            cleaned = token.rstrip("%").replace(" ", "")
+            is_percent = token.strip().endswith("%")
+            cleaned = token.strip().rstrip("%").replace(" ", "").replace("\u00a0", "").replace("\u202f", "")
             if "," in cleaned and "." in cleaned:
                 cleaned = cleaned.replace(",", "")
             else:
                 cleaned = cleaned.replace(",", ".")
             try:
-                result.append(float(cleaned))
+                number = float(cleaned)
+                result.append((number, is_percent))
             except ValueError:
                 pass
         return result
@@ -33,10 +36,92 @@ def _numbers(value: Any):
     return []
 
 
+def _label_tokens(text: Any) -> set[str]:
+    if not isinstance(text, str):
+        return set()
+    normalized = unicodedata.normalize("NFKD", text.casefold())
+    normalized = "".join(char for char in normalized if not unicodedata.combining(char))
+    words = re.findall(r"[a-z0-9]+", normalized)
+    aliases = {"moyenne": "mean", "average": "mean", "avg": "mean", "somme": "total",
+               "part": "share", "taux": "share", "proportion": "share", "pourcentage": "share",
+               "percentage": "share", "percent": "share", "nombre": "count", "effectif": "count",
+               "lignes": "count", "rows": "count", "revenus": "revenue", "revenu": "revenue",
+               "ventes": "sales", "vente": "sales", "montant": "amount", "median": "median",
+               "minimum": "minimum", "maximum": "maximum"}
+    stop = {"a", "au", "aux", "de", "des", "du", "en", "et", "la", "le", "les", "un", "une",
+            "dans", "pour", "par", "sur", "est", "sont", "que", "qui", "the", "and", "of", "in",
+            "for", "is", "value", "result", "results", "point", "points", "x", "y", "unit", "label"}
+    return {aliases.get(word, word) for word in words if word not in stop}
+
+
+def _labelled_numbers(value: Any, labels: set[str] | None = None):
+    labels = labels or set()
+    if isinstance(value, bool) or value is None:
+        return []
+    if isinstance(value, (int, float)):
+        return [(float(value), False, labels)]
+    if isinstance(value, str):
+        if _NUMBER.fullmatch(value.strip()):
+            return [(number, is_percent, labels) for number, is_percent in _numbers(value)]
+        return []
+    if isinstance(value, dict):
+        descriptions = set(labels)
+        for key in ("label", "title", "name", "metric", "x_label", "y_label", "unit"):
+            descriptions |= _label_tokens(value.get(key))
+        found = []
+        ignored = {"code", "duration_ms", "resources", "parameters", "ref", "filters", "exclusions",
+                   "warnings", "operation_id", "status", "label", "title", "name", "metric", "x_label",
+                   "y_label", "unit"}
+        for key, item in value.items():
+            if key in ignored:
+                continue
+            found.extend(_labelled_numbers(item, descriptions | _label_tokens(str(key))))
+        return found
+    if isinstance(value, (list, tuple)):
+        return [entry for item in value for entry in _labelled_numbers(item, labels)]
+    return []
+
+
+def _answer_claims(answer: str):
+    claims = []
+    for match in _NUMBER.finditer(answer):
+        start = max(answer.rfind(mark, 0, match.start()) for mark in ".!?;\n") + 1
+        ends = [position for mark in ".!?;\n" if (position := answer.find(mark, match.end())) >= 0]
+        end = min(ends) if ends else len(answer)
+        claims.extend((number, is_percent, _label_tokens(answer[start:end]))
+                      for number, is_percent in _numbers(match.group()))
+    return claims
+
+
 def numeric_claims_supported(answer: str, evidence: list[dict[str, Any]]) -> bool:
-    supported = _numbers(evidence)
-    return all(any(abs(claim - value) <= max(1e-8, abs(value) * 1e-8)
-                   for value in supported) for claim in _numbers(answer))
+    supported = []
+    for item in evidence:
+        if not isinstance(item, dict) or item.get("status") != "succeeded":
+            continue
+        for key in ("results", "kpis", "charts"):
+            supported.extend(_labelled_numbers(item.get(key)))
+    claims = _answer_claims(answer)
+    if claims and not supported:
+        return False
+    distinct_values = {round(value, 12) for value, _, _ in supported}
+
+    def matches(claim: float, claim_is_percent: bool, value: float, value_is_percent: bool) -> bool:
+        claim_forms = (claim, claim / 100) if claim_is_percent else (claim,)
+        value_forms = (value, value / 100) if value_is_percent else (value,)
+        return any(abs(candidate - proven) <= max(1e-8, abs(proven) * 1e-8)
+                   for candidate in claim_forms for proven in value_forms)
+
+    for claim, claim_is_percent, claim_labels in claims:
+        for value, value_is_percent, value_labels in supported:
+            if not matches(claim, claim_is_percent, value, value_is_percent):
+                continue
+            if claim_labels and value_labels and claim_labels & value_labels:
+                break
+            if not value_labels and len(distinct_values) == 1:
+                break
+        else:
+            return False
+    return True
 
 
 def validate_execution(result: ExecutionResult, expected_ref: DatasetRef) -> ExecutionResult:

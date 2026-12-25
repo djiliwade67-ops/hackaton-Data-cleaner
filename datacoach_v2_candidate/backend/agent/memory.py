@@ -27,17 +27,17 @@ class AnalyticMemory:
         if role not in {"user", "assistant"}:
             raise ValueError("Rôle de conversation invalide.")
         self.conversation.append(ConversationTurn(role, content[:6000]))
-        self.conversation = self.conversation[-24:]
+        self.conversation = self.conversation[-200:]
 
     def record_operation(self, operation: dict[str, Any]):
         """Garde un historique borné de preuves liées à la version active."""
         if operation.get("ref", {}).get("version_id") != self.version_id:
             raise ValueError("Impossible de mémoriser une opération d’une autre version.")
         self.operations.append(operation)
-        self.operations = self.operations[-8:]
+        self.operations = self.operations[-30:]
         filters = operation.get("filters") or []
         if filters:
-            self.filters = (self.filters + filters)[-20:]
+            self.filters = (self.filters + filters)[-30:]
 
     def context(self):
         return {

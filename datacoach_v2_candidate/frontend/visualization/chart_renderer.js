@@ -1,8 +1,24 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
-const TYPES = new Set(["bar", "line", "scatter", "histogram", "area", "pie", "donut"]);
-const CHART_TYPE_ALIASES = { bar_chart: "bar", column: "bar", column_chart: "bar", vertical_bar: "bar", horizontal_bar: "bar",
-  line_chart: "line", area_chart: "area", pie_chart: "pie", doughnut: "donut", histogram_chart: "histogram",
-  scatter_plot: "scatter", scatter_chart: "scatter" };
+const TYPES = new Set(["bar", "hbar", "line", "scatter", "histogram", "area", "pie", "donut"]);
+const CHART_TYPE_ALIASES = {
+  bar_chart: "bar", column: "bar", column_chart: "bar", vertical_bar: "bar",
+  horizontal_bar: "hbar", h_bar: "hbar", hbar_chart: "hbar",
+  line_chart: "line", area_chart: "area", pie_chart: "pie", doughnut: "donut",
+  histogram_chart: "histogram", scatter_plot: "scatter", scatter_chart: "scatter",
+};
+
+const fmt = (value) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(Number(value));
+const fmtShort = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M`;
+  if (Math.abs(n) >= 10_000) return `${(n / 1_000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} k`;
+  return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(n);
+};
+const clip = (text, max) => {
+  const s = String(text ?? "");
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+};
 
 export function normalizeChartSpec(raw) {
   if (!raw || typeof raw !== "object") return null;
@@ -21,10 +37,15 @@ export function normalizeChartSpec(raw) {
       key !== "x" && key !== "label" && key !== "name" && key !== "category" && Number.isFinite(Number(value)))?.[1];
     return y == null ? null : { x, y };
   }).filter(Boolean);
-  return { ...raw, chart_type: chartType, points,
+  return {
+    ...raw,
+    chart_type: chartType,
+    points,
     title: String(raw.title || "Graphique de l’analyse"),
     x_label: String(raw.x_label || raw.xlabel || ""),
-    y_label: String(raw.y_label || raw.ylabel || "") };
+    y_label: String(raw.y_label || raw.ylabel || ""),
+    unit: String(raw.unit || ""),
+  };
 }
 
 function svgElement(name, attrs = {}) {
@@ -40,7 +61,43 @@ function addText(parent, text, x, y, className, anchor = "middle") {
   return node;
 }
 
-/** Render a validated chart spec as local SVG. No HTML from the model is parsed. */
+function attachTooltip(target, wrap, tooltip, label, valueText, extra = "") {
+  const show = (event) => {
+    tooltip.replaceChildren();
+    const titleNode = document.createElement("span");
+    titleNode.textContent = label;
+    const valueNode = document.createElement("strong");
+    valueNode.textContent = valueText;
+    tooltip.append(titleNode, valueNode);
+    if (extra) {
+      const subNode = document.createElement("small");
+      subNode.textContent = extra;
+      tooltip.append(subNode);
+    }
+    const rect = wrap.getBoundingClientRect();
+    let px = rect.width / 2;
+    let py = 32;
+    if (event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY)) {
+      px = Math.max(70, Math.min(rect.width - 70, event.clientX - rect.left));
+      py = Math.max(40, event.clientY - rect.top);
+    } else {
+      const tRect = target.getBoundingClientRect();
+      px = Math.max(70, Math.min(rect.width - 70, tRect.left - rect.left + tRect.width / 2));
+      py = Math.max(40, tRect.top - rect.top);
+    }
+    tooltip.style.left = `${px}px`;
+    tooltip.style.top = `${py}px`;
+    tooltip.hidden = false;
+  };
+  const hide = () => { tooltip.hidden = true; };
+  target.addEventListener("pointerenter", show);
+  target.addEventListener("pointermove", show);
+  target.addEventListener("pointerleave", hide);
+  target.addEventListener("focus", show);
+  target.addEventListener("blur", hide);
+}
+
+/** Render a validated chart spec as interactive local SVG with hover tooltips. No HTML from the model is parsed. */
 export function renderChart(container, spec) {
   if (!(container instanceof Element)) throw new TypeError("Conteneur SVG invalide.");
   if (!spec || !TYPES.has(spec.chart_type) || !Array.isArray(spec.points)
@@ -52,8 +109,82 @@ export function renderChart(container, spec) {
     if (!Number.isFinite(y)) throw new TypeError("Valeur de graphique invalide.");
     return { x: String(point.x ?? "").slice(0, 120), y };
   });
-  const width = 760, height = 420;
-  const left = 72, right = 24, top = 48, bottom = 84;
+
+  const maxLabelLen = Math.max(...points.map((p) => p.x.length), 0);
+  const autoHorizontal = !spec.forceType && spec.chart_type === "bar"
+    && (maxLabelLen > 14 || points.length > 7);
+  const effectiveType = autoHorizontal ? "hbar" : spec.chart_type;
+  const totalAbs = points.reduce((sum, p) => sum + Math.max(0, p.y), 0);
+  const unitSuffix = spec.unit ? ` ${spec.unit}` : "";
+
+  const wrap = document.createElement("div");
+  wrap.className = "dc-chart-wrap";
+  const tooltip = document.createElement("div");
+  tooltip.className = "dc-chart-tooltip";
+  tooltip.hidden = true;
+
+  if (effectiveType === "hbar") {
+    const display = points.slice(0, 16);
+    const width = 760;
+    const rowH = Math.max(30, Math.min(44, Math.floor(380 / Math.max(display.length, 1))));
+    const top = 50;
+    const bottom = 46;
+    const labelCol = Math.min(250, Math.max(120, maxLabelLen * 6.8));
+    const left = labelCol + 16;
+    const right = 88;
+    const plotWidth = width - left - right;
+    const height = top + display.length * rowH + bottom;
+    const maxVal = Math.max(1e-12, ...display.map((p) => Math.max(0, p.y)));
+
+    const svg = svgElement("svg", {
+      viewBox: `0 0 ${width} ${height}`, role: "img",
+      "aria-label": String(spec.title || "Graphique").slice(0, 120), class: "dc-chart",
+    });
+    const titleEl = svgElement("title");
+    titleEl.textContent = String(spec.title || "Graphique").slice(0, 120);
+    svg.append(titleEl);
+    addText(svg, spec.title || "Graphique", width / 2, 26, "dc-chart__title");
+
+    for (let tick = 0; tick <= 4; tick += 1) {
+      const value = maxVal * tick / 4;
+      const x = left + plotWidth * tick / 4;
+      svg.append(svgElement("line", {
+        x1: x, y1: top, x2: x, y2: height - bottom,
+        class: tick === 0 ? "dc-chart__axis" : "dc-chart__grid",
+      }));
+      addText(svg, fmtShort(value), x, height - bottom + 18, "dc-chart__tick", "middle");
+    }
+
+    display.forEach((point, index) => {
+      const y = top + index * rowH;
+      const barH = Math.max(14, rowH - 12);
+      const barY = y + (rowH - barH) / 2;
+      const barW = Math.max(2, (Math.max(0, point.y) / maxVal) * plotWidth);
+      const share = totalAbs > 0 ? `${fmt((Math.max(0, point.y) / totalAbs) * 100)} % du total` : "";
+
+      addText(svg, clip(point.x, 34), left - 10, barY + barH / 2 + 4, "dc-chart__label", "end");
+      const rect = svgElement("rect", {
+        x: left, y: barY, width: barW, height: barH, tabindex: "0",
+        class: `dc-chart__bar${index === 0 ? " dc-chart__bar--lead" : ""}`,
+      });
+      const nativeTitle = svgElement("title");
+      nativeTitle.textContent = `${point.x}: ${fmt(point.y)}${unitSuffix}`;
+      rect.append(nativeTitle);
+      attachTooltip(rect, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, share);
+      svg.append(rect);
+      addText(svg, `${fmtShort(point.y)}${spec.unit ? ` ${spec.unit}` : ""}`, left + barW + 8, barY + barH / 2 + 4, "dc-chart__val", "start");
+    });
+
+    if (spec.y_label || spec.unit) {
+      addText(svg, [spec.y_label, spec.unit].filter(Boolean).join(" · "), left + plotWidth / 2, height - 10, "dc-chart__axis-label");
+    }
+    wrap.append(svg, tooltip);
+    container.replaceChildren(wrap);
+    return svg;
+  }
+
+  const width = 760, height = 430;
+  const left = 72, right = 26, top = 48, bottom = 84;
   const plotWidth = width - left - right;
   const plotHeight = height - top - bottom;
   const min = Math.min(0, ...points.map((p) => p.y));
@@ -61,7 +192,7 @@ export function renderChart(container, spec) {
   const span = max - min || 1;
   const yAt = (value) => top + (max - value) / span * plotHeight;
   const numericX = points.map((point) => Number(point.x));
-  const quantitativeScatter = spec.chart_type === "scatter" && numericX.every(Number.isFinite);
+  const quantitativeScatter = effectiveType === "scatter" && numericX.every(Number.isFinite);
   const xMin = quantitativeScatter ? Math.min(...numericX) : 0;
   const xSpan = quantitativeScatter ? Math.max(1e-12, Math.max(...numericX) - xMin) : 1;
   const xAt = (index) => quantitativeScatter
@@ -69,42 +200,54 @@ export function renderChart(container, spec) {
     : left + (index + 0.5) * plotWidth / points.length;
   const baseline = yAt(0);
 
-  const svg = svgElement("svg", { viewBox: `0 0 ${width} ${height}`, role: "img",
-    "aria-label": String(spec.title || "Graphique").slice(0, 120), class: "dc-chart" });
+  const svg = svgElement("svg", {
+    viewBox: `0 0 ${width} ${height}`, role: "img",
+    "aria-label": String(spec.title || "Graphique").slice(0, 120), class: "dc-chart",
+  });
   const title = svgElement("title");
   title.textContent = String(spec.title || "Graphique").slice(0, 120);
   svg.append(title);
   addText(svg, spec.title || "Graphique", width / 2, 26, "dc-chart__title");
-  const circular = spec.chart_type === "pie" || spec.chart_type === "donut";
+  const circular = effectiveType === "pie" || effectiveType === "donut";
+
   if (!circular) {
     for (let tick = 0; tick <= 4; tick += 1) {
       const value = min + span * (4 - tick) / 4;
       const y = yAt(value);
-      svg.append(svgElement("line", { x1: left, y1: y, x2: width - right, y2: y,
-        class: tick === 4 ? "dc-chart__axis" : "dc-chart__grid" }));
-      addText(svg, new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 }).format(value),
-        left - 10, y + 4, "dc-chart__tick", "end");
+      svg.append(svgElement("line", {
+        x1: left, y1: y, x2: width - right, y2: y,
+        class: tick === 4 ? "dc-chart__axis" : "dc-chart__grid",
+      }));
+      addText(svg, fmtShort(value), left - 10, y + 4, "dc-chart__tick", "end");
     }
-    svg.append(svgElement("line", { x1: left, y1: top, x2: left, y2: height - bottom,
-                                      class: "dc-chart__axis" }));
+    svg.append(svgElement("line", { x1: left, y1: top, x2: left, y2: height - bottom, class: "dc-chart__axis" }));
   }
 
-  if (spec.chart_type === "bar" || spec.chart_type === "histogram") {
+  if (effectiveType === "bar" || effectiveType === "histogram") {
     const band = plotWidth / points.length;
-    const barWidth = Math.max(1, Math.min(48, band * 0.72));
+    const barWidth = Math.max(4, Math.min(54, band * 0.68));
+    const maxVal = Math.max(...points.map((p) => p.y));
     points.forEach((point, index) => {
       const y = yAt(point.y);
-      const rect = svgElement("rect", { x: xAt(index) - barWidth / 2, y: Math.min(y, baseline),
-        width: barWidth, height: Math.max(1, Math.abs(baseline - y)), class: "dc-chart__bar" });
-      const tooltip = svgElement("title");
-      tooltip.textContent = `${point.x}: ${point.y}${spec.unit ? ` ${spec.unit}` : ""}`;
-      rect.append(tooltip);
+      const rect = svgElement("rect", {
+        x: xAt(index) - barWidth / 2, y: Math.min(y, baseline),
+        width: barWidth, height: Math.max(2, Math.abs(baseline - y)), tabindex: "0",
+        class: `dc-chart__bar${point.y === maxVal && effectiveType === "bar" ? " dc-chart__bar--lead" : ""}`,
+      });
+      const nativeTitle = svgElement("title");
+      nativeTitle.textContent = `${point.x}: ${fmt(point.y)}${unitSuffix}`;
+      rect.append(nativeTitle);
+      const share = totalAbs > 0 ? `${fmt((Math.max(0, point.y) / totalAbs) * 100)} % du total` : "";
+      attachTooltip(rect, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, share);
       svg.append(rect);
+      if (points.length <= 10) {
+        addText(svg, fmtShort(point.y), xAt(index), Math.min(y, baseline) - 6, "dc-chart__val");
+      }
     });
-  } else if (spec.chart_type === "line") {
+  } else if (effectiveType === "line") {
     const d = points.map((point, index) => `${index ? "L" : "M"} ${xAt(index)} ${yAt(point.y)}`).join(" ");
     svg.append(svgElement("path", { d, class: "dc-chart__line", fill: "none" }));
-  } else if (spec.chart_type === "area") {
+  } else if (effectiveType === "area") {
     const line = points.map((point, index) => `${index ? "L" : "M"} ${xAt(index)} ${yAt(point.y)}`).join(" ");
     const d = `${line} L ${xAt(points.length - 1)} ${baseline} L ${xAt(0)} ${baseline} Z`;
     svg.append(svgElement("path", { d, class: "dc-chart__area" }));
@@ -112,7 +255,7 @@ export function renderChart(container, spec) {
     if (points.some((point) => point.y < 0)) throw new TypeError("Un graphique en parts exige des valeurs positives.");
     const total = points.reduce((sum, point) => sum + Math.max(0, point.y), 0);
     if (!(total > 0)) throw new TypeError("Les parts du graphique doivent avoir une somme positive.");
-    const cx = width / 2, cy = 205, radius = 132;
+    const cx = width / 2, cy = 198, radius = 128;
     let angle = -Math.PI / 2;
     points.forEach((point, index) => {
       if (point.y <= 0) return;
@@ -120,35 +263,44 @@ export function renderChart(container, spec) {
       const x1 = cx + radius * Math.cos(angle), y1 = cy + radius * Math.sin(angle);
       const x2 = cx + radius * Math.cos(next), y2 = cy + radius * Math.sin(next);
       const large = next - angle > Math.PI ? 1 : 0;
-      let d;
-      if (point.y / total > .999999) {
-        d = `M ${cx} ${cy - radius} A ${radius} ${radius} 0 1 1 ${cx - .01} ${cy - radius} A ${radius} ${radius} 0 1 1 ${cx} ${cy - radius} Z`;
-      } else {
-        d = `M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2} Z`;
-      }
-      const slice = svgElement("path", { d, class: `dc-chart__slice dc-chart__slice-${index % 6}` });
-      const tooltip = svgElement("title"); tooltip.textContent = `${point.x}: ${point.y}`;
-      slice.append(tooltip); svg.append(slice); angle = next;
+      const d = point.y / total > 0.999999
+        ? `M ${cx} ${cy - radius} A ${radius} ${radius} 0 1 1 ${cx - 0.01} ${cy - radius} A ${radius} ${radius} 0 1 1 ${cx} ${cy - radius} Z`
+        : `M ${cx} ${cy} L ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2} Z`;
+      const slice = svgElement("path", { d, tabindex: "0", class: `dc-chart__slice dc-chart__slice-${index % 6}` });
+      const pct = fmt((point.y / total) * 100);
+      const nativeTitle = svgElement("title");
+      nativeTitle.textContent = `${point.x}: ${fmt(point.y)}${unitSuffix} (${pct} %)`;
+      slice.append(nativeTitle);
+      attachTooltip(slice, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, `${pct} % du total`);
+      svg.append(slice);
+      angle = next;
     });
-    if (spec.chart_type === "donut") {
-      svg.append(svgElement("circle", { cx, cy, r: 70, class: "dc-chart__donut-hole" }));
-      addText(svg, String(total), cx, cy + 5, "dc-chart__donut-total");
+    if (effectiveType === "donut") {
+      svg.append(svgElement("circle", { cx, cy, r: 68, class: "dc-chart__donut-hole" }));
+      addText(svg, fmtShort(total), cx, cy + 4, "dc-chart__donut-total");
+      addText(svg, "TOTAL", cx, cy + 20, "dc-chart__donut-sub");
     }
     points.slice(0, 6).forEach((point, index) => {
-      const legendY = 385 + Math.floor(index / 3) * 18;
-      const legendX = 100 + (index % 3) * 220;
-      svg.append(svgElement("rect", { x: legendX, y: legendY - 9, width: 9, height: 9,
-        rx: 2, class: `dc-chart__slice dc-chart__slice-${index % 6}` }));
-      addText(svg, `${point.x}: ${point.y}`, legendX + 15, legendY, "dc-chart__legend", "start");
+      const legendY = 368 + Math.floor(index / 3) * 20;
+      const legendX = 64 + (index % 3) * 228;
+      svg.append(svgElement("rect", {
+        x: legendX, y: legendY - 9, width: 10, height: 10, rx: 3,
+        class: `dc-chart__slice dc-chart__slice-${index % 6}`,
+      }));
+      const pct = fmt((point.y / total) * 100);
+      addText(svg, `${clip(point.x, 22)} · ${pct} %`, legendX + 15, legendY, "dc-chart__legend", "start");
     });
   }
-  if (spec.chart_type === "scatter" || spec.chart_type === "line") {
+
+  if (effectiveType === "scatter" || effectiveType === "line" || effectiveType === "area") {
     points.forEach((point, index) => {
-      const dot = svgElement("circle", { cx: xAt(index), cy: yAt(point.y), r: 4,
-                                          class: "dc-chart__point" });
-      const tooltip = svgElement("title");
-      tooltip.textContent = `${point.x}: ${point.y}${spec.unit ? ` ${spec.unit}` : ""}`;
-      dot.append(tooltip);
+      const dot = svgElement("circle", {
+        cx: xAt(index), cy: yAt(point.y), r: 4.5, tabindex: "0", class: "dc-chart__point",
+      });
+      const nativeTitle = svgElement("title");
+      nativeTitle.textContent = `${point.x}: ${fmt(point.y)}${unitSuffix}`;
+      dot.append(nativeTitle);
+      attachTooltip(dot, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`);
       svg.append(dot);
     });
   }
@@ -157,7 +309,7 @@ export function renderChart(container, spec) {
     const labelStep = Math.max(1, Math.ceil(points.length / 8));
     points.forEach((point, index) => {
       if (index % labelStep === 0 || index === points.length - 1) {
-        addText(svg, point.x, xAt(index), height - bottom + 20, "dc-chart__label");
+        addText(svg, clip(point.x, 16), xAt(index), height - bottom + 22, "dc-chart__label");
       }
     });
     if (spec.x_label) addText(svg, spec.x_label, width / 2, height - 14, "dc-chart__axis-label");
@@ -167,6 +319,8 @@ export function renderChart(container, spec) {
     const text = addText(svg, yLabel, 18, height / 2, "dc-chart__axis-label");
     text.setAttribute("transform", `rotate(-90 18 ${height / 2})`);
   }
-  container.replaceChildren(svg);
+
+  wrap.append(svg, tooltip);
+  container.replaceChildren(wrap);
   return svg;
 }

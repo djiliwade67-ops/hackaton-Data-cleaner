@@ -41,6 +41,23 @@ export class WorkspaceApiClient {
     })).json();
   }
 
+  async renameProject(projectId, name) {
+    return (await this.request(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    })).json();
+  }
+
+  async deleteProject(projectId) {
+    return (await this.request(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: "DELETE",
+    })).json();
+  }
+
+  async getConfigStatus() {
+    return (await this.request("/api/config/status")).json();
+  }
+
   async listDatasets(projectId) {
     return (await (await this.request(
       `/api/projects/${encodeURIComponent(projectId)}/datasets`)).json()).datasets;
@@ -96,6 +113,12 @@ export class WorkspaceApiClient {
   async getProfile(ref) {
     const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
       `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/profile`;
+    return (await (await this.request(path)).json());
+  }
+
+  async getDatasetSession(ref) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/session`;
     return (await (await this.request(path)).json());
   }
 

@@ -3,10 +3,13 @@ import { BrowserExecutionClient } from "../execution/execution_channel.js?v=2026
 import { DuckDbWasmSessionFactory } from "../execution/duckdb_wasm_session.js?v=20261224-2";
 import { PyodideRunner } from "../execution/pyodide_runner.js?v=20261225-1";
 import { SqlRunner } from "../execution/sql_runner.js?v=20261224-3";
-import { WorkspaceApiClient } from "./api_client.js?v=20261224-4";
+import { WorkspaceApiClient } from "./api_client.js?v=20261225-1";
 
 export async function createWorkspaceRuntime({ api, ref, pyodide = {}, duckdb = {} }) {
-  if (!(api instanceof WorkspaceApiClient)) {
+  if (!(api instanceof WorkspaceApiClient)
+      && (typeof api?.prepareWebSocketSession !== "function"
+          || typeof api?.openWorkspace !== "function"
+          || typeof api?.getDatasetCsv !== "function")) {
     throw new TypeError("WorkspaceApiClient requis.");
   }
   if (!ref?.project_id || !ref?.dataset_id || !ref?.version_id) {

@@ -1,5 +1,6 @@
 """Boucle agent : inspection, analyse, exécution, vérification, réponse."""
 
+import re
 import json
 import asyncio
 import inspect
@@ -11,6 +12,13 @@ from .context_builder import build_messages
 from .memory import AnalyticMemory
 from .model_gateway import Gateway, ModelGatewayError
 from .verification import numeric_claims_supported, validate_execution
+
+_CHART_REQUEST_RE = re.compile(
+    r"\b(diagramm?e?|graphique|graphe|figure|courbe|histogramme|camembert|anneau|"
+    r"barres?|visualis\w*|nuage\s+de\s+points|chart|plot|histogram|scatter|donut|pie|bar\s+chart)\b",
+    re.IGNORECASE,
+)
+_ASCII_CHART_RE = re.compile(r"[█▓▒░■▪]{3,}")
 
 
 @dataclass
@@ -44,6 +52,8 @@ class Orchestrator:
         warnings: list[str] = []
         models_used: list[str] = []
         request_usage: dict[str, dict[str, int]] = {}
+        wants_chart = bool(_CHART_REQUEST_RE.search(question or ""))
+        chart_nudged = False
         try:
             for _ in range(self.max_steps):
                 turn = await asyncio.to_thread(self.gateway.complete, messages, TOOL_SCHEMAS)
@@ -62,10 +72,32 @@ class Orchestrator:
                     answer = (turn.content or "").strip()
                     if not answer:
                         raise ModelGatewayError("Le modèle a renvoyé une réponse vide.")
-                    if evidence and not numeric_claims_supported(answer, evidence):
+                    has_coded_chart = any(
+                        op.get("status") == "succeeded" and bool(op.get("charts"))
+                        for op in operations
+                    )
+                    if (wants_chart or _ASCII_CHART_RE.search(answer)) and not has_coded_chart and not chart_nudged:
+                        chart_nudged = True
+                        messages.append({"role": "assistant", "content": answer})
+                        messages.append({
+                            "role": "user",
+                            "content": (
+                                "Ne dessine aucun graphique en texte ou ASCII. Appelle obligatoirement "
+                                "l’outil execute_analysis avec du code Python sur `df` qui remplit "
+                                "la liste globale `charts` avec un dictionnaire valide "
+                                "(chart_type, title, x_label, y_label, unit, points: [{x, y}]). "
+                                "Puis réponds brièvement en texte seul pour expliquer la figure."
+                            ),
+                        })
+                        continue
+                    answer = "\n".join(
+                        line for line in answer.splitlines()
+                        if not _ASCII_CHART_RE.search(line)
+                    ).strip() or "La visualisation interactive a été générée dans le panneau dédié."
+                    if not numeric_claims_supported(answer, evidence):
                         warnings.append("Certains chiffres de la réponse ne figurent pas directement dans les preuves; consultez les résultats structurés pour les vérifier.")
                     failed = [operation for operation in operations if operation.get("status") == "failed"]
-                    if failed and not warnings:
+                    if failed:
                         warnings.append("Au moins une exécution a échoué; les résultats correspondants ne sont pas présentés comme vérifiés.")
                     self.memory.append_turn("user", question)
                     self.memory.append_turn("assistant", answer)

@@ -96,6 +96,18 @@ class SQLiteStore:
             db.execute("INSERT INTO project_members(project_id,user_id,role) VALUES(?,?,'owner')",
                        (project_id, owner_id))
 
+    def rename_project(self, project_id: str, name: str) -> bool:
+        with self._lock, self._db() as db:
+            cursor = db.execute("UPDATE projects SET name=? WHERE project_id=?", (name, project_id))
+            return cursor.rowcount > 0
+
+    def delete_project(self, project_id: str) -> bool:
+        with self._lock, self._db() as db:
+            db.execute("DELETE FROM memories WHERE project_id=?", (project_id,))
+            db.execute("DELETE FROM operations WHERE project_id=?", (project_id,))
+            cursor = db.execute("DELETE FROM projects WHERE project_id=?", (project_id,))
+            return cursor.rowcount > 0
+
     def add_member(self, project_id: str, user_id: str, role: str):
         if role not in {"editor", "viewer"}:
             raise ValueError("Rôle de membre invalide.")
@@ -215,4 +227,13 @@ class SQLiteStore:
                        "VALUES(?,?,?,?,?,?)", (operation["operation_id"], ref.project_id,
                                                 ref.dataset_id, ref.version_id, user_id,
                                                 json.dumps(operation, ensure_ascii=False, default=str)))
+
+    def list_operations(self, project_id: str, dataset_id: str, version_id: str, limit: int = 30):
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT payload FROM operations WHERE project_id=? AND dataset_id=? AND version_id=? "
+                "ORDER BY created_at DESC LIMIT ?",
+                (project_id, dataset_id, version_id, max(1, min(limit, 100))),
+            ).fetchall()
+        return [json.loads(row["payload"]) for row in reversed(rows)]
 

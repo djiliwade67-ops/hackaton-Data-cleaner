@@ -13,6 +13,8 @@ from uuid import uuid4
 
 from .contracts import DatasetRef, InspectRequest, Inspection, InspectedColumn
 from .parsers.excel import canonicalize_excel, list_sheet_names
+from .parsers.json_table import canonicalize_json
+from .parsers.pdf import canonicalize_pdf
 from .quality import inspect_quality, is_date_column, parse_date_value
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -143,6 +145,7 @@ class DatasetInspector:
             raise ValueError("Nom de fichier invalide.")
         extension = Path(name).suffix.casefold()
         selected_sheet = None
+        source_format = extension[1:]
         if extension in {".xlsx", ".xls"}:
             tabular, selected_sheet, selected_header_row = canonicalize_excel(
                 name, raw, sheet_name, header_row)
@@ -154,17 +157,23 @@ class DatasetInspector:
                     raw, delimiter_hint="\t" if extension == ".tsv" else None)
             except csv.Error as exc:
                 raise ValueError("CSV/TSV malformé ou champ trop volumineux.") from exc
+        elif extension == ".json":
+            columns, canonical, row_count = canonicalize_json(raw)
+            selected_header_row = 1
+        elif extension == ".pdf":
+            columns, canonical, row_count, source_format = canonicalize_pdf(raw)
+            selected_header_row = 1
         else:
-            raise ValueError("Formats acceptés pour l’instant : CSV, TSV, XLSX et XLS.")
+            raise ValueError("Formats acceptés : CSV, TSV, XLSX, XLS, JSON tabulaire et PDF.")
         ref = DatasetRef(project_id=project_id, dataset_id=uuid4().hex,
                          version_id=uuid4().hex)
         digest = hashlib.sha256(raw).hexdigest()
         self.store.save_dataset(ref, name, digest, canonical, original_content=raw,
-                                source_format=extension[1:], sheet_name=selected_sheet,
+                                source_format=source_format, sheet_name=selected_sheet,
                                 header_row=selected_header_row)
         return {"ref": ref, "name": name, "sha256": digest,
                 "canonical_sha256": hashlib.sha256(canonical).hexdigest(),
-                "source_format": extension[1:], "sheet_name": selected_sheet,
+                "source_format": source_format, "sheet_name": selected_sheet,
                 "header_row": selected_header_row,
                 "row_count": row_count, "columns": columns}
 

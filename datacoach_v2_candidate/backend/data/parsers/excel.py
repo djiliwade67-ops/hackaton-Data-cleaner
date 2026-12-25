@@ -23,6 +23,61 @@ def _text(value):
     return str(value)
 
 
+def _trim_trailing_empty(values):
+    result = [_text(value).strip() for value in values]
+    while result and not result[-1]:
+        result.pop()
+    return result
+
+
+def _detect_header_row(filename: str, raw: bytes, sheet_name: str, requested: int) -> int:
+    """Detect a real header near the top when the default first row is unusable."""
+    if requested != 1:
+        return requested
+    extension = Path(filename).suffix.casefold()
+    rows = []
+    try:
+        if extension == ".xlsx":
+            from openpyxl import load_workbook
+            workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+            try:
+                for index, values in enumerate(workbook[sheet_name].iter_rows(values_only=True), start=1):
+                    if index > 30:
+                        break
+                    rows.append((index, _trim_trailing_empty(values)))
+            finally:
+                workbook.close()
+        else:
+            import xlrd
+            workbook = xlrd.open_workbook(file_contents=raw, on_demand=True)
+            try:
+                sheet = workbook.sheet_by_name(sheet_name)
+                rows = [(index + 1, _trim_trailing_empty([cell.value for cell in sheet.row(index)]))
+                        for index in range(min(sheet.nrows, 30))]
+            finally:
+                workbook.release_resources()
+    except Exception:
+        return requested
+
+    first = next((values for _, values in rows if values), [])
+    next_nonempty = next((values for _, values in rows[1:] if values), None)
+    first_is_valid = (first and len(first) <= MAX_COLUMNS and all(first)
+                      and all(len(name) <= 200 for name in first)
+                      and len(first) == len(set(first)))
+    if first_is_valid and (next_nonempty is None or len(next_nonempty) <= len(first)):
+        return requested
+
+    for position, (index, values) in enumerate(rows):
+        if not values or len(values) > MAX_COLUMNS or not all(values):
+            continue
+        if any(len(name) > 200 for name in values) or len(values) != len(set(values)):
+            continue
+        following = next((candidate for _, candidate in rows[position + 1:] if candidate), None)
+        if following is not None and len(following) <= len(values):
+            return index
+    return requested
+
+
 def list_sheet_names(filename: str, raw: bytes) -> list[str]:
     extension = Path(filename).suffix.casefold()
     if not raw or len(raw) > MAX_UPLOAD_BYTES:
@@ -69,6 +124,7 @@ def canonicalize_excel(filename: str, raw: bytes, sheet_name: str | None = None,
         raise ValueError("La feuille sélectionnée n’existe pas dans le classeur.")
     if not 1 <= header_row <= 10_000:
         raise ValueError("La ligne d’en-tête doit être entre 1 et 10 000.")
+    header_row = _detect_header_row(filename, raw, sheet_name, header_row)
 
     output = io.StringIO(newline="")
     writer = csv.writer(output, lineterminator="\n")

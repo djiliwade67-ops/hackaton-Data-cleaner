@@ -19,7 +19,7 @@ from ..data.contracts import PreparationAction
 from ..data.preparation import DatasetPreparer
 from ..agent.capabilities import CapabilitySet
 from ..agent.memory import AnalyticMemory
-from ..agent.model_gateway import GatewayConfig, ModelGatewayError, ProviderGateway
+from ..agent.model_gateway import GatewayConfig, ModelGatewayError, PROVIDERS, ProviderGateway
 from ..agent.orchestrator import Orchestrator
 from ..execution.browser_protocol import BrowserExecutionBroker, ExecutionSubmission
 from ..security.auth import IdentityProvider, TokenIdentityProvider
@@ -156,6 +156,49 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         store.create_project(project_id, user_id, payload.name.strip())
         return {"project_id": project_id, "name": payload.name.strip()}
 
+    @app.patch("/api/projects/{project_id}")
+    def rename_project(project_id: str, payload: ProjectInput, user_id: str = Depends(current_user)):
+        require_project(user_id, project_id, write=True)
+        name = payload.name.strip()
+        if not store.rename_project(project_id, name):
+            raise HTTPException(status_code=404, detail="Projet introuvable.")
+        return {"project_id": project_id, "name": name}
+
+    @app.delete("/api/projects/{project_id}")
+    def delete_project(project_id: str, user_id: str = Depends(current_user)):
+        projects = store.list_projects(user_id)
+        member = next((row for row in projects if row["project_id"] == project_id), None)
+        if member is None:
+            raise HTTPException(status_code=403, detail="Accès au projet refusé.")
+        if member["role"] != "owner":
+            raise HTTPException(status_code=403, detail="Seul le propriétaire peut supprimer le projet.")
+        if not store.delete_project(project_id):
+            raise HTTPException(status_code=404, detail="Projet introuvable.")
+        keys = [key for key in inspections if key[1] == project_id]
+        for key in keys:
+            inspections.pop(key, None)
+        return {"deleted": True, "project_id": project_id}
+
+    @app.get("/api/config/status")
+    def config_status(user_id: str = Depends(current_user)):
+        provider = os.getenv("DATACOACH_PROVIDER", "").strip().lower()
+        model = os.getenv("DATACOACH_MODEL", "").strip()
+        fallback = os.getenv("DATACOACH_FALLBACK_MODEL", "").strip()
+        provider_info = PROVIDERS.get(provider)
+        key_name = provider_info[1] if provider_info else None
+        provider_configured = bool(provider and model and (key_name is None or os.getenv(key_name, "").strip()))
+        return {
+            "provider": provider or "non configuré",
+            "model": model or "",
+            "fallback_model": fallback or "",
+            "provider_configured": provider_configured,
+            "fallback_configured": bool(fallback and provider_configured),
+            "local_auth": os.getenv("DATACOACH_LOCAL_AUTH", "false").casefold() == "true",
+            "max_upload_mb": 50,
+            "supported_formats": ["CSV", "TSV", "XLSX", "XLS", "JSON", "PDF"],
+            "user_id": user_id,
+        }
+
     @app.get("/api/projects/{project_id}/datasets")
     def list_datasets(project_id: str, user_id: str = Depends(current_user)):
         require_project(user_id, project_id)
@@ -187,6 +230,8 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
               openapi_extra={"requestBody": {"required": True, "content": {
                   "text/csv": {"schema": {"type": "string"}},
                   "text/tab-separated-values": {"schema": {"type": "string"}},
+                  "application/json": {"schema": {"type": "string", "format": "binary"}},
+                  "application/pdf": {"schema": {"type": "string", "format": "binary"}},
                   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
                       "schema": {"type": "string", "format": "binary"}},
                   "application/vnd.ms-excel": {
@@ -236,6 +281,35 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             return await cached_inspection(InspectRequest(ref=ref), user_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/session")
+    def get_dataset_session(project_id: str, dataset_id: str, version_id: str,
+                            response: Response, user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        try:
+            store.get_dataset(ref)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+        response.headers["Cache-Control"] = "private, no-store"
+        memory = store.load(project_id, dataset_id)
+        persisted_ops = store.list_operations(project_id, dataset_id, version_id, limit=30)
+        if memory is None or memory.version_id != version_id:
+            return {"conversation": [], "operations": persisted_ops, "filters": [],
+                    "models_used": [], "model_usage": {}}
+        merged_ops = []
+        seen_ids = set()
+        for op in [*persisted_ops, *(memory.operations or [])]:
+            op_id = op.get("operation_id")
+            if op_id and op_id in seen_ids:
+                continue
+            if op_id:
+                seen_ids.add(op_id)
+            merged_ops.append(op)
+        return {"conversation": [turn.__dict__ for turn in memory.conversation],
+                "operations": merged_ops[-30:], "filters": memory.filters,
+                "models_used": memory.models_used, "model_usage": memory.model_usage}
 
     @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/facets")
     def dataset_facets(project_id: str, dataset_id: str, version_id: str,

@@ -83,6 +83,8 @@ class ApiSmokeTests(unittest.TestCase):
         upload = spec["paths"]["/api/projects/{project_id}/datasets"]["post"]
         self.assertEqual(upload["requestBody"]["content"]["text/csv"]["schema"]["type"],
                          "string")
+        self.assertIn("application/json", upload["requestBody"]["content"])
+        self.assertIn("application/pdf", upload["requestBody"]["content"])
         pyodide_asset = self.client.head("/vendor/pyodide/314.0.8/full/pyodide.mjs")
         duckdb_worker = self.client.head(
             "/vendor/duckdb/1.32.0/duckdb-browser-mvp.worker.js")
@@ -109,11 +111,48 @@ class ApiSmokeTests(unittest.TestCase):
         self.assertIn("region,ventes", content.text)
         self.assertEqual(content.headers["cache-control"], "private, no-store")
 
+    def test_json_ventas_envelope_import_and_inspection(self):
+        project = self.client.post("/api/projects", headers=self.headers,
+                                   json={"name": "JSON smoke"})
+        project_id = project.json()["project_id"]
+        uploaded = self.client.post(
+            f"/api/projects/{project_id}/datasets", headers={**self.headers,
+                "X-File-Name": "ventes.json", "Content-Type": "application/json"},
+            content='{"nom_fichier":"ventes_test","devise":"FCFA","ventes":'
+                    '[{"region":"Nord","total":10},{"region":"Sud","total":20}]}'.encode())
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        self.assertEqual(uploaded.json()["row_count"], 2)
+        inspected = self.client.post("/api/agent/inspect", headers=self.headers,
+                                     json={"ref": uploaded.json()["ref"]})
+        self.assertEqual(inspected.status_code, 200, inspected.text)
+        self.assertEqual(inspected.json()["profile"]["total"]["mean"], 15.0)
+
     def test_project_access_is_enforced(self):
         project_id, _ = self.create_dataset()
         denied = self.client.get(f"/api/projects/{project_id}/datasets",
                                  headers={"Authorization": f"Bearer {OTHER_TOKEN}"})
         self.assertEqual(denied.status_code, 403)
+
+    def test_project_rename_delete_and_config_status(self):
+        project_id, _ = self.create_dataset()
+        status = self.client.get("/api/config/status", headers=self.headers)
+        self.assertEqual(status.status_code, 200, status.text)
+        body = status.json()
+        self.assertIn("provider", body)
+        self.assertIn("provider_configured", body)
+        self.assertNotIn("api_key", json.dumps(body).lower())
+        renamed = self.client.patch(f"/api/projects/{project_id}", headers=self.headers,
+                                    json={"name": "Smoke Renamed"})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(renamed.json()["name"], "Smoke Renamed")
+        denied_del = self.client.delete(f"/api/projects/{project_id}",
+                                        headers={"Authorization": f"Bearer {OTHER_TOKEN}"})
+        self.assertEqual(denied_del.status_code, 403)
+        deleted = self.client.delete(f"/api/projects/{project_id}", headers=self.headers)
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertTrue(deleted.json()["deleted"])
+        projects = self.client.get("/api/projects", headers=self.headers).json()["projects"]
+        self.assertFalse(any(p["project_id"] == project_id for p in projects))
 
     def test_memory_is_persisted(self):
         memory = AnalyticMemory(project_id="p1", dataset_id="d1", version_id="v1")
@@ -179,6 +218,14 @@ class ApiSmokeTests(unittest.TestCase):
         self.assertEqual(body["answer"], "La moyenne calculée est 15.")
         self.assertEqual(body["models_used"], ["fake-model"])
         self.assertEqual(len(body["operations"]), 1)
+        saved_session = self.client.get(
+            f"/api/projects/{project_id}/datasets/{ref['dataset_id']}/versions/"
+            f"{ref['version_id']}/session", headers=self.headers)
+        self.assertEqual(saved_session.status_code, 200, saved_session.text)
+        self.assertEqual(saved_session.headers["cache-control"], "private, no-store")
+        self.assertEqual(saved_session.json()["conversation"][-1]["content"],
+                         "La moyenne calculée est 15.")
+        self.assertEqual(len(saved_session.json()["operations"]), 1)
         db = sqlite3.connect(self.database)
         try:
             persisted = db.execute("SELECT COUNT(*) FROM operations "

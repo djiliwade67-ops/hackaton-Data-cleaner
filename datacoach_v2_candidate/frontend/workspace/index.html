@@ -4,127 +4,372 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>DataCoach · Espace d’analyse</title>
-  <link rel="stylesheet" href="/frontend/css/app.css?v=20261224-2">
-  <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261224-4">
-  <link rel="stylesheet" href="/frontend/workspace/official.css?v=20261224-17">
-  <script type="module" src="/frontend/workspace/workspace.js?v=20261225-4"></script>
-  <script type="module" src="/frontend/workspace/analyse.js?v=2"></script>
-  <link rel="stylesheet" href="/frontend/workspace/app-shell.css?v=3">
-  <script type="module" src="/frontend/workspace/app-shell.js?v=1"></script>
+  <title>DataCoach · Studio v2</title>
+  <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261225-st8">
+  <link rel="stylesheet" href="/frontend/workspace/stitch-fonts.css?v=20261225-st8">
+  <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261225-st8">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("dc-theme");
+        var theme = saved || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    })();
+  </script>
+  <script type="module" src="/frontend/workspace/workspace.js?v=20261225-st8"></script>
+  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261225-st8"></script>
 </head>
 <body>
-<div id="dc-v3" data-theme="light" data-view="chat">
-  <div class="v3-app">
-    <header class="v3-toolbar">
-      <a class="v3-brand official-brand" href="/workspace" aria-label="DataCoach, accueil">
-        <span class="v3-logo" aria-hidden="true">D</span><strong>DataCoach</strong>
-      </a>
-      <div class="v3-toolbar-end">
-        <span id="mode" class="mode-label">Gemini · Flash-Lite</span>
-        <a class="v3-button v3-secondary" href="/docs">API</a>
-        <button id="theme-button" class="v3-button v3-secondary" type="button">Thème sombre</button>
-        <button id="logout-button" class="v3-button v3-secondary" type="button" hidden>Déconnexion</button>
-        <button id="new-analysis" class="v3-button v3-secondary" type="button" hidden>Nouvelle analyse</button>
+<div id="dc-v3" data-theme="light" data-view="chat" data-stitch-active="projets">
+  <div class="st-shell">
+    <div id="st-sidebar-backdrop" class="st-sidebar-backdrop" aria-hidden="true"></div>
+
+    <!-- Desktop / Mobile Sidebar -->
+    <aside id="st-sidebar" class="st-sidebar" aria-label="Navigation principale">
+      <div class="st-sidebar-top">
+        <a class="st-brand" href="/workspace" id="st-brand-link" aria-label="DataCoach, accueil des projets">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+            <polygon points="14,2 25,9 21,24 7,24 3,9" stroke="var(--primary)" stroke-width="1.75" fill="var(--primary-soft)"></polygon>
+            <polygon points="14,6 20,11 14,21 8,11" fill="var(--cyan)" fill-opacity="0.88"></polygon>
+          </svg>
+          <span class="st-brand-text">
+            <span class="st-brand-name">DataCoach</span>
+            <span class="st-brand-sub">studio · v2</span>
+          </span>
+        </a>
+
+        <nav class="st-nav" aria-label="Sections du studio">
+          <button type="button" class="st-nav-item" data-nav="projets" aria-current="page">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/><circle cx="12" cy="7" r="3"/><path d="M9.5 15l1.5-5M14.5 15L13 10M10 17h4"/></svg>
+            <span>Projets</span>
+          </button>
+          <button type="button" class="st-nav-item" data-nav="workspace">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 16v-4M12 16V8M16 16v-6"/></svg>
+            <span>Workspace</span>
+          </button>
+          <button type="button" class="st-nav-item" data-nav="explorer">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10M15 10v10"/></svg>
+            <span>Explorer</span>
+          </button>
+          <button type="button" class="st-nav-item" data-nav="quality">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l2 2 4-4"/><rect x="3" y="4" width="18" height="16" rx="2"/></svg>
+            <span>Qualité</span>
+            <span id="st-nav-quality-badge" class="st-nav-badge" hidden>0</span>
+          </button>
+          <button type="button" class="st-nav-item" data-nav="agent">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5 12 3"/></svg>
+            <span>Agent</span>
+          </button>
+          <button type="button" class="st-nav-item" data-nav="report">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+            <span>Rapports</span>
+          </button>
+          <button type="button" class="st-nav-item" data-nav="history">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 109-9 9.75 9.75 0 00-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>
+            <span>Historique</span>
+          </button>
+          <button type="button" class="st-nav-item" data-nav="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            <span>Paramètres</span>
+          </button>
+        </nav>
       </div>
-    </header>
 
-    <section id="file-memory" hidden aria-label="Sources du workspace">
-      <label for="project-select">Projet</label>
-      <select id="project-select" aria-label="Projet actif"><option value="">Aucun projet</option></select>
-      <button id="new-project" class="v3-button v3-secondary" type="button">Nouveau projet</button>
-      <label for="dataset-select">Dataset</label>
-      <select id="dataset-select" aria-label="Dataset actif"><option value="">Joindre ou sélectionner un dataset</option></select>
-      <button id="open-quality" class="v3-button v3-secondary" type="button">Profil et qualité</button>
-      <button id="toolbar-attach" class="v3-button v3-secondary" type="button">+ Ajouter un fichier</button>
-    </section>
-
-    <dialog id="project-dialog" class="dc-sheet">
-      <form id="project-form">
-        <h2>Nouveau projet</h2>
-        <label for="project-name">Nom du projet</label>
-        <input id="project-name" name="name" required maxlength="120" placeholder="Ex. Analyse des élus municipaux">
-        <div class="dialog-actions">
-          <button id="cancel-project" class="v3-button v3-secondary" type="button">Annuler</button>
-          <button class="v3-button v3-primary" type="submit">Créer le projet</button>
+      <div class="st-sidebar-status" id="st-sidebar-status-card">
+        <div class="st-sidebar-status-head">
+          <span id="st-sidebar-status-title">STUDIO LOCAL</span>
+          <span id="st-sidebar-status-dot" class="st-sidebar-status-dot" aria-hidden="true"></span>
         </div>
-      </form>
-    </dialog>
+        <span id="st-sidebar-status-text" class="st-sidebar-status-text">Connexion sécurisée en cours…</span>
+      </div>
+    </aside>
 
-    <div id="error" class="error-banner" role="alert" hidden></div>
+    <!-- Main Column with Studio Grid -->
+    <div class="st-main-col">
+      <!-- Top Context Bar -->
+      <header class="st-topbar">
+        <div class="st-topbar-left">
+          <button type="button" id="st-mobile-menu" class="st-mobile-menu" aria-label="Ouvrir le menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          </button>
 
-    <section id="chat-screen" class="v3-chat-screen v5-chat-screen">
-      <aside class="v3-history" aria-hidden="true"></aside>
-      <main class="v3-chat-main v5-chat-main">
-        <div id="welcome" class="v3-welcome v5-welcome">
-          <div class="v5-welcome-logo"><span class="v3-logo v3-logo-large" aria-hidden="true">D</span></div>
-          <h1>Que voulez-vous comprendre<br>dans vos données ?</h1>
-          <p>Joignez un fichier ou posez une question sur un dataset. DataCoach prépare votre tableau de bord.</p>
-
-          <section id="auth-card" class="v3-panel official-auth">
-            <span class="v3-history-label">SESSION LOCALE</span>
-            <h2 id="auth-title">Connexion à votre espace</h2>
-            <p id="auth-status" role="status" aria-live="polite">Ouverture automatique de votre espace sécurisé…</p>
-            <button id="retry-session" class="v3-button v3-secondary" type="button" hidden>Réessayer</button>
-          </section>
-
-          <div id="starter-actions" class="v5-starter-grid live-starters" hidden>
-            <button id="import-main" class="v5-starter v5-starter-featured" type="button">
-              <span class="v5-starter-icon v5-green" aria-hidden="true">＋</span>
-              <span><strong>Analyser un fichier</strong><small>CSV, TSV, XLSX ou XLS · jusqu’à 50 Mo</small></span>
-              <span aria-hidden="true">↗</span>
-            </button>
-            <button id="open-sources" class="v5-starter" type="button">
-              <span class="v5-starter-icon" aria-hidden="true">▤</span>
-              <span><strong>Choisir un dataset</strong><small>Ouvrir un projet existant</small></span>
-              <span aria-hidden="true">↗</span>
-            </button>
-          </div>
-
-          <div id="sample-picker" class="sample-picker" hidden>
-            <span>Choisissez un projet et un dataset dans la barre des sources.</span>
-            <button id="use-selected-dataset" class="v3-button v3-secondary" type="button">Utiliser ce dataset</button>
-          </div>
-        </div>
-
-        <div id="full-thread" class="v3-thread v5-thread" aria-live="polite" hidden></div>
-
-        <div class="v5-composer-wrap">
-          <div id="attachment" class="v3-attachment v5-attachment" hidden>
-            <span id="attachment-type" class="v3-file-icon" aria-hidden="true">CSV</span>
-            <div><strong id="attachment-name"></strong><small id="attachment-info"></small></div>
-            <label id="sheet-picker" class="sheet-picker" hidden>Feuille Excel
-              <select id="sheet-name" aria-label="Feuille Excel"></select>
-            </label>
-            <label id="header-row-picker" class="sheet-picker" hidden>Ligne d’en-tête
-              <input id="header-row" type="number" min="1" max="10000" step="1" value="1" aria-label="Ligne d’en-tête Excel">
-            </label>
-            <button id="remove-file" class="v3-button v3-icon" type="button" aria-label="Retirer le fichier">×</button>
-          </div>
-          <input id="file-input" type="file" accept=".csv,.tsv,.xlsx,.xls,text/csv,text/tab-separated-values" hidden>
-          <form id="home-form" class="v3-composer v5-composer">
-            <textarea id="home-input" aria-label="Question à DataCoach" rows="2" maxlength="6000" placeholder="Posez votre question ou indiquez votre objectif d’analyse…" disabled></textarea>
-            <div class="v3-composer-tools">
-              <button type="button" id="attach" class="v3-button v3-ghost v5-attach-btn" disabled>Joindre un fichier</button>
-              <button type="submit" id="home-send" class="v3-button v3-primary v5-send" disabled>Envoyer</button>
+          <section id="file-memory" hidden aria-label="Sources du workspace" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="st-pill-select-wrap" title="Projet actif">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+              <select id="project-select" aria-label="Projet actif"><option value="">Aucun projet</option></select>
+              <svg class="st-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
             </div>
-          </form>
-          <div id="starter-questions" class="starter-questions" aria-label="Questions suggérées" hidden>
-            <span>Pour commencer</span>
-            <button type="button" data-prompt="Fais une première lecture de ce dataset et résume les tendances principales.">Première lecture</button>
-            <button type="button" data-prompt="Repère les anomalies et explique leur impact sur les indicateurs.">Vérifier les anomalies</button>
-            <button type="button" data-prompt="Compare les résultats selon les principales catégories disponibles.">Comparer les résultats</button>
-          </div>
-          <p class="v3-disclaimer">Les calculs Python et SQL s’exécutent localement. Les questions et agrégats utiles sont envoyés à Gemini.</p>
+            <div class="st-pill-select-wrap mono" title="Dataset et version actifs">
+              <select id="dataset-select" aria-label="Dataset actif"><option value="">Aucun dataset</option></select>
+              <svg class="st-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+            <!-- Boutons hérités gardés pour compatibilité événements JS -->
+            <button id="new-project" class="st-btn st-btn-sm" type="button" hidden>Nouveau projet</button>
+            <button id="open-version-history" class="st-btn st-btn-sm" type="button" hidden>Versions</button>
+            <button id="open-quality" class="st-btn st-btn-sm" type="button" hidden>Profil</button>
+            <button id="toolbar-attach" class="st-btn st-btn-sm" type="button" hidden>+ Fichier</button>
+          </section>
         </div>
-      </main>
-    </section>
 
-    <section id="processing" class="v3-processing" hidden>
-      <div class="v3-processing-inner">
-        <span class="v3-logo v3-logo-large" aria-hidden="true">D</span>
-        <h1>Préparation de votre tableau de bord</h1>
-        <p id="processing-file"></p>
+        <div class="st-topbar-right">
+          <span id="st-sync-pill" class="st-sync-pill">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>
+            <span id="mode">Prêt</span>
+          </span>
+          <button id="st-topbar-ask" class="st-btn st-btn-primary st-btn-sm" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5 12 3"/></svg>
+            <span>Poser une question</span>
+          </button>
+          <button id="theme-button" class="st-theme-btn" type="button" title="Basculer thème clair/sombre" aria-label="Basculer entre thème clair et thème sombre">
+            <svg id="st-theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+            <span id="st-theme-label">Sombre</span>
+          </button>
+          <button id="logout-button" class="st-btn st-btn-ghost st-btn-sm" type="button" hidden>Déconnexion</button>
+          <button id="new-analysis" class="st-btn st-btn-ghost st-btn-sm" type="button" hidden>Réinitialiser</button>
+          <button id="st-avatar-btn" class="st-avatar" type="button" title="Paramètres du projet">DC</button>
+        </div>
+      </header>
+
+      <!-- Global Status & Error Banners -->
+      <div class="st-banner-wrap">
+        <div id="workspace-status" class="st-status-bar" role="status" aria-live="polite" hidden></div>
+        <div id="error" class="error-banner" role="alert" hidden></div>
+      </div>
+
+      <!-- Drag & Drop Overlay -->
+      <div id="drop-overlay" class="file-drop-overlay" role="status" aria-live="polite" hidden>Déposez votre fichier pour l’importer dans le projet</div>
+
+      <!-- Auth Card (shown when session is unavailable) -->
+      <section id="auth-card" class="st-auth-card" aria-live="polite">
+        <span class="st-eyebrow st-eyebrow-primary">SESSION LOCALE</span>
+        <h2 id="auth-title">Connexion à votre espace</h2>
+        <p id="auth-status" role="status" aria-live="polite">Ouverture automatique de votre espace sécurisé…</p>
+        <div>
+          <button id="retry-session" class="st-btn st-btn-primary" type="button" hidden>Réessayer</button>
+        </div>
+      </section>
+
+      <!-- Legacy compat wrappers (kept invisible or integrated cleanly) -->
+      <div id="chat-screen" hidden>
+        <div id="welcome" hidden></div>
+        <div id="starter-actions" hidden>
+          <button id="import-main" type="button"></button>
+          <button id="open-sources" type="button"></button>
+        </div>
+        <div id="sample-picker" hidden><button id="use-selected-dataset" type="button"></button></div>
+      </div>
+
+      <!-- Hidden file input shared by Import & Agent views -->
+      <input id="file-input" type="file" accept=".csv,.tsv,.xlsx,.xls,.json,.pdf,text/csv,text/tab-separated-values,application/json,application/pdf" hidden>
+
+      <!-- ================================================================
+           01 · ACCUEIL DES PROJETS
+           ================================================================ -->
+      <section id="st-view-projets" class="st-view" data-stitch-view="projets">
+        <div class="st-page-head">
+          <div class="st-page-head-copy">
+            <span class="st-eyebrow">STUDIO D’EXPLORATION · ATLAS ANALYTIQUE</span>
+            <h1>Vos espaces de données</h1>
+            <p>Importez des jeux de données bruts, inspectez leur structure et menez vos investigations aux côtés de l’agent DataCoach.</p>
+          </div>
+          <div class="st-page-head-actions">
+            <button type="button" class="st-btn st-btn-primary" id="st-btn-new-project">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+              <span>Créer un projet</span>
+            </button>
+            <button type="button" class="st-btn st-btn-secondary" id="st-btn-go-import">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+              <span>Importer un dataset</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Reprendre là où vous en étiez -->
+        <div id="st-resume-section" hidden>
+          <div class="st-section-head">
+            <h2>Reprendre là où vous en étiez</h2>
+            <span class="st-eyebrow" id="st-resume-coord">DERNIÈRE SESSION</span>
+          </div>
+          <article class="st-resume-card">
+            <div>
+              <div class="st-resume-meta">
+                <span class="st-badge st-badge-primary" id="st-resume-badge">Investigation en cours</span>
+                <span class="dc-mono" style="font-size:12px;color:var(--muted)" id="st-resume-file"></span>
+              </div>
+              <h3 id="st-resume-title">Projet actif</h3>
+              <p id="st-resume-desc">Reprenez votre analyse là où vous l’avez laissée.</p>
+              <div class="st-resume-cta-row">
+                <button type="button" class="st-btn st-btn-primary" id="st-resume-btn">
+                  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                  <span>Reprendre l’analyse</span>
+                </button>
+                <span class="dc-mono" style="font-size:12px;color:var(--cyan)" id="st-resume-stats"></span>
+              </div>
+            </div>
+            <div class="st-resume-spark">
+              <div class="st-resume-spark-head">
+                <span id="st-resume-spark-label">COMPLÉTUDE</span>
+                <strong id="st-resume-spark-value">—</strong>
+              </div>
+              <div id="st-resume-spark-svg" aria-hidden="true"></div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Projets récents -->
+        <div>
+          <div class="st-section-head">
+            <h2>Projets récents</h2>
+            <span class="st-eyebrow" id="st-projects-count">0 espace actif</span>
+          </div>
+          <div id="st-projects-grid" class="st-projects-grid"></div>
+        </div>
+
+        <!-- État vide / incitation premier import -->
+        <div class="st-empty-dashed" id="st-projects-empty-banner">
+          <div class="st-empty-dashed-left">
+            <div class="st-empty-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
+            </div>
+            <div>
+              <strong style="display:block;font-size:14.5px">Démarrer une nouvelle exploration</strong>
+              <span style="font-size:13px;color:var(--muted)">Déposez un fichier CSV, TSV, XLSX, XLS, JSON tabulaire ou PDF (jusqu’à 50 Mo). Les calculs Python et SQL s’exécutent localement dans votre navigateur.</span>
+            </div>
+          </div>
+          <button type="button" class="st-btn st-btn-secondary" id="st-btn-first-import">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/></svg>
+            <span>Importer un fichier</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           02 · CRÉATION & IMPORTATION
+           ================================================================ -->
+      <section id="st-view-import" class="st-view" data-stitch-view="import" hidden>
+        <div class="st-page-head">
+          <div class="st-page-head-copy compact">
+            <span class="st-eyebrow st-eyebrow-cyan">PARCOURS D’IMPORTATION</span>
+            <h1>Créer un projet et importer des données</h1>
+            <p>Déposez un fichier local : DataCoach détecte le schéma, vérifie l’encodage et prépare une version initiale traçable sans jamais altérer votre source.</p>
+          </div>
+          <div class="st-page-head-actions">
+            <button type="button" class="st-btn st-btn-ghost" data-go-nav="projets">← Retour aux projets</button>
+          </div>
+        </div>
+
+        <div class="st-import-grid">
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="st-dropzone" id="st-dropzone">
+              <div class="st-dropzone-icon">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M17.5 19H9a7 7 0 116.71-9h1.79a4.5 4.5 0 110 9z"/><path d="M12 12v7M9 15l3-3 3 3"/></svg>
+              </div>
+              <h2>Glissez un fichier ici ou parcourez</h2>
+              <p>Taille maximale : 50 Mo par fichier · Détection automatique du séparateur, des enveloppes JSON et des en-têtes Excel.</p>
+              <div class="st-format-row">
+                <span class="st-format-pill">CSV</span>
+                <span class="st-format-pill">TSV</span>
+                <span class="st-format-pill">XLSX</span>
+                <span class="st-format-pill">XLS</span>
+                <span class="st-format-pill highlight">JSON</span>
+                <span class="st-format-pill">PDF</span>
+              </div>
+              <button type="button" class="st-btn st-btn-secondary" id="st-choose-file-btn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+                <span>Choisir un fichier</span>
+              </button>
+            </div>
+
+            <div class="st-solar-note">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
+              <div>
+                <strong>Traitement des documents PDF</strong><br>
+                PDF natif : extraction directe des tableaux via pdfplumber. Document scanné : un passage OCR local (Tesseract français/anglais) est lancé automatiquement.
+              </div>
+            </div>
+
+            <div class="st-card">
+              <div class="st-side-card-head">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--cyan)" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                  <h2 style="font-size:15px">Connexions SQL</h2>
+                </div>
+                <span class="st-badge st-badge-neutral">BIENTÔT · LECTURE SEULE</span>
+              </div>
+              <p style="margin:0;color:var(--muted);font-size:13px">L’import local CSV, TSV, Excel, JSON et PDF est pleinement actif. Les connecteurs directs PostgreSQL / DuckDB distant seront ajoutés dans une prochaine version.</p>
+              <div class="st-sql-grid">
+                <div class="st-sql-tile" style="opacity:.65">
+                  <div><strong>PostgreSQL · Entrepôt</strong><small>Non connecté</small></div>
+                  <span class="st-badge st-badge-neutral">À venir</span>
+                </div>
+                <div class="st-sql-tile" style="opacity:.65">
+                  <div><strong>BigQuery / DuckDB</strong><small>DSN ou identifiants</small></div>
+                  <span class="st-badge st-badge-neutral">À venir</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right live preview panel -->
+          <aside class="st-preview-card">
+            <div class="st-preview-head">
+              <span class="st-eyebrow" id="st-import-preview-state">EN ATTENTE D’UN FICHIER</span>
+              <span class="st-badge st-badge-neutral" id="attachment-type">CSV</span>
+            </div>
+
+            <div id="attachment" hidden style="display:flex;flex-direction:column;gap:12px">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                <div style="min-width:0">
+                  <strong id="attachment-name" style="display:block;font-size:16px;overflow-wrap:anywhere"></strong>
+                  <small id="attachment-info" class="dc-mono" style="color:var(--muted);font-size:11.5px"></small>
+                </div>
+                <button id="remove-file" class="st-btn st-btn-ghost v3-icon" type="button" aria-label="Retirer le fichier">×</button>
+              </div>
+
+              <div class="st-import-options">
+                <label id="sheet-picker" class="st-field" hidden>Feuille Excel
+                  <select id="sheet-name" class="st-select" aria-label="Feuille Excel"></select>
+                </label>
+                <label id="header-row-picker" class="st-field" hidden>Ligne d’en-tête
+                  <input id="header-row" class="st-input" type="number" min="1" max="10000" step="1" value="1" aria-label="Ligne d’en-tête Excel">
+                </label>
+              </div>
+            </div>
+
+            <div id="st-import-preview-stats" class="st-preview-stats" hidden></div>
+            <div id="st-import-preview-table-wrap" class="st-preview-table-wrap" hidden>
+              <table class="st-preview-table"><thead id="st-import-preview-head"></thead><tbody id="st-import-preview-body"></tbody></table>
+            </div>
+            <div id="st-import-preview-warn" class="st-preview-warn" hidden></div>
+
+            <div id="st-import-empty-hint" class="st-card-soft" style="font-size:13px;color:var(--muted)">
+              Sélectionnez un fichier pour prévisualiser ses premières colonnes, vérifier les valeurs manquantes et choisir la feuille Excel ou la ligne d’en-tête avant l’import.
+            </div>
+
+            <div class="st-field">
+              <label for="st-import-goal">Question initiale (facultatif)</label>
+              <textarea id="st-import-goal" class="st-textarea" rows="2" maxlength="1000" placeholder="Ex. Résume les tendances principales et signale les anomalies…"></textarea>
+            </div>
+
+            <button type="button" id="st-import-launch-btn" class="st-btn st-btn-primary" style="width:100%" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span>Importer et analyser</span>
+            </button>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           PROCESSING VIEW (Live steps)
+           ================================================================ -->
+      <section id="processing" class="st-processing" hidden>
+        <svg width="40" height="40" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <polygon points="14,2 25,9 21,24 7,24 3,9" stroke="var(--primary)" stroke-width="1.75" fill="var(--primary-soft)"></polygon>
+          <polygon points="14,6 20,11 14,21 8,11" fill="var(--cyan)" fill-opacity="0.88"></polygon>
+        </svg>
+        <h1 style="font-size:24px">Préparation de votre tableau de bord</h1>
+        <p id="processing-file" class="dc-mono" style="margin:0;color:var(--muted);font-size:12.5px"></p>
         <div class="live-progress" role="status" aria-label="Analyse en cours"><span></span></div>
         <ol id="processing-steps" class="proc">
           <li data-step="upload">Préparation du dataset</li>
@@ -132,166 +377,769 @@
           <li data-step="runtime">Connexion au moteur d’analyse local</li>
           <li data-step="agent">Analyse et synthèse par l’agent</li>
         </ol>
-      </div>
-    </section>
+      </section>
 
-    <section id="dashboard-screen" class="v3-dashboard-screen" hidden>
-      <div class="v3-dash-layout" id="dashboard-layout">
-        <main class="v3-dashboard">
-          <div class="v3-dash-heading">
-            <div>
-              <div class="v3-breadcrumb"><span aria-hidden="true">▤</span><span id="dash-file">Dataset actif</span></div>
-              <h1 id="dash-title">Votre analyse</h1>
-              <p id="dash-period">Résultats et preuves de calcul</p>
-            </div>
-            <div class="v3-head-actions">
-              <button id="back-chat" class="v3-button v3-secondary" type="button">Conversation</button>
-              <button id="add-chart" class="v3-button v3-secondary" type="button">+ Créer un graphique</button>
-              <button id="print-report" class="v3-button v3-primary" type="button">Imprimer / PDF</button>
-            </div>
-          </div>
-          <div class="dashboard-source-strip"><span id="dashboard-source-type" class="dashboard-file-type">CSV</span><div><strong id="dashboard-source-name">Dataset actif</strong><small>Version source conservée · résultats issus des calculs exécutés</small></div><span class="dashboard-source-ready">● Prêt à explorer</span></div>
-          <nav class="v3-tabs" aria-label="Sections du tableau de bord">
+      <!-- Hidden compat container for dashboard-screen id expected by workspace.js -->
+      <div id="dashboard-screen" hidden>
+        <div id="dashboard-layout">
+          <nav class="v3-tabs" hidden aria-hidden="true">
             <button data-tab="overview" aria-current="page" type="button">Tableau de bord</button>
             <button data-tab="quality" type="button">Données</button>
             <button data-tab="report" type="button">Rapport</button>
           </nav>
+          <span id="dash-file" hidden></span>
+          <span id="dashboard-source-type" hidden>CSV</span>
+          <span id="dashboard-source-name" hidden>Dataset actif</span>
+        </div>
+      </div>
 
-          <section data-panel="overview" class="v4-overview">
-            <div class="v4-context">
-              <div><span id="dashboard-state-dot" class="v4-state-dot"></span><strong id="quality-state">Analyse en cours</strong></div>
-              <span id="dashboard-meta"></span>
+      <!-- ================================================================
+           03 · VUE D'ENSEMBLE DU WORKSPACE
+           ================================================================ -->
+      <section id="st-view-workspace" class="st-view" data-stitch-view="workspace" data-panel="overview" hidden>
+        <div class="st-page-head">
+          <div class="st-page-head-copy">
+            <span class="st-eyebrow">VUE D’ENSEMBLE DU PROJET · <span id="quality-state">Prêt</span></span>
+            <h1 id="dash-title">Votre analyse</h1>
+            <p id="dash-period">Résultats vérifiés, indicateurs clés et pistes d’exploration.</p>
+          </div>
+          <div class="st-page-head-actions">
+            <button type="button" class="st-btn st-btn-secondary" data-go-nav="explorer">
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--cyan)" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>
+              <span>Explorer</span>
+            </button>
+            <button type="button" class="st-btn st-btn-primary" id="back-chat">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5 12 3"/></svg>
+              <span>Poser une question</span>
+            </button>
+            <button type="button" class="st-btn st-btn-secondary" data-go-nav="import">
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+              <span>Ajouter un dataset</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="dashboard-filter-view" class="st-filter-strip" hidden>
+          <span id="dashboard-filter-label"></span>
+          <button id="clear-dashboard-filter" class="st-btn st-btn-ghost st-btn-sm" type="button">Effacer le filtre ×</button>
+        </div>
+
+        <div id="suspect-compare" class="st-suspect-strip" hidden>
+          <div>
+            <strong>Comparer les lignes signalées</strong>
+            <small id="suspect-compare-summary"></small>
+          </div>
+          <div class="st-suspect-actions">
+            <button id="include-suspects" class="st-btn st-btn-secondary st-btn-sm" type="button">Toutes les lignes</button>
+            <button id="exclude-suspects" class="st-btn st-btn-secondary st-btn-sm" type="button">Sans les suspectes</button>
+          </div>
+        </div>
+
+        <!-- KPI Row -->
+        <div id="dashboard-kpis" class="st-kpi-grid"></div>
+
+        <!-- Empty Workspace Hint when no dataset analyzed yet -->
+        <div id="st-workspace-empty" class="st-empty-dashed" hidden>
+          <div class="st-empty-dashed-left">
+            <div class="st-empty-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
             </div>
-            <div id="dashboard-filter-view" class="dashboard-filter-view" hidden>
-              <span id="dashboard-filter-label"></span>
-              <button id="clear-dashboard-filter" class="v3-button v3-ghost" type="button">Effacer le filtre ×</button>
+            <div>
+              <strong style="display:block">Aucun résultat affiché pour ce dataset</strong>
+              <span style="font-size:13px;color:var(--muted)">Lancez une première analyse avec l’agent ou importez un fichier pour générer votre tableau de bord.</span>
             </div>
-            <div id="suspect-compare" class="suspect-compare" hidden>
-              <div><strong>Comparer les lignes signalées</strong><small id="suspect-compare-summary"></small></div>
-              <div class="suspect-compare-actions">
-                <button id="include-suspects" class="v3-button v3-secondary" type="button">Toutes les lignes</button>
-                <button id="exclude-suspects" class="v3-button v3-secondary" type="button">Sans les suspectes</button>
-              </div>
+          </div>
+          <button type="button" class="st-btn st-btn-primary" data-go-nav="agent">Interroger l’agent</button>
+        </div>
+
+        <!-- 8 / 4 Overview Grid -->
+        <div class="st-overview-grid" id="st-workspace-grid">
+          <div style="min-width:0">
+            <div class="st-chart-toolbar" aria-label="Réglages du graphique">
+              <label id="dashboard-chart-group-label" for="dashboard-chart-group">Découper par</label>
+              <select id="dashboard-chart-group"></select>
+              <label for="dashboard-chart-metric">Mesure</label>
+              <select id="dashboard-chart-metric"></select>
+              <label for="dashboard-chart-kind">Graphique</label>
+              <select id="dashboard-chart-kind">
+                <option value="bar">Barres</option>
+                <option value="line">Ligne</option>
+                <option value="area">Aire</option>
+                <option value="donut">Anneau</option>
+                <option value="pie">Camembert</option>
+                <option value="histogram">Histogramme</option>
+                <option value="scatter">Nuage de points</option>
+              </select>
+              <button id="add-chart" class="st-btn st-btn-secondary st-btn-sm" type="button">+ Graphique</button>
+              <button id="dashboard-chart-code" class="st-btn st-btn-ghost st-btn-sm" type="button">&lt;/&gt; Code</button>
+              <button id="dashboard-last-action-code" class="st-btn st-btn-ghost st-btn-sm" type="button">Code agent</button>
             </div>
-            <div id="dashboard-kpis" class="v4-score-grid"></div>
-            <div class="dashboard-overview-grid">
-              <section class="dashboard-main-column" aria-label="Graphiques de l’analyse">
-                <div class="dashboard-chart-toolbar" aria-label="Réglages du graphique">
-                  <label id="dashboard-chart-group-label" for="dashboard-chart-group">Découper par</label><select id="dashboard-chart-group"></select>
-                  <label for="dashboard-chart-metric">Mesure</label><select id="dashboard-chart-metric"></select>
-                  <label for="dashboard-chart-kind">Graphique</label><select id="dashboard-chart-kind"><option value="bar">Barres</option><option value="line">Ligne</option><option value="area">Aire</option><option value="donut">Anneau</option><option value="pie">Camembert</option><option value="histogram">Histogramme</option><option value="scatter">Nuage de points</option></select>
-                  <button id="dashboard-chart-code" class="v3-button v3-ghost" type="button">&lt;/&gt; Code</button>
-                  <button id="dashboard-last-action-code" class="v3-button v3-ghost" type="button">Code de la dernière action agent</button>
-                </div>
-                <div id="dashboard-main-chart"></div>
-              </section>
-              <aside class="dashboard-side-stack">
-                <section id="dashboard-summary" class="v3-panel dashboard-summary"></section>
-                <section class="v3-panel dashboard-side-card"><div class="dashboard-side-heading"><h2>Lignes à vérifier</h2><span id="dashboard-issue-count"></span></div><ul id="dashboard-issues" class="dashboard-issues"></ul></section>
-                <section class="v3-panel dashboard-side-card"><h2>Essayez une question</h2><button class="dashboard-prompt" type="button" data-dashboard-prompt="Compare les résultats par région et explique les limites.">Comparer par région <span>→</span></button><button class="dashboard-prompt" type="button" data-dashboard-prompt="Montre l’évolution dans le temps et le code du graphique.">Voir la tendance dans le temps <span>→</span></button><button class="dashboard-prompt" type="button" data-dashboard-prompt="Repère les anomalies et précise leur effet sur les indicateurs.">Vérifier les anomalies <span>→</span></button></section>
-              </aside>
+
+            <div id="dashboard-main-chart"></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding:0 4px;flex-wrap:wrap;gap:8px">
+              <span id="dashboard-meta" class="dc-mono" style="font-size:11.5px;color:var(--muted)"></span>
+              <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-go-nav="detail" style="color:var(--cyan)">Ouvrir le détail de l’analyse →</button>
             </div>
             <div id="dashboard-mini-charts" class="dashboard-mini-charts"></div>
-            <details id="dashboard-evidence" class="dc-more" hidden>
-              <summary>Voir les calculs et les preuves</summary>
-              <div id="dashboard-evidence-content"></div>
+          </div>
+
+          <aside class="st-side-stack">
+            <section class="st-card">
+              <div class="st-side-card-head">
+                <h2>Découvertes &amp; qualité</h2>
+                <span id="dashboard-issue-count" class="st-badge st-badge-solar">0</span>
+              </div>
+              <ul id="dashboard-issues" class="st-discovery-list"></ul>
+            </section>
+
+            <section class="st-card">
+              <div class="st-side-card-head">
+                <h2>Activité récente</h2>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-go-nav="history">Voir tout</button>
+              </div>
+              <div id="st-workspace-activity" class="st-activity-list"></div>
+            </section>
+
+            <section class="st-card" id="dashboard-summary"></section>
+
+            <section class="st-card">
+              <h2 style="font-family:var(--font-body);font-size:15px;font-weight:700;margin-bottom:6px">Essayez une question</h2>
+              <button class="st-prompt-btn" type="button" data-dashboard-prompt="Compare les résultats selon les principales catégories disponibles et explique les limites.">Comparer par catégorie <span>→</span></button>
+              <button class="st-prompt-btn" type="button" data-dashboard-prompt="Montre l’évolution dans le temps et le code du graphique.">Voir la tendance temporelle <span>→</span></button>
+              <button class="st-prompt-btn" type="button" data-dashboard-prompt="Repère les anomalies et précise leur effet sur les indicateurs.">Vérifier les anomalies <span>→</span></button>
+            </section>
+          </aside>
+        </div>
+
+        <details id="dashboard-evidence" class="dc-more" hidden>
+          <summary>Voir les calculs et les preuves d’exécution</summary>
+          <div id="dashboard-evidence-content"></div>
+        </details>
+      </section>
+
+      <!-- ================================================================
+           04 · EXPLORATEUR DE DATASET
+           ================================================================ -->
+      <section id="st-view-explorer" class="st-view st-view-wide" data-stitch-view="explorer" hidden>
+        <div class="st-page-head">
+          <div class="st-page-head-copy compact">
+            <h1>Explorateur de dataset</h1>
+            <p id="dataset-explorer-status">Cliquez sur une colonne pour inspecter sa distribution et ses valeurs atypiques.</p>
+          </div>
+          <div class="st-page-head-actions">
+            <input id="dataset-explorer-search" class="st-input" type="search" placeholder="Filtrer lignes ou valeurs…" style="width:230px">
+            <select id="dataset-explorer-page-size" class="st-select" style="width:110px" aria-label="Lignes par page">
+              <option value="25">25 / page</option>
+              <option value="50">50 / page</option>
+              <option value="100">100 / page</option>
+            </select>
+            <button type="button" class="st-btn st-btn-secondary" id="st-explorer-dl-csv">Exporter CSV</button>
+          </div>
+        </div>
+
+        <div class="st-explorer-grid">
+          <div class="st-table-card" id="dataset-explorer">
+            <div class="st-table-scroll">
+              <table class="st-data-table">
+                <thead id="dataset-explorer-head"></thead>
+                <tbody id="dataset-explorer-body"></tbody>
+              </table>
+            </div>
+            <div class="st-table-footer">
+              <span id="dataset-explorer-page-label">Page 1 / 1</span>
+              <div style="display:flex;gap:6px">
+                <button id="dataset-explorer-prev" class="st-btn st-btn-secondary st-btn-sm" type="button">Préc.</button>
+                <button id="dataset-explorer-next" class="st-btn st-btn-secondary st-btn-sm" type="button">Suiv.</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sticky Column Inspector -->
+          <aside class="st-inspector-card" id="st-column-inspector">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+              <div style="min-width:0">
+                <span class="st-eyebrow st-eyebrow-cyan">COLONNE SÉLECTIONNÉE</span>
+                <h2 id="st-insp-col-name" style="font-size:20px;margin-top:4px;overflow-wrap:anywhere">—</h2>
+              </div>
+              <span id="st-insp-col-type" class="st-badge st-badge-neutral">—</span>
+            </div>
+
+            <div class="st-inspector-stats">
+              <div class="st-mini-stat"><span>Valeurs manquantes</span><strong id="st-insp-missing" class="coral">—</strong></div>
+              <div class="st-mini-stat"><span>Valeurs distinctes</span><strong id="st-insp-distinct" class="lime">—</strong></div>
+              <div class="st-mini-stat"><span id="st-insp-stat3-label">Médiane</span><strong id="st-insp-stat3" class="cyan">—</strong></div>
+              <div class="st-mini-stat"><span id="st-insp-stat4-label">Étendue (Min–Max)</span><strong id="st-insp-stat4">—</strong></div>
+            </div>
+
+            <div class="st-dist-box">
+              <div class="st-dist-head">
+                <span id="st-insp-dist-title">DISTRIBUTION DES FRÉQUENCES</span>
+                <span id="st-insp-dist-note" style="color:var(--solar)"></span>
+              </div>
+              <div id="st-insp-dist-bars" class="st-dist-bars"></div>
+              <div id="st-insp-dist-axis" class="st-dist-axis"></div>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="st-btn st-btn-primary" id="st-insp-ask-btn" style="flex:1">Analyser avec l’agent</button>
+              <button type="button" class="st-btn st-btn-secondary" id="st-insp-nulls-btn">Filtrer les nulles</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           05 · QUALITÉ & PRÉPARATION
+           ================================================================ -->
+      <section id="st-view-quality" class="st-view" data-stitch-view="quality" data-panel="quality" hidden>
+        <div class="st-page-head">
+          <div class="st-page-head-copy compact">
+            <span class="st-eyebrow st-eyebrow-coral">DIAGNOSTIC QUALITÉ · <span id="quality-version">Version active</span></span>
+            <h1>Qualité et préparation des données</h1>
+            <p>Chaque anomalie est un signal à vérifier. Les corrections s’appliquent sur une nouvelle version de travail sans jamais altérer le fichier source.</p>
+          </div>
+          <div class="st-page-head-actions">
+            <button type="button" class="st-btn st-btn-ghost" data-go-nav="semantic" style="color:var(--cyan)">Carte sémantique →</button>
+            <span id="st-quality-completeness-badge" class="st-badge st-badge-lime">— % renseignées</span>
+            <button id="analyze-prepared-version" class="st-btn st-btn-primary" type="button" hidden>Analyser cette version</button>
+            <button id="quality-download-current" class="st-btn st-btn-secondary st-btn-sm" type="button">CSV actif</button>
+            <button id="quality-download-source" class="st-btn st-btn-secondary st-btn-sm" type="button">Source originale</button>
+          </div>
+        </div>
+
+        <div id="quality-kpis" class="st-kpi-grid"></div>
+        <p id="quality-feedback" class="dc-mono" style="margin:0;color:var(--cyan);font-size:12.5px" role="status" aria-live="polite"></p>
+
+        <div class="st-quality-grid">
+          <div class="st-issue-cards" id="st-quality-cards">
+            <!-- Diagnostic cards generated live from inspection + duplicate/whitespace scan -->
+          </div>
+
+          <!-- Right sticky Before / After preview -->
+          <aside class="st-diff-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <span class="st-eyebrow">APERÇU AVANT / APRÈS</span>
+              <span class="st-badge st-badge-primary" id="st-diff-version-badge">Nouvelle version</span>
+            </div>
+            <h2 id="st-diff-title" style="font-size:20px">Sélectionnez une action de nettoyage</h2>
+            <div class="st-preview-table-wrap">
+              <table class="st-preview-table">
+                <thead><tr><th>Ligne</th><th style="color:var(--coral)">Avant</th><th style="color:var(--lime)">Après</th></tr></thead>
+                <tbody id="st-diff-body"><tr><td colspan="3" style="color:var(--muted)">Cliquez sur « Prévisualiser » sur une carte de préparation.</td></tr></tbody>
+              </table>
+            </div>
+            <div class="st-lime-notice">
+              <span>↺</span>
+              <span>La version source reste intacte. Toute transformation est enregistrée dans l’historique traçable du projet.</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <button type="button" class="st-btn st-btn-primary" id="st-diff-apply-btn" style="width:100%" disabled>✓ Appliquer sur une nouvelle version</button>
+              <div style="display:flex;gap:8px">
+                <button id="prepare-trim" class="st-btn st-btn-secondary st-btn-sm" type="button" style="flex:1">Retirer espaces</button>
+                <button id="prepare-deduplicate" class="st-btn st-btn-secondary st-btn-sm" type="button" style="flex:1">Retirer doublons</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <!-- Existing detailed tables preserved -->
+        <details class="dc-more">
+          <summary>Lignes signalées (<span id="suspect-row-count">0</span>)</summary>
+          <p id="suspect-row-summary" style="color:var(--muted);font-size:13px;margin:10px 0"></p>
+          <div class="st-table-scroll"><table class="quality-table"><thead><tr><th>Ligne</th><th>Signalement</th><th>Valeurs concernées</th></tr></thead><tbody id="suspect-table-body"></tbody></table></div>
+        </details>
+
+        <details class="dc-more">
+          <summary>Points à vérifier du profil</summary>
+          <ul id="quality-issues" style="margin:10px 0 0;padding-left:20px;color:var(--muted);line-height:1.6"></ul>
+        </details>
+
+        <section id="preparation-history" class="st-card" hidden>
+          <h2 style="font-size:17px;margin-bottom:4px">Historique du nettoyage</h2>
+          <p id="preparation-history-context" style="margin:0;font-size:13px;color:var(--muted)"></p>
+          <div id="preparation-history-content"></div>
+        </section>
+
+        <details class="dc-more" id="filtered-data-preview">
+          <summary>Aperçu des données après filtres</summary>
+          <p id="filtered-data-summary" style="margin:10px 0;color:var(--muted);font-size:13px">Toutes les lignes de la version active.</p>
+          <div class="st-table-scroll"><table class="quality-table"><thead id="filtered-data-head"></thead><tbody id="filtered-data-body"></tbody></table></div>
+          <p id="filtered-data-empty" style="color:var(--muted);font-size:13px" hidden></p>
+        </details>
+      </section>
+
+      <!-- ================================================================
+           06 · CARTE SÉMANTIQUE DES COLONNES
+           ================================================================ -->
+      <section id="st-view-semantic" class="st-view" data-stitch-view="semantic" hidden>
+        <div class="st-page-head">
+          <div class="st-page-head-copy compact">
+            <span class="st-eyebrow st-eyebrow-primary" id="st-semantic-eyebrow">CARTE SÉMANTIQUE · 0 COLONNE</span>
+            <h1>Compréhension des colonnes</h1>
+            <p>Les rôles confirmés (vert) sont distingués des hypothèses proposées par le profilage (jaune solaire). Validez ou ajustez les rôles ambigus.</p>
+          </div>
+          <div class="st-page-head-actions">
+            <button type="button" class="st-btn st-btn-ghost" data-go-nav="quality">← Retour Qualité</button>
+            <span class="st-badge st-badge-lime" id="st-semantic-confirmed-pill">Confirmé</span>
+            <span class="st-badge st-badge-solar" id="st-semantic-hyp-pill">Hypothèse IA</span>
+          </div>
+        </div>
+
+        <div class="st-table-card">
+          <div class="st-table-scroll">
+            <table class="st-data-table st-semantic-table">
+              <thead>
+                <tr>
+                  <th>Nom d’origine</th>
+                  <th>Type</th>
+                  <th>Rôle suggéré</th>
+                  <th>Statut / Confiance</th>
+                  <th>Justification &amp; stats</th>
+                  <th style="text-align:right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="quality-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           07 · CONVERSATION & INVESTIGATION (FULL-WIDTH CHAT → SIDE-BY-SIDE VISUAL)
+           ================================================================ -->
+      <section id="st-view-agent" class="st-view st-view-wide" data-stitch-view="agent" hidden style="padding-top:16px;padding-bottom:24px;gap:14px">
+        <div id="st-agent-layout" class="st-agent-layout">
+          <!-- Left / Full-width Conversation Panel (pure text) -->
+          <section class="st-agent-chat-panel">
+            <div class="st-agent-head">
+              <div class="st-agent-head-id">
+                <svg width="24" height="24" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                  <polygon points="14,2 25,9 21,24 7,24 3,9" stroke="var(--primary)" stroke-width="2" fill="var(--primary-soft)"></polygon>
+                  <circle cx="14" cy="14" r="3" fill="var(--cyan)"></circle>
+                </svg>
+                <div>
+                  <strong>Agent DataCoach</strong>
+                  <small id="st-agent-subtitle">Prêt · calculs locaux</small>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-agent-show-proof-btn" hidden>
+                  <span>Afficher la figure</span>
+                </button>
+                <span class="st-badge st-badge-primary" id="st-agent-version-badge">actif</span>
+              </div>
+            </div>
+
+            <div id="full-thread" class="st-agent-thread" aria-live="polite">
+              <div id="st-agent-empty-state" style="margin:auto;text-align:center;max-width:420px;color:var(--muted);display:flex;flex-direction:column;gap:10px;align-items:center">
+                <svg width="40" height="40" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                  <polygon points="14,2 25,9 21,24 7,24 3,9" stroke="var(--primary)" stroke-width="1.5" fill="var(--primary-soft)"></polygon>
+                  <polygon points="14,6 20,11 14,21 8,11" fill="var(--cyan)" fill-opacity="0.78"></polygon>
+                </svg>
+                <strong style="color:var(--ink);font-size:17px">Que voulez-vous comprendre ?</strong>
+                <span style="font-size:13.5px;line-height:1.55">Posez une question sur votre dataset actif. Si vous demandez un diagramme, le chat se réduit automatiquement pour ouvrir le panneau de visualisation interactive à côté.</span>
+              </div>
+            </div>
+
+            <div id="starter-questions" class="st-suggestions" aria-label="Questions suggérées" hidden>
+              <button type="button" class="st-chip" data-prompt="Fais une première lecture de ce dataset et résume les tendances principales.">Première lecture</button>
+              <button type="button" class="st-chip" data-prompt="Crée un graphique clair des principales tendances et explique ce qu’il montre.">Créer un graphique</button>
+              <button type="button" class="st-chip" data-prompt="Repère les anomalies et explique leur impact sur les indicateurs.">Vérifier les anomalies</button>
+              <button type="button" class="st-chip" data-prompt="Compare les résultats selon les principales catégories disponibles.">Comparer les catégories</button>
+            </div>
+
+            <form id="home-form" class="st-composer">
+              <div class="st-composer-row">
+                <textarea id="home-input" aria-label="Question à DataCoach" rows="1" maxlength="6000" placeholder="Poser une question ou demander un graphique sur le dataset actif…" disabled></textarea>
+                <button type="submit" id="home-send" class="st-composer-send" aria-label="Envoyer" disabled>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                </button>
+              </div>
+              <div class="st-composer-tools">
+                <button type="button" id="attach" class="st-btn st-btn-ghost st-btn-sm" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+                  <span>Joindre un fichier</span>
+                </button>
+                <span>Calculs locaux · Gemini vérifié</span>
+              </div>
+            </form>
+          </section>
+
+          <!-- Right: On-demand Interactive Visualization Panel (opens automatically when a chart is generated) -->
+          <section id="st-agent-proof-panel" class="st-agent-proof-panel" hidden aria-label="Visualisation interactive">
+            <div class="st-proof-head-row">
+              <div class="st-proof-head">
+                <span class="st-eyebrow" id="st-proof-eyebrow">VISUALISATION INTERACTIVE · CODE PYTHON</span>
+                <h2 id="st-proof-title">Résultat visuel de l’analyse</h2>
+              </div>
+              <div class="st-proof-actions">
+                <select id="st-proof-type-select" class="st-select" style="width:auto;min-height:30px;padding:4px 8px;font-size:12px" aria-label="Type de graphique">
+                  <option value="auto">Type auto</option>
+                  <option value="hbar">Barres horiz.</option>
+                  <option value="bar">Barres vert.</option>
+                  <option value="line">Ligne</option>
+                  <option value="area">Aire</option>
+                  <option value="donut">Anneau</option>
+                  <option value="pie">Camembert</option>
+                  <option value="scatter">Nuage</option>
+                </select>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-dl-svg" title="Télécharger en SVG">SVG ↓</button>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-expand-btn" title="Agrandir">Agrandir</button>
+                <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-agent-hide-proof-btn" title="Fermer le panneau et élargir le chat">✕</button>
+              </div>
+            </div>
+
+            <div id="st-proof-chart-tabs" class="st-proof-tabs" hidden></div>
+
+            <div id="st-proof-canvas" class="st-proof-canvas"></div>
+
+            <div class="st-proof-bottom">
+              <div class="st-method-box">
+                <h3>MÉTHODE UTILISÉE</h3>
+                <p id="st-proof-method">Le code Python ou DuckDB exécuté et les paramètres de filtre sont consignés pour chaque réponse.</p>
+              </div>
+              <div class="st-method-box limits">
+                <h3>LIMITES &amp; EXCLUSIONS</h3>
+                <p id="st-proof-limits">Aucune exclusion active. Les valeurs manquantes et anomalies de profil sont signalées dans l’onglet Qualité.</p>
+              </div>
+            </div>
+
+            <!-- Compact collapsible Executed Code bar inside visualization panel -->
+            <details id="st-agent-code-panel" class="st-agent-code-bar" hidden>
+              <summary>
+                <span class="st-agent-code-summary-left">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  <span id="st-agent-code-label">Voir le code exécuté</span>
+                </span>
+                <span id="st-agent-code-meta" class="st-badge st-badge-lime">—</span>
+              </summary>
+              <div class="st-agent-code-body">
+                <pre id="st-agent-code-pre"></pre>
+                <div class="st-agent-code-foot">
+                  <span id="st-agent-code-trace">Exécution vérifiée localement</span>
+                  <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-agent-code-copy">Copier le code</button>
+                </div>
+              </div>
             </details>
           </section>
+        </div>
+      </section>
 
-          <section data-panel="quality" hidden>
-            <div class="v3-quality-header"><div><h2>Données et qualité</h2><p>Extrait de la version active, profil, changements de nettoyage et raisons documentées.</p></div><div class="quality-actions"><button id="analyze-prepared-version" class="v3-button v3-primary" type="button" hidden>Analyser cette version</button><button id="quality-download-current" class="v3-button v3-secondary" type="button">Télécharger la version active</button><button id="quality-download-source" class="v3-button v3-secondary" type="button">Télécharger la source originale</button></div></div>
-            <section class="v3-panel v3-review" id="filtered-data-preview">
-              <div class="dashboard-side-heading"><div><h2>Aperçu des données après filtres</h2><p id="filtered-data-summary" class="v4-score-meta">Toutes les lignes de la version active.</p></div></div>
-              <div class="scroll"><table class="quality-table"><thead id="filtered-data-head"></thead><tbody id="filtered-data-body"></tbody></table></div>
-              <p id="filtered-data-empty" class="v4-score-meta" hidden></p>
-            </section>
-            <section id="preparation-history" class="v3-panel v3-review" hidden>
-              <h2>Historique du nettoyage</h2>
-              <p id="preparation-history-context" class="v4-score-meta"></p>
-              <div id="preparation-history-content"></div>
-            </section>
-            <p id="quality-version" class="v4-score-meta"></p>
-            <div id="quality-kpis"></div>
-            <section class="v3-panel v3-review">
-              <div class="dashboard-side-heading"><h2>Lignes signalées</h2><span id="suspect-row-count"></span></div>
-              <p id="suspect-row-summary" class="v4-score-meta"></p>
-              <div class="scroll"><table class="quality-table"><thead><tr><th>Ligne</th><th>Signalement</th><th>Valeurs concernées</th></tr></thead><tbody id="suspect-table-body"></tbody></table></div>
-            </section>
-            <section class="v3-panel v3-review">
-              <h2>Points à vérifier</h2>
-              <ul id="quality-issues" class="quality-issue-list"></ul>
-            </section>
-            <section class="v3-panel v3-review">
-              <h2>Schéma et complétude</h2>
-              <div class="scroll"><table class="quality-table"><thead><tr><th>Colonne</th><th>Type</th><th>Valeurs distinctes</th><th>Manquants</th></tr></thead><tbody id="quality-table-body"></tbody></table></div>
-            </section>
-            <section class="v3-panel v3-review">
-              <h2>Créer une version préparée</h2>
-              <p>Chaque action conserve la source et ajoute une version traçable.</p>
-              <div class="quality-actions">
-                <button id="prepare-trim" class="v3-button v3-secondary" type="button">Retirer les espaces autour du texte</button>
-                <button id="prepare-deduplicate" class="v3-button v3-secondary" type="button">Retirer les doublons exacts</button>
-              </div>
-              <p id="quality-feedback" role="status" aria-live="polite"></p>
-            </section>
+      <!-- ================================================================
+           08 · DÉTAIL D'UN RÉSULTAT
+           ================================================================ -->
+      <section id="st-view-detail" class="st-view" data-stitch-view="detail" hidden>
+        <div class="st-page-head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-go-nav="agent">← Retour à l’agent</button>
+            <span class="st-badge st-badge-neutral" id="st-detail-file-badge">Dataset actif</span>
+          </div>
+          <div class="st-page-head-actions">
+            <button type="button" class="st-btn st-btn-primary" data-go-nav="report">Ajouter au rapport</button>
+          </div>
+        </div>
+
+        <div class="st-page-head-copy" style="max-width:900px">
+          <span class="st-eyebrow st-eyebrow-lime" id="st-detail-eyebrow">CONCLUSION VÉRIFIÉE</span>
+          <h1 id="st-detail-headline" style="font-size:clamp(24px,3vw,36px)">Lancez une analyse pour inspecter le détail complet.</h1>
+        </div>
+
+        <div id="st-detail-kpis" class="st-detail-kpis"></div>
+
+        <div class="st-card">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+            <div>
+              <h2 id="st-detail-chart-title" style="font-size:18px;font-family:var(--font-body)">Visualisation de la preuve</h2>
+              <p id="st-detail-chart-sub" style="margin:2px 0 0;font-size:12.5px;color:var(--muted)">Calcul exécuté sur la version active.</p>
+            </div>
+            <span class="st-eyebrow st-eyebrow-solar">PREUVE SVG LOCALE</span>
+          </div>
+          <div id="st-detail-chart-host" style="min-height:220px;display:flex;align-items:center;justify-content:center;color:var(--muted)">Aucun graphique disponible.</div>
+        </div>
+
+        <div class="st-two-col">
+          <div class="st-card">
+            <h3 class="lime">Comment ce résultat a été obtenu</h3>
+            <p id="st-detail-method" style="margin:0;color:var(--muted);font-size:13.5px;line-height:1.6"></p>
+          </div>
+          <div class="st-card">
+            <h3 class="coral">Limites et points à confirmer</h3>
+            <p id="st-detail-limits" style="margin:0;color:var(--muted);font-size:13.5px;line-height:1.6"></p>
+          </div>
+        </div>
+
+        <details class="dc-more" id="st-detail-code-wrap">
+          <summary>Voir le code exécuté (Python / DuckDB)</summary>
+          <pre id="st-detail-code" style="margin:12px 0 0;padding:14px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r-md);overflow:auto;font-size:12px">Aucun code exécuté pour cette vue.</pre>
+        </details>
+      </section>
+
+      <!-- ================================================================
+           09 · RAPPORT ANALYTIQUE
+           ================================================================ -->
+      <section id="st-view-report" class="st-view" data-stitch-view="report" data-panel="report" hidden>
+        <div class="st-page-head st-report-actions">
+          <div class="st-page-head-copy compact">
+            <span class="st-eyebrow">ÉDITION IMPRIMABLE</span>
+            <h1>Rapport analytique</h1>
+          </div>
+          <div class="st-page-head-actions">
+            <button type="button" class="st-btn st-btn-secondary" data-go-nav="workspace">← Workspace</button>
+            <button id="print-report" class="st-btn st-btn-primary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              <span>Exporter PDF / Imprimer</span>
+            </button>
+          </div>
+        </div>
+
+        <article id="report-document" class="st-report-doc">
+          <header class="st-report-doc-head">
+            <div class="st-report-doc-meta">
+              <span class="st-eyebrow st-eyebrow-cyan">RAPPORT ANALYTIQUE · DATACOACH V2</span>
+              <span id="report-file" class="dc-mono" style="font-size:12px;color:var(--muted)">Dataset actif</span>
+            </div>
+            <h1 id="report-title">Rapport d’analyse</h1>
+            <p id="report-scope">Synthèse des observations vérifiées et limites méthodologiques.</p>
+          </header>
+
+          <section>
+            <h2 style="font-family:var(--font-body);font-size:16px;font-weight:700;margin-bottom:10px">Indicateurs clés</h2>
+            <div id="report-kpis" class="report-kpis"></div>
           </section>
 
-          <section data-panel="report" class="v5-report-page" hidden>
-            <article id="report-document" class="v5-report-document">
-              <header class="v5-report-cover"><div class="v5-report-brand"><strong>DataCoach</strong><span class="v5-report-status">Aide à la décision</span></div><h1 id="report-title"></h1><p id="report-file"></p></header>
-              <div class="v5-report-body">
-                <section class="brief-intro"><h2>En bref</h2><div id="report-summary" class="markdown-content"></div></section>
-                <section class="brief-trust"><h2>Périmètre et filtres</h2><p id="report-scope"></p></section>
-                <section class="brief-trust"><h2>Indicateurs du dashboard</h2><div id="report-kpis" class="report-kpis"></div></section>
-                <section class="brief-trust"><h2>Graphiques de la vue courante</h2><div id="report-charts" class="report-charts"></div></section>
-                <section class="brief-trust"><h2>Profil du dataset</h2><p id="report-profile-summary"></p><ul id="report-profile-columns"></ul></section>
-                <section id="report-cleaning-history" class="brief-trust" hidden><h2>Nettoyage et provenance</h2><div id="report-cleaning-content"></div></section>
-                <section class="brief-trust"><h2>Preuves et calculs</h2><div id="report-evidence"></div></section>
-                <section class="brief-trust"><h2>Limites et avertissements</h2><ul id="report-warnings"></ul></section>
-              </div>
-            </article>
+          <section>
+            <h2 style="font-family:var(--font-body);font-size:16px;font-weight:700;margin-bottom:10px">Visualisations de la vue courante</h2>
+            <div id="report-charts" class="report-charts"></div>
           </section>
-        </main>
+
+          <section class="st-two-col">
+            <div class="st-card-soft">
+              <h3 class="lime" style="margin:0 0 8px">Méthode &amp; source</h3>
+              <div id="report-summary" style="font-size:13px;color:var(--muted);line-height:1.55"></div>
+            </div>
+            <div class="st-card-soft">
+              <h3 class="coral" style="margin:0 0 8px">Limites signalées</h3>
+              <ul id="report-warnings" style="margin:0;padding-left:18px;font-size:13px;color:var(--muted);line-height:1.55"></ul>
+            </div>
+          </section>
+
+          <section id="report-cleaning-history" hidden>
+            <h2 style="font-family:var(--font-body);font-size:16px;font-weight:700;margin-bottom:8px">Nettoyage et provenance</h2>
+            <div id="report-cleaning-content"></div>
+          </section>
+
+          <details class="dc-more">
+            <summary>Profil des colonnes</summary>
+            <p id="report-profile-summary" style="margin:10px 0;color:var(--muted);font-size:13px"></p>
+            <ul id="report-profile-columns" style="margin:0;padding-left:18px;color:var(--muted);font-size:12.5px;line-height:1.6"></ul>
+          </details>
+
+          <details class="dc-more">
+            <summary>Preuves et calculs complets</summary>
+            <div id="report-evidence" style="margin-top:10px"></div>
+          </details>
+        </article>
+      </section>
+
+      <!-- ================================================================
+           10 · HISTORIQUE & VERSIONS
+           ================================================================ -->
+      <section id="st-view-history" class="st-view" data-stitch-view="history" hidden>
+        <div class="st-page-head">
+          <div class="st-page-head-copy compact">
+            <span class="st-eyebrow st-eyebrow-cyan">CHRONOLOGIE DU PROJET</span>
+            <h1>Historique et versions</h1>
+            <p>Journal traçable des imports, versions préparées et exécutions de l’agent enregistrées dans la base SQLite.</p>
+          </div>
+          <div class="st-page-head-actions">
+            <span class="st-badge st-badge-neutral" id="st-history-count-badge">0 événement</span>
+          </div>
+        </div>
+
+        <div class="st-history-grid">
+          <div id="st-timeline-list" class="st-timeline"></div>
+
+          <aside class="st-diff-card" id="st-history-detail-card">
+            <span class="st-eyebrow st-eyebrow-primary" id="st-hist-det-eyebrow">PROVENANCE</span>
+            <h2 id="st-hist-det-title" style="font-size:20px">Détails de l’opération</h2>
+            <div id="st-hist-det-kv" class="st-kv-list">
+              <div class="st-kv-row"><span>État</span><code>Sélectionnez un élément</code></div>
+            </div>
+            <button type="button" class="st-btn st-btn-primary" id="st-hist-det-action" style="width:100%" disabled>Ouvrir cet élément</button>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           11 · PARAMÈTRES & CONNEXIONS
+           ================================================================ -->
+      <section id="st-view-settings" class="st-view" data-stitch-view="settings" hidden>
+        <div class="st-page-head">
+          <div class="st-page-head-copy compact">
+            <h1>Paramètres du projet</h1>
+            <p>Gérez l’identité du projet actif, vérifiez l’état des fournisseurs IA côté serveur et contrôlez la confidentialité des données.</p>
+          </div>
+        </div>
+
+        <div class="st-settings-stack">
+          <section class="st-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+              <div>
+                <h2 style="font-family:var(--font-body);font-size:16px;font-weight:700;margin-bottom:2px">Apparence</h2>
+                <p style="margin:0;font-size:13px;color:var(--muted)">Choisissez entre le mode clair papier millimétré et le mode sombre.</p>
+              </div>
+              <div class="st-theme-switch" role="group" aria-label="Thème de l’interface">
+                <button type="button" id="st-theme-light-btn" aria-pressed="true">Clair</button>
+                <button type="button" id="st-theme-dark-btn" aria-pressed="false">Sombre</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="st-card">
+            <h2 style="font-family:var(--font-body);font-size:16px;font-weight:700;margin-bottom:14px">Identité &amp; objectif</h2>
+            <form id="st-settings-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;align-items:end">
+              <div class="st-field">
+                <label for="st-settings-name">Nom du projet</label>
+                <input id="st-settings-name" class="st-input" maxlength="120" required placeholder="Nom du projet">
+              </div>
+              <div class="st-field">
+                <label for="st-settings-goal">Objectif analytique (note locale)</label>
+                <input id="st-settings-goal" class="st-input" maxlength="200" placeholder="Ex. Suivi des ventes mensuelles">
+              </div>
+              <div style="grid-column:1/-1;display:flex;align-items:center;gap:12px">
+                <button type="submit" class="st-btn st-btn-primary" id="st-settings-save">Enregistrer</button>
+                <span id="st-settings-feedback" class="dc-mono" style="font-size:12px;color:var(--lime)"></span>
+              </div>
+            </form>
+          </section>
+
+          <section class="st-card">
+            <div class="st-side-card-head">
+              <h2 style="font-size:16px">Fournisseurs IA configurés</h2>
+              <span class="st-eyebrow">CLÉS MASQUÉES</span>
+            </div>
+            <div id="st-settings-providers" style="display:flex;flex-direction:column;gap:10px"></div>
+          </section>
+
+          <section class="st-card">
+            <h2 style="font-family:var(--font-body);font-size:16px;font-weight:700;margin-bottom:12px">Confidentialité &amp; exécution locale</h2>
+            <div style="display:flex;flex-direction:column;gap:12px">
+              <div style="display:flex;align-items:center;gap:10px;font-size:13.5px">
+                <span style="width:18px;height:18px;border-radius:4px;background:var(--primary);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700">✓</span>
+                <span>Les calculs Python et SQL s’exécutent localement dans votre navigateur (Pyodide &amp; DuckDB-WASM).</span>
+              </div>
+              <div class="st-solar-note">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+                <span>Rôle actuel : <strong id="st-settings-role">owner</strong> · Stockage local SQLite · Limite d’import : 50 Mo par fichier.</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="st-card st-danger-card">
+            <div>
+              <h3>Supprimer le projet</h3>
+              <p>Action irréversible après confirmation : supprime les datasets, versions et historiques associés.</p>
+            </div>
+            <button type="button" class="st-btn st-btn-danger" id="st-settings-delete">Supprimer avec confirmation</button>
+          </section>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Legacy Floating Drawer (still wired for workspace.js follow-up protection) -->
+  <div class="v3-fab-row"><button id="open-drawer" type="button" aria-controls="drawer" aria-expanded="false">Chat</button></div>
+  <aside id="drawer" class="v3-drawer" hidden aria-label="Conversation DataCoach" role="dialog">
+    <header class="st-drawer-head">
+      <div><strong>DataCoach</strong> <small id="drawer-file" class="dc-mono" style="color:var(--muted)"></small></div>
+      <button id="close-drawer" class="st-btn st-btn-ghost st-btn-sm" type="button">Fermer</button>
+    </header>
+    <div style="padding:6px 14px;background:var(--bg);border-bottom:1px solid var(--line);font-size:11.5px;color:var(--muted)">
+      <span id="drawer-type" class="st-badge st-badge-neutral">CSV</span>
+      <span id="drawer-context-detail">Dataset actif · calculs locaux</span>
+    </div>
+    <div id="drawer-thread" class="st-drawer-body" aria-live="polite"></div>
+    <form id="drawer-form" class="st-composer">
+      <div class="st-composer-row">
+        <textarea id="drawer-input" aria-label="Question de suivi" rows="1" maxlength="6000" placeholder="Interroger les résultats…"></textarea>
+        <button type="submit" id="drawer-send" class="st-composer-send" aria-label="Envoyer">↑</button>
       </div>
-      <div class="v3-fab-row"><button id="open-drawer" class="v3-fab" type="button" aria-label="Ouvrir le chat flottant" aria-controls="drawer" aria-expanded="false">Chat</button></div>
-      <aside id="drawer" class="v3-drawer v5-drawer" hidden aria-label="Conversation DataCoach" role="dialog">
-        <header class="v3-drawer-header"><div class="v3-brand"><span class="v3-logo" aria-hidden="true">D</span><div><strong>DataCoach</strong><small>Assistant d’analyse</small></div></div><button id="close-drawer" class="v3-button v3-secondary" type="button" aria-label="Fermer le chat">Fermer</button></header>
-        <div class="v5-drawer-context"><span id="drawer-type" class="v3-file-icon" aria-hidden="true">CSV</span><div><strong id="drawer-file"></strong><small id="drawer-context-detail">Dataset actif · calculs locaux</small></div></div>
-        <div id="drawer-thread" class="v3-thread v5-thread" aria-live="polite"></div>
-        <form id="drawer-form" class="v3-composer v5-composer"><textarea id="drawer-input" aria-label="Question de suivi" rows="2" maxlength="6000" placeholder="Interroger les résultats…"></textarea><div class="v3-composer-tools"><button type="submit" id="drawer-send" class="v3-button v3-primary" aria-label="Envoyer">Envoyer</button></div></form>
-        <small id="drawer-tips">Entrée pour envoyer · Maj + Entrée pour aller à la ligne</small>
-      </aside>
-    </section>
-<dialog id="indicator-dialog" class="dc-sheet official-analysis-dialog">
-  <form id="indicator-form">
-    <div class="analysis-dialog-head"><div><span class="v3-history-label">EXPLORER UN INDICATEUR</span><h2 id="indicator-title">Indicateur</h2></div><button class="v3-button v3-icon" id="close-indicator" type="button" aria-label="Fermer">×</button></div>
-    <p>Choisis l’indicateur, son découpage et un filtre. Les calculs s’appliquent aux lignes du dataset actif et le code se met à jour avec la vue.</p>
-    <label for="indicator-metric">Indicateur</label><select id="indicator-metric"></select>
-    <label for="indicator-group">Comparer selon</label><select id="indicator-group"></select>
-    <label for="indicator-filter-column">Filtrer par (facultatif)</label><select id="indicator-filter-column"><option value="">Aucun filtre</option></select>
-    <label for="indicator-filter-value-select">Valeurs observées</label><select id="indicator-filter-value-select" disabled><option value="">Choisis une colonne d’abord</option></select>
-    <label for="indicator-filter-value">Valeur du filtre</label><input id="indicator-filter-value" maxlength="200" placeholder="Ex. une catégorie, une région…">
-    <p id="indicator-preview" class="analysis-preview"></p>
-    <pre id="indicator-preview-code" class="analysis-code-preview" hidden></pre>
-    <div class="dialog-actions"><button id="indicator-code" class="v3-button v3-secondary" type="button">&lt;/&gt; Voir le code</button><button class="v3-button v3-primary" type="submit">Appliquer à l’indicateur</button></div>
-  </form>
-</dialog>
+      <small id="drawer-tips" style="font-size:10.5px;color:var(--muted)">Entrée pour envoyer · Maj + Entrée pour aller à la ligne</small>
+    </form>
+  </aside>
 
-<dialog id="chart-dialog" class="dc-sheet official-analysis-dialog">
-  <form id="chart-form">
-    <div class="analysis-dialog-head"><div><span class="v3-history-label">VISUALISATION ADAPTÉE</span><h2>Créer un graphique</h2></div><button class="v3-button v3-icon" id="close-chart" type="button" aria-label="Fermer">×</button></div>
-    <p>Choisis une variable et un type de graphique. Le graphique et son code Python sont calculés à partir du dataset actif.</p>
-    <label for="chart-kind">Type de graphique souhaité</label><select id="chart-kind"><option value="bar">Barres</option><option value="line">Ligne</option><option value="area">Aire</option><option value="donut">Anneau</option><option value="pie">Camembert</option><option value="histogram">Histogramme</option><option value="scatter">Nuage de points</option><option value="adapté">Choisir le plus adapté</option></select>
-    <label id="chart-group-label" for="chart-group">Variable ou dimension à explorer</label><select id="chart-group"></select>
-    <label for="chart-metric">Mesure Y</label><select id="chart-metric"></select>
-    <label id="chart-x-label" for="chart-x-column" hidden>Mesure X · nuage de points</label><select id="chart-x-column" hidden></select>
-    <label for="chart-goal">Question analytique (facultatif)</label><textarea id="chart-goal" rows="3" maxlength="1000" placeholder="Ex. compare les ventes et le panier moyen selon les régions"></textarea>
-    <p id="chart-feedback" class="analysis-preview" role="status" hidden></p>
-    <pre id="chart-preview-code" class="analysis-code-preview" hidden></pre>
-    <div class="dialog-actions"><button id="chart-code" class="v3-button v3-secondary" type="button">Voir le code du graphique</button><button class="v3-button v3-primary" type="submit">Créer le graphique</button></div>
-  </form>
-</dialog>
-</div>
+  <!-- Dialogs -->
+  <dialog id="project-dialog" class="dc-sheet">
+    <form id="project-form">
+      <h2>Nouveau projet</h2>
+      <p>Créez un espace isolé pour regrouper vos datasets, analyses et rapports.</p>
+      <label for="project-name">Nom du projet</label>
+      <input id="project-name" name="name" required maxlength="120" placeholder="Ex. Observatoire des ventes 2026">
+      <div class="dialog-actions">
+        <button id="cancel-project" class="st-btn st-btn-secondary" type="button">Annuler</button>
+        <button class="st-btn st-btn-primary" type="submit">Créer le projet</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="version-history-dialog" class="dc-sheet">
+    <h2>Historique des versions du projet</h2>
+    <p>Choisir une version l’ouvre dans le workspace sans réimporter le fichier.</p>
+    <div class="st-table-scroll"><table class="quality-table"><thead><tr><th>Dataset</th><th>Type</th><th>Parent</th><th>Créée</th><th></th></tr></thead><tbody id="version-history-body"></tbody></table></div>
+    <div class="dialog-actions"><button id="close-version-history" class="st-btn st-btn-secondary" type="button">Fermer</button></div>
+  </dialog>
+
+  <dialog id="indicator-dialog" class="dc-sheet">
+    <form id="indicator-form">
+      <div class="analysis-dialog-head">
+        <div><span class="st-eyebrow st-eyebrow-primary">EXPLORER UN INDICATEUR</span><h2 id="indicator-title">Indicateur</h2></div>
+        <button class="st-btn st-btn-ghost v3-icon" id="close-indicator" type="button" aria-label="Fermer">×</button>
+      </div>
+      <p>Choisissez l’indicateur, son découpage et un filtre. Les calculs s’appliquent localement au dataset actif.</p>
+      <label for="indicator-metric">Indicateur</label><select id="indicator-metric"></select>
+      <label for="indicator-group">Comparer selon</label><select id="indicator-group"></select>
+      <label for="indicator-filter-column">Filtrer par (facultatif)</label><select id="indicator-filter-column"><option value="">Aucun filtre</option></select>
+      <label for="indicator-filter-value-select">Valeurs observées</label><select id="indicator-filter-value-select" disabled><option value="">Choisis une colonne d’abord</option></select>
+      <label for="indicator-filter-value">Valeur du filtre</label><input id="indicator-filter-value" maxlength="200" placeholder="Ex. une catégorie, une région…">
+      <p id="indicator-preview" class="analysis-preview"></p>
+      <pre id="indicator-preview-code" class="analysis-code-preview" hidden></pre>
+      <div class="dialog-actions">
+        <button id="indicator-code" class="st-btn st-btn-secondary" type="button">&lt;/&gt; Voir le code</button>
+        <button class="st-btn st-btn-primary" type="submit">Appliquer à l’indicateur</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="chart-dialog" class="dc-sheet">
+    <form id="chart-form">
+      <div class="analysis-dialog-head">
+        <div><span class="st-eyebrow st-eyebrow-primary">VISUALISATION ADAPTÉE</span><h2>Créer un graphique</h2></div>
+        <button class="st-btn st-btn-ghost v3-icon" id="close-chart" type="button" aria-label="Fermer">×</button>
+      </div>
+      <p>Choisissez une variable et un type de graphique. Le rendu SVG et son code Python sont calculés depuis le dataset actif.</p>
+      <label for="chart-kind">Type de graphique souhaité</label>
+      <select id="chart-kind">
+        <option value="bar">Barres</option>
+        <option value="line">Ligne</option>
+        <option value="area">Aire</option>
+        <option value="donut">Anneau</option>
+        <option value="pie">Camembert</option>
+        <option value="histogram">Histogramme</option>
+        <option value="scatter">Nuage de points</option>
+        <option value="adapté">Choisir le plus adapté</option>
+      </select>
+      <label id="chart-group-label" for="chart-group">Variable ou dimension à explorer</label><select id="chart-group"></select>
+      <label for="chart-metric">Mesure Y</label><select id="chart-metric"></select>
+      <label id="chart-x-label" for="chart-x-column" hidden>Mesure X · nuage de points</label><select id="chart-x-column" hidden></select>
+      <label for="chart-goal">Question analytique (facultatif)</label><textarea id="chart-goal" rows="2" maxlength="1000" placeholder="Ex. compare les ventes selon les régions"></textarea>
+      <p id="chart-feedback" class="analysis-preview" role="status" hidden></p>
+      <pre id="chart-preview-code" class="analysis-code-preview" hidden></pre>
+      <div class="dialog-actions">
+        <button id="chart-code" class="st-btn st-btn-secondary" type="button">Voir le code du graphique</button>
+        <button class="st-btn st-btn-primary" type="submit">Créer le graphique</button>
+      </div>
+    </form>
+  </dialog>
 </div>
 </body>
 </html>
