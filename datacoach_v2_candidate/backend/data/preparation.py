@@ -30,6 +30,7 @@ class DatasetPreparer:
         records = []
         for action in actions:
             before = len(rows)
+            changes = []
             if action.kind == "trim_text":
                 selected = set(action.columns or header)
                 unknown = selected.difference(header)
@@ -37,26 +38,34 @@ class DatasetPreparer:
                     raise ValueError("Une colonne de normalisation n’existe pas dans cette version.")
                 positions = {index for index, name in enumerate(header) if name in selected}
                 affected = 0
-                for row in rows:
+                for row_number, row in enumerate(rows, start=2):
                     for index in positions:
                         value = row[index]
                         trimmed = value.strip()
                         if trimmed != value:
                             row[index] = trimmed
                             affected += 1
+                            if len(changes) < 100:
+                                changes.append({"row_number": row_number, "column": header[index],
+                                                "before": value, "after": trimmed})
                 detail = f"Espaces en bordure retirés dans {affected} cellule(s)."
+                reason = "Uniformiser les valeurs textuelles en retirant les espaces au début et à la fin, sans modifier le contenu interne."
                 columns = [header[index] for index in sorted(positions)]
             else:
-                seen = set()
+                seen = {}
                 unique = []
-                for row in rows:
+                for row_number, row in enumerate(rows, start=2):
                     key = tuple(row)
                     if key not in seen:
-                        seen.add(key)
+                        seen[key] = row_number
                         unique.append(row)
+                    elif len(changes) < 100:
+                        changes.append({"row_number": row_number, "duplicate_of_row": seen[key],
+                                        "values": dict(zip(header[:12], row[:12]))})
                 rows = unique
                 affected = before - len(rows)
                 detail = f"{affected} ligne(s) strictement dupliquée(s) retirée(s)."
+                reason = "Éviter de compter plusieurs fois des lignes entièrement identiques ; les doublons partiels restent conservés."
                 columns = []
             records.append(PreparationRecord(
                 operation_id=uuid4().hex, actor_id=actor_id,
@@ -64,7 +73,7 @@ class DatasetPreparer:
                 kind=action.kind, columns=columns,
                 rows_before=before, rows_after=len(rows),
                 affected_cells=affected if action.kind == "trim_text" else 0,
-                detail=detail))
+                reason=reason, detail=detail, changes=changes))
 
         output = io.StringIO(newline="")
         writer = csv.writer(output, lineterminator="\n")

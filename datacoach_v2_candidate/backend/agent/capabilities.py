@@ -16,7 +16,7 @@ TOOL_SCHEMAS = [
             "additionalProperties": False}}},
     {"type": "function", "function": {
         "name": "execute_analysis",
-        "description": "Exécute une analyse sur le dataset actif. En Python, df est déjà un DataFrame contenant les données; pandas, numpy et scipy.stats sont disponibles. Utilise les colonnes de df, n’ouvre aucun fichier, et affecte le résultat à result ou affiche-le avec print. La liste charts est disponible pour les graphiques. Les filtres structurés sont appliqués avant le calcul. En SQL, interroge uniquement la table dataset par une seule requête SELECT ou WITH; aucun accès fichiers, tables système ou paramètres SQL nommés. Après une erreur, corrige le code selon son message.",
+        "description": "Exécute une analyse sur le dataset actif. En Python, df est déjà un DataFrame contenant les données; pandas, numpy et scipy.stats sont disponibles. Utilise les colonnes de df, n’ouvre aucun fichier, affecte les tableaux de bord à result, ajoute les indicateurs calculés à kpis et les graphiques calculés à charts. Ces deux listes existent déjà dans le worker. Les filtres structurés sont appliqués avant le calcul. En SQL, interroge uniquement la table dataset par une seule requête SELECT ou WITH; aucun accès fichiers, tables système ou paramètres SQL nommés. Après une erreur, corrige le code selon son message.",
         "parameters": {"type": "object", "properties": {
             "language": {"type": "string", "enum": ["python", "sql"]},
             "code": {"type": "string", "maxLength": 50000,

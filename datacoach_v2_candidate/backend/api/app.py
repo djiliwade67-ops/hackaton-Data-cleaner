@@ -1,10 +1,13 @@
 """API du parcours projets, import CSV et inspection des datasets."""
 
+import ipaddress
+import csv
+import io
 import os
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.staticfiles import StaticFiles
@@ -62,6 +65,21 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
     bearer = HTTPBearer(auto_error=False)
     connections = {}
     connection_lock = __import__("asyncio").Lock()
+    inspections = {}
+    inspection_lock = __import__("asyncio").Lock()
+
+    async def cached_inspection(payload: InspectRequest, user_id: str):
+        ref = payload.ref
+        key = (user_id, ref.project_id, ref.dataset_id, ref.version_id,
+               payload.include_samples, payload.sample_limit)
+        async with inspection_lock:
+            value = inspections.get(key)
+            if value is None:
+                value = await inspector.inspect(payload)
+                inspections[key] = value
+                while len(inspections) > 128:
+                    inspections.pop(next(iter(inspections)))
+            return value
 
     def current_user(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
         user_id = identity.authenticate(request)
@@ -88,6 +106,38 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         if not page.is_file():
             raise HTTPException(status_code=404, detail="Workspace absent.")
         return FileResponse(page)
+
+    @app.post("/api/session/local", include_in_schema=False)
+    def create_local_session(request: Request):
+        if os.getenv("DATACOACH_LOCAL_AUTH", "false").casefold() != "true":
+            raise HTTPException(status_code=404, detail="Session locale indisponible.")
+        peer = request.client.host if request.client else ""
+        try:
+            is_loopback = ipaddress.ip_address(peer).is_loopback
+        except ValueError:
+            is_loopback = False
+        if not is_loopback:
+            raise HTTPException(status_code=403, detail="Session locale réservée à cet ordinateur.")
+        origin = request.headers.get("origin", "")
+        if origin and origin not in getattr(identity, "allowed_origins", set()):
+            raise HTTPException(status_code=403, detail="Origine de session refusée.")
+        token = os.getenv("DATACOACH_LOCAL_TOKEN", "")
+        if not isinstance(identity, TokenIdentityProvider) \
+                or identity.authenticate_token(token) != "local-owner":
+            raise HTTPException(status_code=503, detail="La session locale n’est pas configurée.")
+        response = Response(content='{"ready":true}', media_type="application/json")
+        response.set_cookie("datacoach_session", token, httponly=True,
+                            secure=os.getenv("DATACOACH_COOKIE_SECURE", "true").casefold() == "true",
+                            samesite="strict", max_age=86400, path="/")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/api/session/logout", include_in_schema=False)
+    def logout_session():
+        response = Response(content='{"ready":true}', media_type="application/json")
+        response.delete_cookie("datacoach_session", path="/", samesite="strict")
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     vendor = root / "frontend" / "vendor"
     if vendor.is_dir():
@@ -172,7 +222,7 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         if not store.authorize(user_id, payload.ref):
             raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
         try:
-            return await inspector.inspect(payload)
+            return await cached_inspection(payload, user_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
 
@@ -183,9 +233,44 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         if not store.authorize(user_id, ref):
             raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
         try:
-            return await inspector.inspect(InspectRequest(ref=ref))
+            return await cached_inspection(InspectRequest(ref=ref), user_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/facets")
+    def dataset_facets(project_id: str, dataset_id: str, version_id: str,
+                       column: str = Query(min_length=1, max_length=200),
+                       limit: int = Query(default=100, ge=1, le=100),
+                       user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        try:
+            content = store.get_dataset(ref)["content"].decode("utf-8-sig")
+            rows = csv.reader(io.StringIO(content, newline=""))
+            headers = next(rows)
+        except (KeyError, StopIteration, UnicodeDecodeError) as exc:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable ou illisible.") from exc
+        if column not in headers:
+            raise HTTPException(status_code=400, detail="Colonne absente du dataset.")
+        position = headers.index(column)
+        counts = {}
+        truncated = False
+        for row in rows:
+            if len(row) <= position:
+                continue
+            value = row[position]
+            if not value.strip():
+                continue
+            if value in counts:
+                counts[value] += 1
+            elif len(counts) < limit:
+                counts[value] = 1
+            else:
+                truncated = True
+        return {"column": column, "values": [{"value": value, "count": count}
+                                                for value, count in counts.items()],
+                "truncated": truncated}
 
     @app.post("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/prepare",
               status_code=201)
@@ -232,6 +317,8 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
     def create_websocket_session(request: Request, user_id: str = Depends(current_user)):
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
         if scheme.casefold() != "bearer" or not token:
+            token = request.cookies.get("datacoach_session", "")
+        if not token:
             raise HTTPException(status_code=401, detail="Authentification requise.")
         response = Response(content='{"ready":true}', media_type="application/json")
         response.set_cookie("datacoach_session", token.strip(), httponly=True,
@@ -307,7 +394,7 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         except ModelGatewayError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         try:
-            inspection = await inspector.inspect(InspectRequest(ref=ref))
+            inspection = await cached_inspection(InspectRequest(ref=ref), user_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
         memory = store.load(ref.project_id, ref.dataset_id)
@@ -319,7 +406,12 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         async def execute(request):
             return await connection["broker"].execute(request)
 
-        capabilities = CapabilitySet(ref, inspector.inspect, execute)
+        async def inspect_cached(request):
+            if request.ref == ref:
+                return inspection
+            return await cached_inspection(request, user_id)
+
+        capabilities = CapabilitySet(ref, inspect_cached, execute)
         response = await Orchestrator(gateway, capabilities, memory).run(
             payload.question, inspection)
         store.save(memory)
@@ -335,6 +427,7 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
     app.state.inspector = inspector
     app.state.preparer = preparer
     app.state.connections = connections
+    app.state.inspections = inspections
     return app
 
 

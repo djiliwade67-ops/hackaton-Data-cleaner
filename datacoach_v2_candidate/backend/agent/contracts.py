@@ -43,7 +43,8 @@ class ExecutionResult(Contract):
     units: dict[str, str] = Field(default_factory=dict)
     exclusions: list[dict[str, Any]] = Field(default_factory=list)
     results: Any = None
-    charts: list[dict[str, Any]] = Field(default_factory=list)
+    charts: list[dict[str, Any]] = Field(default_factory=list, max_length=12)
+    kpis: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
     warnings: list[str] = Field(default_factory=list)
     duration_ms: int = Field(default=0, ge=0)
     resources: dict[str, Any] = Field(default_factory=dict)

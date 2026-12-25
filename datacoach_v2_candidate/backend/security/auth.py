@@ -66,10 +66,16 @@ class TokenIdentityProvider:
                 user_id = candidate
         return user_id
 
+    def authenticate_token(self, token: str | None):
+        """Valide un jeton serveur pour le bootstrap de session locale."""
+        return self._user(token)
+
     def authenticate(self, request):
         value = request.headers.get("authorization", "")
         scheme, _, token = value.partition(" ")
-        return self._user(token.strip()) if scheme.casefold() == "bearer" else None
+        if scheme.casefold() == "bearer" and token.strip():
+            return self._user(token.strip())
+        return self._user(request.cookies.get("datacoach_session"))
 
     def authenticate_ws(self, websocket):
         # Refuse le cross-site WebSocket; le token reste en cookie, jamais en URL.

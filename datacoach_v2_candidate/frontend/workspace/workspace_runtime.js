@@ -1,9 +1,9 @@
 /** Assemble le canal API et les runners navigateur sans clés fournisseur. */
-import { BrowserExecutionClient } from "../execution/execution_channel.js?v=20261224-2";
+import { BrowserExecutionClient } from "../execution/execution_channel.js?v=20261224-4";
 import { DuckDbWasmSessionFactory } from "../execution/duckdb_wasm_session.js?v=20261224-2";
-import { PyodideRunner } from "../execution/pyodide_runner.js?v=20261224-3";
-import { SqlRunner } from "../execution/sql_runner.js?v=20261224-2";
-import { WorkspaceApiClient } from "./api_client.js";
+import { PyodideRunner } from "../execution/pyodide_runner.js?v=20261225-1";
+import { SqlRunner } from "../execution/sql_runner.js?v=20261224-3";
+import { WorkspaceApiClient } from "./api_client.js?v=20261224-4";
 
 export async function createWorkspaceRuntime({ api, ref, pyodide = {}, duckdb = {} }) {
   if (!(api instanceof WorkspaceApiClient)) {
@@ -14,9 +14,10 @@ export async function createWorkspaceRuntime({ api, ref, pyodide = {}, duckdb = 
   }
   await api.prepareWebSocketSession();
   const socket = api.openWorkspace(ref);
+  const runner = new PyodideRunner(pyodide);
   const execution = new BrowserExecutionClient({
     transport: socket,
-    runner: new PyodideRunner(pyodide),
+    runner,
     sqlRunner: new SqlRunner({
       createSession: () => new DuckDbWasmSessionFactory(duckdb).createSession(),
     }),
@@ -37,6 +38,7 @@ export async function createWorkspaceRuntime({ api, ref, pyodide = {}, duckdb = 
     execution,
     close() {
       execution.stop();
+      runner.close();
       socket.close(1000, "Workspace fermé");
     },
   };

@@ -1,4 +1,4 @@
-/** HTTP et WebSocket API; le token d’application est injecté depuis la session. */
+/** HTTP et WebSocket API; la session HTTP peut venir d’un bearer ou du cookie local HttpOnly. */
 export class WorkspaceApiClient {
   constructor({ baseUrl = "", getAccessToken }) {
     if (typeof getAccessToken !== "function") {
@@ -14,9 +14,8 @@ export class WorkspaceApiClient {
 
   async request(path, options = {}) {
     const token = await this.getAccessToken();
-    if (!token) throw new Error("Session expirée; reconnecte-toi à l’application.");
     const headers = new Headers(options.headers || {});
-    headers.set("Authorization", `Bearer ${token}`);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
     const response = await fetch(new URL(path, `${this.baseUrl}/`), {
       ...options, headers, credentials: "same-origin", cache: "no-store",
     });
@@ -77,6 +76,12 @@ export class WorkspaceApiClient {
     return content;
   }
 
+  async getDatasetSource(ref) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/source`;
+    return (await this.request(path)).blob();
+  }
+
   async prepareWebSocketSession() {
     return (await this.request("/api/session/websocket", { method: "POST" })).json();
   }
@@ -91,6 +96,13 @@ export class WorkspaceApiClient {
   async getProfile(ref) {
     const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
       `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/profile`;
+    return (await (await this.request(path)).json());
+  }
+
+  async getFacets(ref, column, limit = 100) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/facets` +
+      `?column=${encodeURIComponent(column)}&limit=${encodeURIComponent(limit)}`;
     return (await (await this.request(path)).json());
   }
 

@@ -1,7 +1,7 @@
 /** Exécute une analyse dans un Web Worker Pyodide éphémère. */
 export class PyodideRunner {
   constructor({
-    workerUrl = new URL("./pyodide_worker.js?v=20261224-3", import.meta.url),
+    workerUrl = new URL("./pyodide_worker.js?v=20261224-6", import.meta.url),
     pyodideBaseUrl = "/vendor/pyodide/314.0.8/full/",
     maxMemoryBytes = 512 * 1024 * 1024,
     timeoutMs = 20_000,
@@ -14,6 +14,22 @@ export class PyodideRunner {
     this.timeoutMs = timeoutMs;
     this.maxDatasetBytes = maxDatasetBytes;
     this.maxOutputBytes = maxOutputBytes;
+  }
+
+  spawn() {
+    const worker = new Worker(this.workerUrl, { type: "module", name: "datacoach-pyodide" });
+    const state = { ready: false };
+    worker.addEventListener("message", ({ data }) => { if (data?.type === "ready") state.ready = true; });
+    worker.addEventListener("error", () => { if (this.spare?.worker === worker) this.spare = null; });
+    worker.postMessage({ type: "init", pyodideBaseUrl: this.pyodideBaseUrl,
+                         maxMemoryBytes: this.maxMemoryBytes });
+    return { worker, state };
+  }
+
+  close() {
+    this.closed = true;
+    this.spare?.worker.terminate();
+    this.spare = null;
   }
 
   async run({ operation_id, ref, language = "python", code, csvText, parameters = {}, filters = [],
@@ -34,7 +50,9 @@ export class PyodideRunner {
     if (typeof csvText !== "string" || new TextEncoder().encode(csvText).byteLength > this.maxDatasetBytes) {
       throw new RangeError("Dataset trop volumineux pour l’exécution navigateur.");
     }
-    const worker = new Worker(this.workerUrl, { type: "module", name: "datacoach-pyodide" });
+    // Un worker neuf par calcul, mais préchargé à l’avance.
+    const { worker, state } = this.spare || this.spawn();
+    this.spare = null;
     const operationId = operation_id || crypto.randomUUID();
     const started = performance.now();
     const codeHash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
@@ -44,10 +62,11 @@ export class PyodideRunner {
       const finish = (callback, value) => {
         clearTimeout(timer);
         worker.terminate();
+        if (!this.closed) this.spare = this.spawn();
         callback(value);
       };
       const failure = (errorCode, message) => ({
-        operation_id: operationId, ref, language: "python", status: "failed", results: null, charts: [],
+        operation_id: operationId, ref, language: "python", status: "failed", results: null, charts: [], kpis: [],
         filters, exclusions: [], warnings: [], code, code_sha256: codeSha256,
         parameters, units: {}, duration_ms: Math.max(0, Math.round(performance.now() - started)),
         resources: { wasm_memory_limit_bytes: this.maxMemoryBytes,
@@ -77,6 +96,7 @@ export class PyodideRunner {
           status: data.status,
           results: data.results ?? null,
           charts: data.charts ?? [],
+          kpis: data.kpis ?? [],
           filters: data.filters ?? [],
           exclusions: data.exclusions ?? [],
           warnings: data.warnings ?? [],
@@ -91,8 +111,7 @@ export class PyodideRunner {
           error: data.error ?? null,
         });
       };
-      worker.postMessage({ type: "init", pyodideBaseUrl: this.pyodideBaseUrl,
-                           maxMemoryBytes: this.maxMemoryBytes });
+      if (state.ready) worker.onmessage({ data: { type: "ready" } });
     });
   }
 }

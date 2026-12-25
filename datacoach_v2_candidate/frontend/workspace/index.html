@@ -2,13 +2,16 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>DataCoach · Espace d’analyse</title>
   <link rel="stylesheet" href="/frontend/css/app.css?v=20261224-2">
-  <link rel="stylesheet" href="/frontend/visualization/chart.css">
-  <link rel="stylesheet" href="/frontend/workspace/official.css?v=20261224-5">
-  <script type="module" src="/frontend/workspace/workspace.js?v=20261224-5"></script>
+  <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261224-4">
+  <link rel="stylesheet" href="/frontend/workspace/official.css?v=20261224-17">
+  <script type="module" src="/frontend/workspace/workspace.js?v=20261225-4"></script>
+  <script type="module" src="/frontend/workspace/analyse.js?v=2"></script>
+  <link rel="stylesheet" href="/frontend/workspace/app-shell.css?v=3">
+  <script type="module" src="/frontend/workspace/app-shell.js?v=1"></script>
 </head>
 <body>
 <div id="dc-v3" data-theme="light" data-view="chat">
@@ -21,7 +24,6 @@
         <span id="mode" class="mode-label">Gemini · Flash-Lite</span>
         <a class="v3-button v3-secondary" href="/docs">API</a>
         <button id="theme-button" class="v3-button v3-secondary" type="button">Thème sombre</button>
-        <button id="login-button" class="v3-button v3-primary" type="button">Connexion</button>
         <button id="logout-button" class="v3-button v3-secondary" type="button" hidden>Déconnexion</button>
         <button id="new-analysis" class="v3-button v3-secondary" type="button" hidden>Nouvelle analyse</button>
       </div>
@@ -61,13 +63,9 @@
 
           <section id="auth-card" class="v3-panel official-auth">
             <span class="v3-history-label">SESSION LOCALE</span>
-            <h2>Connecter votre espace</h2>
-            <p>Collez le jeton local une fois. La session est restaurée automatiquement sur ce navigateur.</p>
-            <form id="auth-form">
-              <label for="access-token">Jeton d’accès</label>
-              <input id="access-token" type="password" autocomplete="off" required minlength="32" placeholder="Jeton local">
-              <button class="v3-button v3-primary" type="submit">Ouvrir le workspace</button>
-            </form>
+            <h2 id="auth-title">Connexion à votre espace</h2>
+            <p id="auth-status" role="status" aria-live="polite">Ouverture automatique de votre espace sécurisé…</p>
+            <button id="retry-session" class="v3-button v3-secondary" type="button" hidden>Réessayer</button>
           </section>
 
           <div id="starter-actions" class="v5-starter-grid live-starters" hidden>
@@ -111,6 +109,12 @@
               <button type="submit" id="home-send" class="v3-button v3-primary v5-send" disabled>Envoyer</button>
             </div>
           </form>
+          <div id="starter-questions" class="starter-questions" aria-label="Questions suggérées" hidden>
+            <span>Pour commencer</span>
+            <button type="button" data-prompt="Fais une première lecture de ce dataset et résume les tendances principales.">Première lecture</button>
+            <button type="button" data-prompt="Repère les anomalies et explique leur impact sur les indicateurs.">Vérifier les anomalies</button>
+            <button type="button" data-prompt="Compare les résultats selon les principales catégories disponibles.">Comparer les résultats</button>
+          </div>
           <p class="v3-disclaimer">Les calculs Python et SQL s’exécutent localement. Les questions et agrégats utiles sont envoyés à Gemini.</p>
         </div>
       </main>
@@ -142,12 +146,14 @@
             </div>
             <div class="v3-head-actions">
               <button id="back-chat" class="v3-button v3-secondary" type="button">Conversation</button>
+              <button id="add-chart" class="v3-button v3-secondary" type="button">+ Créer un graphique</button>
               <button id="print-report" class="v3-button v3-primary" type="button">Imprimer / PDF</button>
             </div>
           </div>
+          <div class="dashboard-source-strip"><span id="dashboard-source-type" class="dashboard-file-type">CSV</span><div><strong id="dashboard-source-name">Dataset actif</strong><small>Version source conservée · résultats issus des calculs exécutés</small></div><span class="dashboard-source-ready">● Prêt à explorer</span></div>
           <nav class="v3-tabs" aria-label="Sections du tableau de bord">
-            <button data-tab="overview" aria-current="page" type="button">Synthèse</button>
-            <button data-tab="quality" type="button">Qualité des données</button>
+            <button data-tab="overview" aria-current="page" type="button">Tableau de bord</button>
+            <button data-tab="quality" type="button">Données</button>
             <button data-tab="report" type="button">Rapport</button>
           </nav>
 
@@ -156,9 +162,36 @@
               <div><span id="dashboard-state-dot" class="v4-state-dot"></span><strong id="quality-state">Analyse en cours</strong></div>
               <span id="dashboard-meta"></span>
             </div>
-            <section id="dashboard-summary" class="v3-panel dashboard-summary"></section>
+            <div id="dashboard-filter-view" class="dashboard-filter-view" hidden>
+              <span id="dashboard-filter-label"></span>
+              <button id="clear-dashboard-filter" class="v3-button v3-ghost" type="button">Effacer le filtre ×</button>
+            </div>
+            <div id="suspect-compare" class="suspect-compare" hidden>
+              <div><strong>Comparer les lignes signalées</strong><small id="suspect-compare-summary"></small></div>
+              <div class="suspect-compare-actions">
+                <button id="include-suspects" class="v3-button v3-secondary" type="button">Toutes les lignes</button>
+                <button id="exclude-suspects" class="v3-button v3-secondary" type="button">Sans les suspectes</button>
+              </div>
+            </div>
             <div id="dashboard-kpis" class="v4-score-grid"></div>
-            <div id="dashboard-charts" class="insight-grid"></div>
+            <div class="dashboard-overview-grid">
+              <section class="dashboard-main-column" aria-label="Graphiques de l’analyse">
+                <div class="dashboard-chart-toolbar" aria-label="Réglages du graphique">
+                  <label id="dashboard-chart-group-label" for="dashboard-chart-group">Découper par</label><select id="dashboard-chart-group"></select>
+                  <label for="dashboard-chart-metric">Mesure</label><select id="dashboard-chart-metric"></select>
+                  <label for="dashboard-chart-kind">Graphique</label><select id="dashboard-chart-kind"><option value="bar">Barres</option><option value="line">Ligne</option><option value="area">Aire</option><option value="donut">Anneau</option><option value="pie">Camembert</option><option value="histogram">Histogramme</option><option value="scatter">Nuage de points</option></select>
+                  <button id="dashboard-chart-code" class="v3-button v3-ghost" type="button">&lt;/&gt; Code</button>
+                  <button id="dashboard-last-action-code" class="v3-button v3-ghost" type="button">Code de la dernière action agent</button>
+                </div>
+                <div id="dashboard-main-chart"></div>
+              </section>
+              <aside class="dashboard-side-stack">
+                <section id="dashboard-summary" class="v3-panel dashboard-summary"></section>
+                <section class="v3-panel dashboard-side-card"><div class="dashboard-side-heading"><h2>Lignes à vérifier</h2><span id="dashboard-issue-count"></span></div><ul id="dashboard-issues" class="dashboard-issues"></ul></section>
+                <section class="v3-panel dashboard-side-card"><h2>Essayez une question</h2><button class="dashboard-prompt" type="button" data-dashboard-prompt="Compare les résultats par région et explique les limites.">Comparer par région <span>→</span></button><button class="dashboard-prompt" type="button" data-dashboard-prompt="Montre l’évolution dans le temps et le code du graphique.">Voir la tendance dans le temps <span>→</span></button><button class="dashboard-prompt" type="button" data-dashboard-prompt="Repère les anomalies et précise leur effet sur les indicateurs.">Vérifier les anomalies <span>→</span></button></section>
+              </aside>
+            </div>
+            <div id="dashboard-mini-charts" class="dashboard-mini-charts"></div>
             <details id="dashboard-evidence" class="dc-more" hidden>
               <summary>Voir les calculs et les preuves</summary>
               <div id="dashboard-evidence-content"></div>
@@ -166,9 +199,24 @@
           </section>
 
           <section data-panel="quality" hidden>
-            <div class="v3-quality-header"><div><h2>Qualité des données</h2><p>Profil agrégé du dataset sélectionné. Les lignes ne sont pas affichées.</p></div></div>
+            <div class="v3-quality-header"><div><h2>Données et qualité</h2><p>Extrait de la version active, profil, changements de nettoyage et raisons documentées.</p></div><div class="quality-actions"><button id="analyze-prepared-version" class="v3-button v3-primary" type="button" hidden>Analyser cette version</button><button id="quality-download-current" class="v3-button v3-secondary" type="button">Télécharger la version active</button><button id="quality-download-source" class="v3-button v3-secondary" type="button">Télécharger la source originale</button></div></div>
+            <section class="v3-panel v3-review" id="filtered-data-preview">
+              <div class="dashboard-side-heading"><div><h2>Aperçu des données après filtres</h2><p id="filtered-data-summary" class="v4-score-meta">Toutes les lignes de la version active.</p></div></div>
+              <div class="scroll"><table class="quality-table"><thead id="filtered-data-head"></thead><tbody id="filtered-data-body"></tbody></table></div>
+              <p id="filtered-data-empty" class="v4-score-meta" hidden></p>
+            </section>
+            <section id="preparation-history" class="v3-panel v3-review" hidden>
+              <h2>Historique du nettoyage</h2>
+              <p id="preparation-history-context" class="v4-score-meta"></p>
+              <div id="preparation-history-content"></div>
+            </section>
             <p id="quality-version" class="v4-score-meta"></p>
             <div id="quality-kpis"></div>
+            <section class="v3-panel v3-review">
+              <div class="dashboard-side-heading"><h2>Lignes signalées</h2><span id="suspect-row-count"></span></div>
+              <p id="suspect-row-summary" class="v4-score-meta"></p>
+              <div class="scroll"><table class="quality-table"><thead><tr><th>Ligne</th><th>Signalement</th><th>Valeurs concernées</th></tr></thead><tbody id="suspect-table-body"></tbody></table></div>
+            </section>
             <section class="v3-panel v3-review">
               <h2>Points à vérifier</h2>
               <ul id="quality-issues" class="quality-issue-list"></ul>
@@ -193,6 +241,11 @@
               <header class="v5-report-cover"><div class="v5-report-brand"><strong>DataCoach</strong><span class="v5-report-status">Aide à la décision</span></div><h1 id="report-title"></h1><p id="report-file"></p></header>
               <div class="v5-report-body">
                 <section class="brief-intro"><h2>En bref</h2><div id="report-summary" class="markdown-content"></div></section>
+                <section class="brief-trust"><h2>Périmètre et filtres</h2><p id="report-scope"></p></section>
+                <section class="brief-trust"><h2>Indicateurs du dashboard</h2><div id="report-kpis" class="report-kpis"></div></section>
+                <section class="brief-trust"><h2>Graphiques de la vue courante</h2><div id="report-charts" class="report-charts"></div></section>
+                <section class="brief-trust"><h2>Profil du dataset</h2><p id="report-profile-summary"></p><ul id="report-profile-columns"></ul></section>
+                <section id="report-cleaning-history" class="brief-trust" hidden><h2>Nettoyage et provenance</h2><div id="report-cleaning-content"></div></section>
                 <section class="brief-trust"><h2>Preuves et calculs</h2><div id="report-evidence"></div></section>
                 <section class="brief-trust"><h2>Limites et avertissements</h2><ul id="report-warnings"></ul></section>
               </div>
@@ -203,13 +256,42 @@
       <div class="v3-fab-row"><button id="open-drawer" class="v3-fab" type="button" aria-label="Ouvrir le chat flottant" aria-controls="drawer" aria-expanded="false">Chat</button></div>
       <aside id="drawer" class="v3-drawer v5-drawer" hidden aria-label="Conversation DataCoach" role="dialog">
         <header class="v3-drawer-header"><div class="v3-brand"><span class="v3-logo" aria-hidden="true">D</span><div><strong>DataCoach</strong><small>Assistant d’analyse</small></div></div><button id="close-drawer" class="v3-button v3-secondary" type="button" aria-label="Fermer le chat">Fermer</button></header>
-        <div class="v5-drawer-context"><span id="drawer-type" class="v3-file-icon" aria-hidden="true">CSV</span><div><strong id="drawer-file"></strong><small>Dataset actif · WebAssembly local</small></div></div>
+        <div class="v5-drawer-context"><span id="drawer-type" class="v3-file-icon" aria-hidden="true">CSV</span><div><strong id="drawer-file"></strong><small id="drawer-context-detail">Dataset actif · calculs locaux</small></div></div>
         <div id="drawer-thread" class="v3-thread v5-thread" aria-live="polite"></div>
         <form id="drawer-form" class="v3-composer v5-composer"><textarea id="drawer-input" aria-label="Question de suivi" rows="2" maxlength="6000" placeholder="Interroger les résultats…"></textarea><div class="v3-composer-tools"><button type="submit" id="drawer-send" class="v3-button v3-primary" aria-label="Envoyer">Envoyer</button></div></form>
         <small id="drawer-tips">Entrée pour envoyer · Maj + Entrée pour aller à la ligne</small>
       </aside>
     </section>
-  </div>
+<dialog id="indicator-dialog" class="dc-sheet official-analysis-dialog">
+  <form id="indicator-form">
+    <div class="analysis-dialog-head"><div><span class="v3-history-label">EXPLORER UN INDICATEUR</span><h2 id="indicator-title">Indicateur</h2></div><button class="v3-button v3-icon" id="close-indicator" type="button" aria-label="Fermer">×</button></div>
+    <p>Choisis l’indicateur, son découpage et un filtre. Les calculs s’appliquent aux lignes du dataset actif et le code se met à jour avec la vue.</p>
+    <label for="indicator-metric">Indicateur</label><select id="indicator-metric"></select>
+    <label for="indicator-group">Comparer selon</label><select id="indicator-group"></select>
+    <label for="indicator-filter-column">Filtrer par (facultatif)</label><select id="indicator-filter-column"><option value="">Aucun filtre</option></select>
+    <label for="indicator-filter-value-select">Valeurs observées</label><select id="indicator-filter-value-select" disabled><option value="">Choisis une colonne d’abord</option></select>
+    <label for="indicator-filter-value">Valeur du filtre</label><input id="indicator-filter-value" maxlength="200" placeholder="Ex. une catégorie, une région…">
+    <p id="indicator-preview" class="analysis-preview"></p>
+    <pre id="indicator-preview-code" class="analysis-code-preview" hidden></pre>
+    <div class="dialog-actions"><button id="indicator-code" class="v3-button v3-secondary" type="button">&lt;/&gt; Voir le code</button><button class="v3-button v3-primary" type="submit">Appliquer à l’indicateur</button></div>
+  </form>
+</dialog>
+
+<dialog id="chart-dialog" class="dc-sheet official-analysis-dialog">
+  <form id="chart-form">
+    <div class="analysis-dialog-head"><div><span class="v3-history-label">VISUALISATION ADAPTÉE</span><h2>Créer un graphique</h2></div><button class="v3-button v3-icon" id="close-chart" type="button" aria-label="Fermer">×</button></div>
+    <p>Choisis une variable et un type de graphique. Le graphique et son code Python sont calculés à partir du dataset actif.</p>
+    <label for="chart-kind">Type de graphique souhaité</label><select id="chart-kind"><option value="bar">Barres</option><option value="line">Ligne</option><option value="area">Aire</option><option value="donut">Anneau</option><option value="pie">Camembert</option><option value="histogram">Histogramme</option><option value="scatter">Nuage de points</option><option value="adapté">Choisir le plus adapté</option></select>
+    <label id="chart-group-label" for="chart-group">Variable ou dimension à explorer</label><select id="chart-group"></select>
+    <label for="chart-metric">Mesure Y</label><select id="chart-metric"></select>
+    <label id="chart-x-label" for="chart-x-column" hidden>Mesure X · nuage de points</label><select id="chart-x-column" hidden></select>
+    <label for="chart-goal">Question analytique (facultatif)</label><textarea id="chart-goal" rows="3" maxlength="1000" placeholder="Ex. compare les ventes et le panier moyen selon les régions"></textarea>
+    <p id="chart-feedback" class="analysis-preview" role="status" hidden></p>
+    <pre id="chart-preview-code" class="analysis-code-preview" hidden></pre>
+    <div class="dialog-actions"><button id="chart-code" class="v3-button v3-secondary" type="button">Voir le code du graphique</button><button class="v3-button v3-primary" type="submit">Créer le graphique</button></div>
+  </form>
+</dialog>
+</div>
 </div>
 </body>
 </html>

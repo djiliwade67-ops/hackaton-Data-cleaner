@@ -5,6 +5,7 @@ import csv
 import hashlib
 import io
 import math
+import random
 import re
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ from uuid import uuid4
 
 from .contracts import DatasetRef, InspectRequest, Inspection, InspectedColumn
 from .parsers.excel import canonicalize_excel, list_sheet_names
-from .quality import inspect_quality
+from .quality import inspect_quality, is_date_column, parse_date_value
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 MAX_ROWS = 1_000_000
@@ -80,25 +81,40 @@ def inferred_type(values: list[str]):
     numeric = []
     for value in present:
         try:
-            number = float(value.replace(" ", "").replace(",", "."))
+            number = parse_number(value)
             if not math.isfinite(number):
                 raise ValueError
             numeric.append(number)
         except ValueError:
-            numeric = []
-            break
-    if numeric:
+            continue
+    if numeric and len(numeric) / len(present) >= 0.8:
         return "integer" if all(float(value).is_integer() for value in numeric) else "number"
-    if all(re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:[T ].*)?", value) for value in present):
+    date_count = sum(parse_date_value(value) is not None for value in present)
+    if date_count and date_count / len(present) >= 0.8:
         return "datetime"
     return "string"
+
+
+def parse_number(value: str):
+    normalized = value.strip().replace(" ", "").replace(",", ".")
+    if not normalized:
+        raise ValueError("empty number")
+    return float(normalized)
+
+
+def quantile(sorted_values: list[float], fraction: float):
+    position = (len(sorted_values) - 1) * fraction
+    lower = int(position)
+    upper = min(lower + 1, len(sorted_values) - 1)
+    weight = position - lower
+    return sorted_values[lower] * (1 - weight) + sorted_values[upper] * weight
 
 
 def semantic_role(name: str, physical_type: str):
     key = re.sub(r"[^a-z0-9]+", "_", name.casefold()).strip("_")
     if re.search(r"(^|_)(id|uuid|code|key)($|_)", key):
         return "identifier"
-    if re.search(r"date|time|period|year|month", key) or physical_type == "datetime":
+    if is_date_column(name) or physical_type == "datetime":
         return "time"
     if re.search(r"amount|price|cost|revenue|sales|profit|salary|value|total", key):
         return "measure"
@@ -165,7 +181,7 @@ class DatasetInspector:
     def _inspect_sync(self, request: InspectRequest):
         if not request.include_samples:
             saved = self.store.get_inspection(request.ref)
-            if saved is not None:
+            if saved is not None and saved.get("quality_version") == 2:
                 return saved
         stored = self.store.get_dataset(request.ref)
         text = stored["content"].decode("utf-8")
@@ -181,9 +197,17 @@ class DatasetInspector:
             for key in headers:
                 type_probe[key].append(row.get(key) or "")
         types = {name: inferred_type(cells) for name, cells in type_probe.items()}
-        summaries = {name: {"missing": 0, "distinct": set(), "distinct_capped": False,
+        date_candidates = {name for name in headers if is_date_column(name) or types[name] == "datetime"}
+        numeric_candidates = {name for name in headers if types[name] in {"integer", "number"}
+                              and semantic_role(name, types[name]) != "identifier"
+                              and name not in date_candidates}
+        summaries = {name: {"missing": 0, "present": 0, "distinct": set(), "distinct_capped": False,
                             "minimum": None, "maximum": None, "sum": 0.0,
-                            "numeric_count": 0} for name in headers}
+                            "numeric_count": 0, "numeric_invalid": 0, "integer_only": True,
+                            "numeric_sample": [], "numeric_seen": 0, "date_valid": 0,
+                            "date_invalid": 0} for name in headers}
+        sample_rng = random.Random(20261224)
+        numeric_sample_limit = 10_000
         row_count = 0
         for row in csv.DictReader(io.StringIO(text, newline="")):
             row_count += 1
@@ -193,30 +217,107 @@ class DatasetInspector:
                 if value.casefold() in NULLS:
                     state["missing"] += 1
                     continue
+                state["present"] += 1
                 if len(state["distinct"]) < 2000:
                     state["distinct"].add(value)
                 elif value not in state["distinct"]:
                     state["distinct_capped"] = True
-                if types[name] in {"integer", "number"}:
+                if name in date_candidates:
+                    if parse_date_value(value) is None:
+                        state["date_invalid"] += 1
+                    else:
+                        state["date_valid"] += 1
+                if name in numeric_candidates:
                     try:
-                        number = float(value.replace(" ", "").replace(",", "."))
+                        number = parse_number(value)
                     except ValueError:
-                        types[name] = "string"
-                        state["numeric_count"] = 0
+                        state["numeric_invalid"] += 1
                         continue
                     if not math.isfinite(number):
-                        types[name] = "string"
-                        state["numeric_count"] = 0
+                        state["numeric_invalid"] += 1
                         continue
                     state["minimum"] = number if state["minimum"] is None else min(state["minimum"], number)
                     state["maximum"] = number if state["maximum"] is None else max(state["maximum"], number)
                     state["sum"] += number
                     state["numeric_count"] += 1
+                    state["integer_only"] = state["integer_only"] and number.is_integer()
+                    state["numeric_seen"] += 1
+                    if len(state["numeric_sample"]) < numeric_sample_limit:
+                        state["numeric_sample"].append(number)
+                    else:
+                        sample_index = sample_rng.randrange(state["numeric_seen"])
+                        if sample_index < numeric_sample_limit:
+                            state["numeric_sample"][sample_index] = number
+
+        outlier_bounds = {}
+        for name in numeric_candidates:
+            state = summaries[name]
+            values = sorted(state["numeric_sample"])
+            if len(values) >= 8:
+                q1, q3 = quantile(values, 0.25), quantile(values, 0.75)
+                spread = q3 - q1
+                outlier_bounds[name] = {"lower": q1 - 1.5 * spread, "upper": q3 + 1.5 * spread,
+                                        "q1": q1, "q3": q3}
+
+        suspect_rows, suspect_count = [], 0
+        for row_number, row in enumerate(csv.DictReader(io.StringIO(text, newline="")), start=2):
+            reasons, values = [], {}
+            for name in headers:
+                raw_value = (row.get(name) or "").strip()
+                missing = raw_value.casefold() in NULLS
+                if missing:
+                    summaries[name]["missing_row_count"] = summaries[name].get("missing_row_count", 0) + 1
+                    reasons.append(f"{name}: valeur manquante")
+                    values[name] = "(manquant)"
+                    continue
+                if name in date_candidates and parse_date_value(raw_value) is None:
+                    reasons.append(f"{name}: date invalide")
+                    values[name] = raw_value[:120]
+                if name in numeric_candidates:
+                    try:
+                        number = parse_number(raw_value)
+                    except ValueError:
+                        reasons.append(f"{name}: valeur numérique invalide")
+                        values[name] = raw_value[:120]
+                        continue
+                    if not math.isfinite(number):
+                        reasons.append(f"{name}: valeur numérique invalide")
+                        values[name] = raw_value[:120]
+                        continue
+                    bounds = outlier_bounds.get(name)
+                    if bounds and (number < bounds["lower"] or number > bounds["upper"]):
+                        summaries[name]["outlier_count"] = summaries[name].get("outlier_count", 0) + 1
+                        reasons.append(f"{name}: valeur atypique ({raw_value[:80]})")
+                        values[name] = raw_value[:120]
+            if reasons:
+                suspect_count += 1
+                if len(suspect_rows) < 30:
+                    suspect_rows.append({"row_number": row_number, "reason": "; ".join(reasons[:5]),
+                                         "values": dict(list(values.items())[:8])})
+
+        suspect_rules = []
+        if any(state["missing"] for state in summaries.values()):
+            suspect_rules.append({"kind": "missing_any"})
+        for name in date_candidates:
+            if summaries[name]["date_invalid"]:
+                suspect_rules.append({"kind": "invalid_date", "column": name})
+        for name in numeric_candidates:
+            state = summaries[name]
+            if state["numeric_invalid"]:
+                suspect_rules.append({"kind": "invalid_numeric", "column": name})
+            bounds = outlier_bounds.get(name)
+            if bounds and state.get("outlier_count", 0):
+                suspect_rules.append({"kind": "numeric_outlier", "column": name,
+                                      "lower": bounds["lower"], "upper": bounds["upper"]})
 
         schema, profile, semantic_map = [], {}, {}
         for name in headers:
             physical_type = types[name]
             state = summaries[name]
+            if name in date_candidates:
+                physical_type = "datetime"
+            elif name in numeric_candidates and state["numeric_count"]:
+                physical_type = "integer" if state["integer_only"] else "number"
             missing = state["missing"]
             column = InspectedColumn(name=name, physical_type=physical_type,
                                      nullable=missing > 0)
@@ -228,15 +329,27 @@ class DatasetInspector:
             if physical_type in {"integer", "number"} and state["numeric_count"]:
                 item.update(min=state["minimum"], max=state["maximum"],
                             mean=round(state["sum"] / state["numeric_count"], 6))
+            if name in date_candidates:
+                item["invalid_date_count"] = state["date_invalid"]
+            if name in numeric_candidates:
+                item["invalid_numeric_count"] = state["numeric_invalid"]
+                bounds = outlier_bounds.get(name)
+                if bounds:
+                    item.update(q1=round(bounds["q1"], 6), q3=round(bounds["q3"], 6),
+                                outlier_lower=round(bounds["lower"], 6),
+                                outlier_upper=round(bounds["upper"], 6),
+                                outlier_count=state.get("outlier_count", 0))
             profile[name] = item
             role = semantic_role(name, physical_type)
             semantic_map[name] = {"role": role, "physical_type": physical_type,
                                   "confidence": 0.55,
                                   "method": "nom_de_colonne_et_type_observe",
                                   "reason": "Rôle suggéré par le nom et le type observé; à confirmer."}
-        inspection = Inspection(ref=request.ref, schema=schema, profile=profile,
+        inspection = Inspection(quality_version=2, ref=request.ref, schema=schema, profile=profile,
                                 quality_issues=inspect_quality(request.ref, profile),
                                 semantic_map=semantic_map, samples=samples,
+                                suspect_count=suspect_count, suspect_rows=suspect_rows,
+                                suspect_rules=suspect_rules,
                                 truncated=False).model_dump(mode="json", by_alias=True)
         if not request.include_samples:
             self.store.save_inspection(request.ref, inspection)

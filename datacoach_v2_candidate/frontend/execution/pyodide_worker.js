@@ -72,6 +72,14 @@ def apply_filters(frame, filters):
         if col not in frame.columns or op not in allowed:
             raise ValueError("Colonne ou opérateur de filtre invalide.")
         s = frame[col]
+        if op in {"eq", "ne", "in", "not_in"} and isinstance(value, str):
+            if pd.api.types.is_numeric_dtype(s):
+                try: value = float(value.replace(" ", "").replace(",", "."))
+                except ValueError: pass
+            elif pd.api.types.is_bool_dtype(s):
+                normalized = value.strip().casefold()
+                if normalized in {"true", "yes", "1"}: value = True
+                elif normalized in {"false", "no", "0"}: value = False
         if op == "eq": mask = s == value
         elif op == "ne": mask = s != value
         elif op == "gt": mask = s > value
@@ -125,7 +133,7 @@ def execute(code, csv_text, params, filters):
         printed.append(separator.join(str(value) for value in values) + ending)
     safe["print"] = capture_print
     scope = {"__builtins__": safe, "pd": pd, "np": np, "stats": stats,
-             "df": df, "params": params, "result": None, "charts": []}
+             "df": df, "params": params, "result": None, "charts": [], "kpis": []}
     output_buffer = io.StringIO()
     with contextlib.redirect_stdout(output_buffer):
         exec(compile(tree, "<analysis>", "exec"), scope, scope)
@@ -136,15 +144,16 @@ def execute(code, csv_text, params, filters):
     elif isinstance(raw_result, dict) and printed_output:
         raw_result = {**raw_result, "output": printed_output}
     result = json.loads(json.dumps(bounded(raw_result), default=json_default))
-    charts = json.loads(json.dumps(bounded(scope.get("charts", [])), default=json_default))
-    return {"status": "succeeded", "results": result, "charts": charts,
+    charts = json.loads(json.dumps(bounded(scope.get("charts", []))[:12], default=json_default))
+    kpis = json.loads(json.dumps(bounded(scope.get("kpis", []))[:8], default=json_default))
+    return {"status": "succeeded", "results": result, "charts": charts, "kpis": kpis,
             "filters": applied, "exclusions": [exclusion], "warnings": []}
 
 def execute_safely(code, csv_text, params, filters):
     try:
         return json.dumps(execute(code, csv_text, params, filters), default=json_default)
     except Exception as error:
-        return json.dumps({"status": "failed", "results": None, "charts": [],
+        return json.dumps({"status": "failed", "results": None, "charts": [], "kpis": [],
             "filters": filters, "exclusions": [], "warnings": [],
             "error": {"code": "python_execution_error",
                       "message": (type(error).__name__ + ": " + str(error))[:300]}})
@@ -181,7 +190,7 @@ self.onmessage = async ({ data }) => {
     self.postMessage({ type: "result", ...result });
   } catch (error) {
     const details = String(error?.message || error).split("\n").map((line) => line.trim()).filter(Boolean);
-    self.postMessage({ type: "result", status: "failed", results: null, charts: [],
+    self.postMessage({ type: "result", status: "failed", results: null, charts: [], kpis: [],
       filters: [], exclusions: [], warnings: [],
       error: { code: "execution_error", message: (details.at(-1) || "Échec du calcul Python.").slice(0, 300) } });
   }

@@ -10,9 +10,21 @@
 
 .dc-chart__title { fill: currentColor; font-size: 16px; font-weight: 650; }
 .dc-chart__axis { stroke: var(--mut, #5c6472); stroke-width: 1; }
+.dc-chart__grid { stroke: color-mix(in srgb, var(--mut, #5c6472) 14%, transparent); stroke-width: 1; }
+.dc-chart__tick { fill: var(--mut, #5c6472); font-size: 10px; }
 .dc-chart__axis-label { fill: currentColor; font-size: 12px; }
 .dc-chart__label { fill: var(--mut, #5c6472); font-size: 11px; }
 .dc-chart__bar { fill: var(--c0, #2f55d4); }
 .dc-chart__line { stroke: var(--c0, #2f55d4); stroke-width: 2.5; }
 .dc-chart__point { fill: var(--c0, #2f55d4); stroke: var(--card, white); stroke-width: 1.5; }
+.dc-chart__area { fill: color-mix(in srgb, var(--c0, #2f55d4) 22%, transparent); stroke: var(--c0, #2f55d4); stroke-width: 2.5; }
+.dc-chart__slice-0 { fill: var(--c0, #2f55d4); }
+.dc-chart__slice-1 { fill: var(--c1, #1e8a78); }
+.dc-chart__slice-2 { fill: var(--c2, #e29843); }
+.dc-chart__slice-3 { fill: var(--c3, #8366d6); }
+.dc-chart__slice-4 { fill: var(--c4, #dc6974); }
+.dc-chart__slice-5 { fill: var(--c5, #54a7c2); }
+.dc-chart__donut-hole { fill: var(--surface, #fff); }
+.dc-chart__donut-total { fill: currentColor; font-size: 20px; font-weight: 700; }
+.dc-chart__legend { fill: currentColor; font-size: 11px; }
 

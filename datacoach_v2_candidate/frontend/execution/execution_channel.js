@@ -12,6 +12,7 @@ export class BrowserExecutionClient {
     this.runner = runner;
     this.sqlRunner = sqlRunner;
     this.getDatasetCsv = getDatasetCsv;
+    this.datasetCsvCache = new Map();
     this.inFlight = new Set();
     this.onMessage = this.onMessage.bind(this);
   }
@@ -23,6 +24,23 @@ export class BrowserExecutionClient {
 
   stop() {
     this.transport.removeEventListener("message", this.onMessage);
+  }
+
+  async runLocalAnalysis({ ref, code, parameters = {}, filters = [], timeoutMs = 20_000 }) {
+    if (!ref || !["project_id", "dataset_id", "version_id"].every((key) =>
+      typeof ref[key] === "string" && ref[key].length > 0)) {
+      throw new TypeError("La référence du dataset est requise.");
+    }
+    const refKey = [ref.project_id, ref.dataset_id, ref.version_id].join(":");
+    let csvPromise = this.datasetCsvCache.get(refKey);
+    if (!csvPromise) {
+      csvPromise = Promise.resolve().then(() => this.getDatasetCsv(ref));
+      this.datasetCsvCache.set(refKey, csvPromise);
+    }
+    let csvText;
+    try { csvText = await csvPromise; }
+    catch (failure) { this.datasetCsvCache.delete(refKey); throw failure; }
+    return this.runner.run({ ref, language: "python", code, csvText, parameters, filters, timeoutMs });
   }
 
   async onMessage(event) {
@@ -42,7 +60,15 @@ export class BrowserExecutionClient {
       if (actualHash !== expectedHash) {
         throw new Error("Empreinte du code invalide.");
       }
-      const csvText = await this.getDatasetCsv(request.ref);
+      const refKey = [request.ref.project_id, request.ref.dataset_id, request.ref.version_id].join(":");
+      let csvPromise = this.datasetCsvCache.get(refKey);
+      if (!csvPromise) {
+        csvPromise = Promise.resolve().then(() => this.getDatasetCsv(request.ref));
+        this.datasetCsvCache.set(refKey, csvPromise);
+      }
+      let csvText;
+      try { csvText = await csvPromise; }
+      catch (error) { this.datasetCsvCache.delete(refKey); throw error; }
       const selectedRunner = request.language === "sql" ? this.sqlRunner
         : request.language === "python" ? this.runner : null;
       if (!selectedRunner) throw new Error("Langage d’exécution non pris en charge.");
@@ -74,6 +100,7 @@ export class BrowserExecutionClient {
         exclusions: [],
         results: null,
         charts: [],
+        kpis: [],
         warnings: [],
         duration_ms: 0,
         resources: {},

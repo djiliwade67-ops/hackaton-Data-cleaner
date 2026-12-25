@@ -1,0 +1,16 @@
+{
+  "project": "3f5912f7f473404f9c4548eb1847590e",
+  "rows": 8,
+  "columns": [
+    "Date",
+    "Region",
+    "Canal",
+    "Produit",
+    "Montant",
+    "Commande"
+  ],
+  "canal_facets": 4,
+  "model_label": "gemini-3.5-flash-lite",
+  "inspection_calls_across_2_chat_turns": 1,
+  "status": "PASS"
+}

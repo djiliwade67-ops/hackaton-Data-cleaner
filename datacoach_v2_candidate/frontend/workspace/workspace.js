@@ -1,15 +1,40 @@
-import { WorkspaceApiClient } from "./api_client.js";
-import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261224-3";
-import { renderChart } from "../visualization/chart_renderer.js";
+import { WorkspaceApiClient } from "./api_client.js?v=20261224-4";
+import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261225-2";
+import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261224-5";
+import { buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261224-8";
 
 const $ = (id) => document.getElementById(id);
 const state = { api: null, token: "", projects: [], datasets: [], ref: null,
   file: null, runtime: null, inspection: null, response: null, history: [], busy: false,
-  standaloneQuality: false, sheetName: "", headerRow: 1 };
+  standaloneQuality: false, sheetName: "", headerRow: 1, dashboardConfig: null };
 const root = $("dc-v3");
+
+function usableChartsFrom(operations) {
+  const allowed = new Set(["bar", "line", "scatter", "histogram", "area", "pie", "donut"]);
+  return (Array.isArray(operations) ? operations : []).flatMap((operation) => {
+    const charts = Array.isArray(operation?.charts) ? operation.charts : [];
+    return charts.map(normalizeChartSpec).filter((spec) => {
+      if (!spec || !allowed.has(spec.chart_type) || !Array.isArray(spec.points) || !spec.points.length) return false;
+      if (!spec.points.every((point) => Number.isFinite(Number(point?.y)))) return false;
+      return spec.chart_type !== "pie" && spec.chart_type !== "donut"
+        || (spec.points.every((point) => Number(point.y) >= 0) && spec.points.some((point) => Number(point.y) > 0));
+    }).map((spec) => ({ operation, spec }));
+  });
+}
+function usableChartCount(operations) {
+  return new Set(usableChartsFrom(operations).map(({ spec }) =>
+    `${spec.chart_type}:${spec.title.trim().toLocaleLowerCase("fr")}`)).size;
+}
 
 function text(id, value) { $(id).textContent = value == null ? "" : String(value); }
 function error(message = "") { const node = $("error"); node.textContent = message; node.hidden = !message; }
+function kpiIdentity(kpi) {
+  if (kpi?.aggregation && kpi.metric_column !== undefined) return `${kpi.aggregation}:${kpi.metric_column}`;
+  const label = String(kpi?.label || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("fr").replace(/[^a-z0-9]+/g, " ").trim();
+  if (/(nombre|total|count|volume|nb).*(ligne|row|commande|order)/.test(label)) return "count:__rows__";
+  return label;
+}
 function setTheme(theme, persist = true) {
   root.dataset.theme = theme;
   $("theme-button").textContent = theme === "dark" ? "Mode clair" : "Mode sombre";
@@ -86,18 +111,19 @@ function renderMarkdown(container, source) {
   flushParagraph();
 }
 
-function addMessage(container, role, content) {
+function addMessage(container, role, content, model = "") {
   const row = document.createElement("article"); row.className = `v5-message-row ${role === "user" ? "user" : "bot"}`;
   const bubble = document.createElement("div"); bubble.className = "v5-message-body";
   const label = document.createElement("strong"); label.className = "v5-message-label";
-  label.textContent = role === "user" ? "Vous" : "DataCoach";
+  label.textContent = role === "user" ? "Vous" : model ? `DataCoach · ${model}` : "DataCoach";
   const contentBox = document.createElement("div"); contentBox.className = "v5-message-content";
-  bubble.append(label); renderMarkdown(bubble, content); contentBox.append(bubble); row.append(contentBox); container.append(row);
+  const message = document.createElement("div"); message.className = "v5-message-text"; renderMarkdown(message, content);
+  bubble.append(label, message); contentBox.append(bubble); row.append(contentBox); container.append(row);
 }
 function syncThreads() {
   for (const container of [$("full-thread"), $("drawer-thread")]) {
     container.replaceChildren();
-    for (const item of state.history) addMessage(container, item.role, item.content);
+    for (const item of state.history) addMessage(container, item.role, item.content, item.model || "");
     if (state.pending) addMessage(container, "assistant", state.pending);
     container.scrollTop = container.scrollHeight;
   }
@@ -116,6 +142,14 @@ function setProcessingStep(step) {
 function getDatasetName() {
   return state.file?.name || state.datasets.find((item) => item.ref.dataset_id === state.ref?.dataset_id
     && item.ref.version_id === state.ref?.version_id)?.name || "Dataset";
+}
+function activeFilterContext() {
+  return (Array.isArray(state.dashboardConfig?.filters) ? state.dashboardConfig.filters : [])
+    .filter((filter) => filter && typeof filter.column === "string" && filter.column.length <= 200)
+    .slice(0, 10);
+}
+function formatFilterContext(filters) {
+  return filters.map((filter) => `${filter.column} ${filter.operator || "est"} ${JSON.stringify(filter.value)}`).join(" · ");
 }
 function getDatasetType(name) { return String(name || "CSV").split(".").pop().slice(0, 4).toUpperCase(); }
 function updateSourcePicker() {
@@ -162,9 +196,28 @@ async function restoreSavedDashboard() {
   await refreshDatasets(`${saved.ref.dataset_id}:${saved.ref.version_id}`);
   if (!state.ref || state.ref.version_id !== saved.ref.version_id) return false;
   state.ref = saved.ref;
+  state.lastRef = JSON.stringify(state.ref);
+  state.dashboardConfig = saved.dashboardConfig || { ...createDashboardConfig(saved.inspection), refKey: dashboardRefKey(saved.ref) };
   state.history = Array.isArray(saved.history) ? saved.history : [];
   state.response = saved.response; state.inspection = saved.inspection;
-  renderDashboard(saved.response, saved.inspection); showView("dashboard");
+  const savedOperations = saved.response.operations || [];
+  const savedLocalOperations = savedOperations.filter((operation) => operation.local_dashboard
+    && operation.status === "succeeded");
+  const savedChartCount = usableChartCount(savedOperations);
+  const savedAllKpiCount = new Set(savedOperations.flatMap((operation) => operation.kpis || [])
+    .filter((kpi) => kpi && typeof kpi.label === "string" && kpi.label.trim()
+      && kpi.value != null && Number.isFinite(Number(kpi.value)))
+    .map(kpiIdentity)).size;
+  const savedNeedsLocalView = Boolean(saved.dashboardConfig?.forceLocalView
+    || saved.dashboardConfig?.excludeSuspects || saved.dashboardConfig?.filters?.length);
+  if (!savedLocalOperations.length && (savedNeedsLocalView || savedAllKpiCount < 4 || savedChartCount < 4)) {
+    try {
+      const localOperation = await executeDashboardView(state.dashboardConfig);
+      state.response = { ...saved.response,
+        operations: [...savedOperations.filter((operation) => !operation.local_dashboard), localOperation] };
+    } catch { /* le dashboard sauvegardé reste consultable si le complément local échoue */ }
+  }
+  renderDashboard(state.response, saved.inspection); showView("dashboard");
   return true;
 }
 async function activateSession(token, { persist = true } = {}) {
@@ -172,24 +225,52 @@ async function activateSession(token, { persist = true } = {}) {
   state.token = token; state.api = api;
   try {
     await refreshProjects();
-    if (persist) try { localStorage.setItem("dc-access-token", token); } catch { /* stockage facultatif */ }
+    if (persist && token) try { localStorage.setItem("dc-access-token", token); } catch { /* stockage facultatif */ }
     $("auth-card").hidden = true; $("starter-actions").hidden = false; $("file-memory").hidden = false;
     $("home-input").disabled = false; $("attach").disabled = false; $("home-send").disabled = false;
-    $("login-button").hidden = true; $("logout-button").hidden = false; $("new-analysis").hidden = false;
-    $("access-token").value = ""; error(""); await restoreSavedDashboard();
+    $("starter-questions").hidden = false;
+    $("logout-button").hidden = false; $("new-analysis").hidden = false;
+    $("retry-session").hidden = true; error(""); await restoreSavedDashboard();
     return true;
   } catch (failure) {
     state.api = null; state.token = "";
     try { localStorage.removeItem("dc-access-token"); } catch { /* stockage indisponible */ }
-    error(persist
-      ? (failure.message || "Connexion impossible.")
-      : "La session précédente a expiré. Colle une fois le jeton local affiché par le serveur.");
+    text("auth-title", "Connexion locale indisponible");
+    text("auth-status", failure.message || "Vérifie que le serveur local est démarré, puis réessaie.");
+    $("retry-session").hidden = false;
+    error(failure.message || "Connexion impossible.");
     return false;
   }
 }
 
-function addKpi(label, value, note = "") {
-  const card = document.createElement("article"); card.className = "v4-score";
+async function connectLocalSession() {
+  $("retry-session").disabled = true;
+  text("auth-title", "Connexion à votre espace");
+  text("auth-status", "Ouverture automatique de votre espace sécurisé…");
+  error("");
+  try {
+    const response = await fetch("/api/session/local", {
+      method: "POST", credentials: "same-origin", cache: "no-store",
+    });
+    if (!response.ok) {
+      let detail = "Le serveur local n’a pas ouvert de session.";
+      try { detail = (await response.json()).detail || detail; } catch { /* réponse non JSON */ }
+      throw new Error(detail);
+    }
+    await activateSession("", { persist: false });
+  } catch (failure) {
+    text("auth-title", "Connexion locale indisponible");
+    text("auth-status", failure.message || "Vérifie que le serveur local est démarré, puis réessaie.");
+    $("retry-session").hidden = false;
+    error(failure.message || "Connexion impossible.");
+  } finally { $("retry-session").disabled = false; }
+}
+
+function addKpi(label, value, note = "", metricQuestion = "", metricKey = "") {
+  const card = document.createElement("button"); card.type = "button"; card.className = "v4-score official-kpi";
+  card.dataset.indicator = label;
+  card.dataset.metricQuestion = metricQuestion;
+  card.dataset.metricKey = metricKey;
   const title = document.createElement("span"); title.className = "v4-score-heading"; title.textContent = label;
   const number = document.createElement("strong"); number.className = "v4-score-value"; number.textContent = value;
   card.append(title, number);
@@ -223,6 +304,27 @@ function renderQuality(inspection) {
       issueList.append(item);
     }
   }
+  const suspectRows = Array.isArray(inspection?.suspect_rows) ? inspection.suspect_rows : [];
+  text("suspect-row-count", inspection?.suspect_count
+    ? `${inspection.suspect_count} ligne(s) · aperçu ${suspectRows.length}`
+    : "Aucune ligne signalée");
+  text("suspect-row-summary", inspection?.suspect_count
+    ? "Une ligne apparaît ici une seule fois, même si plusieurs contrôles l’ont signalée."
+    : "Aucun signalement selon les contrôles du profil.");
+  const suspectBody = $("suspect-table-body"); suspectBody.replaceChildren();
+  for (const suspect of suspectRows) {
+    const tr = document.createElement("tr");
+    const number = document.createElement("td"); number.textContent = String(suspect.row_number ?? "—");
+    const reason = document.createElement("td"); reason.textContent = suspect.reason || "À vérifier";
+    const values = document.createElement("td");
+    values.textContent = Object.entries(suspect.values || {}).map(([key, value]) => `${key}: ${value}`).join(" · ") || "—";
+    tr.append(number, reason, values); suspectBody.append(tr);
+  }
+  if (inspection?.suspect_count && !suspectRows.length) {
+    const tr = document.createElement("tr"), cell = document.createElement("td");
+    cell.colSpan = 3; cell.textContent = "Le détail des lignes n’est pas disponible dans cette inspection.";
+    tr.append(cell); suspectBody.append(tr);
+  }
   $("quality-kpis").replaceChildren();
   const total = Object.values(profile)[0]?.rows ?? profile.row_count ?? "—";
   const score = schema.length;
@@ -235,6 +337,18 @@ function renderQuality(inspection) {
   const p2 = document.createElement("span"); p2.textContent = "Colonnes";
   const s2 = document.createElement("strong"); s2.textContent = String(score);
   b.append(p2, s2); $("quality-kpis").append(b);
+  const c = document.createElement("article"); c.className = "v4-score";
+  const p3 = document.createElement("span"); p3.textContent = "Lignes signalées";
+  const s3 = document.createElement("strong"); s3.textContent = new Intl.NumberFormat("fr-FR").format(inspection?.suspect_count || 0);
+  c.append(p3, s3); $("quality-kpis").append(c);
+  const rows = Number(total) || 0;
+  const cells = rows * schema.length;
+  const missing = Object.values(profile).reduce((sum, item) => sum + (Number(item.missing) || 0), 0);
+  const completeness = cells ? Math.max(0, 100 * (cells - missing) / cells) : 0;
+  const d = document.createElement("article"); d.className = "v4-score";
+  const p4 = document.createElement("span"); p4.textContent = "Complétude";
+  const s4 = document.createElement("strong"); s4.textContent = `${completeness.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %`;
+  d.append(p4, s4); $("quality-kpis").append(d);
   const selected = state.datasets.find((item) => item.ref.dataset_id === state.ref?.dataset_id
     && item.ref.version_id === state.ref?.version_id);
   text("quality-version", selected
@@ -244,12 +358,187 @@ function renderQuality(inspection) {
   const readOnly = project?.role === "viewer";
   $("prepare-trim").disabled = readOnly || !state.ref;
   $("prepare-deduplicate").disabled = readOnly || !state.ref;
+  $("analyze-prepared-version").hidden = !state.ref || Boolean(state.response && state.lastRef === JSON.stringify(state.ref));
+  renderPreparationHistory();
+}
+function renderFilteredData(operation, inspection, filters = []) {
+  const result = operation?.results || {};
+  const rows = Array.isArray(result.apercu) ? result.apercu : [];
+  const schema = Array.isArray(inspection?.schema) ? inspection.schema : [];
+  const columns = (rows.length ? Object.keys(rows[0]) : schema.map((column) => column.name)).slice(0, 12);
+  const originalCount = Object.values(inspection?.profile || {})[0]?.rows ?? inspection?.profile?.row_count ?? result.lignes ?? 0;
+  const filterNote = filters.length ? ` · filtres : ${formatFilterContext(filters)}` : " · aucun filtre actif";
+  text("filtered-data-summary", `${new Intl.NumberFormat("fr-FR").format(result.lignes ?? originalCount)} ligne(s) retenue(s) sur ${new Intl.NumberFormat("fr-FR").format(originalCount)}${filterNote}`);
+  const head = $("filtered-data-head"); head.replaceChildren();
+  const heading = document.createElement("tr");
+  for (const column of columns) { const th = document.createElement("th"); th.textContent = column; heading.append(th); }
+  if (heading.children.length) head.append(heading);
+  const body = $("filtered-data-body"); body.replaceChildren();
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    for (const column of columns) { const td = document.createElement("td"); td.textContent = String(row?.[column] ?? ""); tr.append(td); }
+    body.append(tr);
+  }
+  const empty = $("filtered-data-empty");
+  empty.hidden = rows.length > 0;
+  empty.textContent = Number(result.lignes) === 0
+    ? "Aucune ligne ne correspond aux filtres actifs. Effacez-les pour retrouver les données."
+    : "L’aperçu filtré sera disponible après le prochain calcul du tableau de bord.";
+}
+function preparationCode(operation) {
+  if (operation.kind === "trim_text") {
+    return `selected_columns = ${JSON.stringify(operation.columns || [])}\nselected_positions = [index for index, name in enumerate(header) if name in selected_columns]\nfor row in rows:\n    for index in selected_positions:\n        value = row[index]\n        trimmed = value.strip()\n        if trimmed != value:\n            row[index] = trimmed`;
+  }
+  return "seen = set()\nunique = []\nfor row in rows:\n    key = tuple(row)\n    if key not in seen:\n        seen.add(key)\n        unique.append(row)\nrows = unique";
+}
+function renderPreparationRecord(container, operation, compact = false) {
+  const article = document.createElement("article"); article.className = "preparation-record";
+  const title = document.createElement("h3");
+  title.textContent = operation.kind === "trim_text" ? "Retrait des espaces en bordure" : "Retrait des doublons exacts";
+  const reason = document.createElement("p"); reason.textContent = operation.reason || "Raison non enregistrée pour cette ancienne version.";
+  const detail = document.createElement("p"); detail.textContent = operation.detail || "Détail de l’opération indisponible.";
+  const scope = document.createElement("small");
+  scope.textContent = `${operation.rows_before} ligne(s) avant · ${operation.rows_after} après${operation.columns?.length ? ` · colonnes : ${operation.columns.join(", ")}` : ""}`;
+  article.append(title, reason, detail, scope);
+  const changes = Array.isArray(operation.changes) ? operation.changes : [];
+  if (changes.length) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    const total = operation.kind === "trim_text" ? operation.affected_cells : Math.max(0, operation.rows_before - operation.rows_after);
+    summary.textContent = `Voir ${changes.length} exemple(s) sur ${total} changement(s)`;
+    const wrap = document.createElement("div"); wrap.className = "official-table-wrap";
+    const table = document.createElement("table"); table.className = "quality-table preparation-changes";
+    const head = document.createElement("thead"), header = document.createElement("tr");
+    const duplicate = operation.kind === "remove_exact_duplicates";
+    for (const name of duplicate ? ["Ligne retirée", "Doublon conservé", "Valeurs (aperçu)"] : ["Ligne", "Colonne", "Avant", "Après"]) {
+      const th = document.createElement("th"); th.textContent = name; header.append(th);
+    }
+    head.append(header); table.append(head);
+    const body = document.createElement("tbody");
+    for (const change of changes.slice(0, compact ? 10 : 100)) {
+      const row = document.createElement("tr");
+      const values = duplicate
+        ? [change.row_number, change.duplicate_of_row ?? "—", Object.entries(change.values || {}).map(([key, value]) => `${key}: ${value}`).join(" · ")]
+        : [change.row_number, change.column || "—", change.before ?? "", change.after ?? ""];
+      for (const value of values) { const td = document.createElement("td"); td.textContent = String(value); row.append(td); }
+      body.append(row);
+    }
+    table.append(body); wrap.append(table); details.append(summary, wrap); article.append(details);
+  } else {
+    const unchanged = document.createElement("p"); unchanged.className = "v4-score-meta";
+    unchanged.textContent = "Aucune valeur n’a été modifiée par cette opération."; article.append(unchanged);
+  }
+  const code = document.createElement("details"); code.className = "preparation-code";
+  const codeSummary = document.createElement("summary"); codeSummary.textContent = "Voir l’extrait Python de la transformation";
+  const pre = document.createElement("pre"); pre.textContent = preparationCode(operation);
+  code.append(codeSummary, pre); article.append(code);
+  container.append(article);
+}
+function renderPreparationHistory() {
+  const selected = state.datasets.find((item) => item.ref.dataset_id === state.ref?.dataset_id
+    && item.ref.version_id === state.ref?.version_id);
+  const operations = Array.isArray(selected?.operations) ? selected.operations : [];
+  const history = $("preparation-history"); history.hidden = operations.length === 0;
+  const report = $("report-cleaning-history"); report.hidden = operations.length === 0;
+  $("preparation-history-content").replaceChildren(); $("report-cleaning-content").replaceChildren();
+  if (!operations.length) return;
+  const parentLabel = selected.parent_version_id ? selected.parent_version_id.slice(0, 8) : "inconnue";
+  text("preparation-history-context", `Version préparée ${selected.ref.version_id.slice(0, 8)} à partir de la version ${parentLabel}. La source originale est conservée et téléchargeable.`);
+  const reportLine = document.createElement("p");
+  reportLine.textContent = `Version préparée depuis ${parentLabel} · ${operations.length} opération(s) de nettoyage enregistrée(s).`;
+  $("report-cleaning-content").append(reportLine);
+  for (const operation of operations) {
+    renderPreparationRecord($("preparation-history-content"), operation);
+    renderPreparationRecord($("report-cleaning-content"), operation, true);
+  }
+}
+function renderReportContents({ inspection, sourceRows, localOperation, filters, excludeSuspects, kpis, chartRows, operations, warnings }) {
+  const filteredRows = Number(localOperation?.results?.lignes);
+  const renderedCount = Number.isFinite(filteredRows) && (filters.length || excludeSuspects) ? filteredRows : sourceRows;
+  const scopeParts = [`${formatReadingNumber(renderedCount)} ligne(s) dans la vue exportée`];
+  if (filters.length) scopeParts.push(`filtres : ${formatFilterContext(filters)}`);
+  else scopeParts.push("aucun filtre de colonne");
+  if (excludeSuspects) scopeParts.push(`${formatReadingNumber(localOperation?.results?.lignes_suspectes_exclues || 0)} ligne(s) signalée(s) exclue(s)`);
+  text("report-scope", `${scopeParts.join(" · ")}.`);
+
+  const kpiHost = $("report-kpis"); kpiHost.replaceChildren();
+  for (const kpi of (kpis || []).slice(0, 4)) {
+    const item = document.createElement("article"); item.className = "report-kpi";
+    const label = document.createElement("span"); label.textContent = kpi.label;
+    const value = document.createElement("strong"); value.textContent = `${formatReadingNumber(kpi.value)}${kpi.unit ? ` ${kpi.unit}` : ""}`;
+    item.append(label, value); kpiHost.append(item);
+  }
+  if (!kpiHost.children.length) { const empty = document.createElement("p"); empty.textContent = "Aucun KPI calculé exploitable pour cette vue."; kpiHost.append(empty); }
+
+  const chartHost = $("report-charts"); chartHost.replaceChildren();
+  for (const { spec } of chartRows || []) {
+    const figure = document.createElement("figure"); figure.className = "report-chart";
+    try {
+      renderChart(figure, spec);
+      const caption = document.createElement("figcaption"); caption.textContent = `${spec.x_label || "Dimension"}${spec.y_label ? ` · ${spec.y_label}` : ""}`;
+      figure.append(caption); chartHost.append(figure);
+    } catch { /* les graphiques invalides restent omis du rapport */ }
+  }
+  if (!chartHost.children.length) { const empty = document.createElement("p"); empty.textContent = "Aucun graphique calculé exploitable pour cette vue."; chartHost.append(empty); }
+
+  const schema = Array.isArray(inspection?.schema) ? inspection.schema : [];
+  const profile = inspection?.profile || {};
+  const missing = Object.values(profile).reduce((sum, item) => sum + (Number(item.missing) || 0), 0);
+  text("report-profile-summary", `${formatReadingNumber(sourceRows)} ligne(s) profilée(s) · ${schema.length} colonne(s) · ${formatReadingNumber(missing)} valeur(s) manquante(s) relevée(s) dans la version active.`);
+  const profileList = $("report-profile-columns"); profileList.replaceChildren();
+  for (const column of schema.slice(0, 30)) {
+    const item = document.createElement("li");
+    const details = profile[column.name] || {};
+    item.textContent = `${column.name} · ${column.physical_type || column.type || "type inconnu"} · ${formatReadingNumber(details.missing || 0)} manquant(s) · ${formatReadingNumber(details.distinct_count ?? details.distinct ?? 0)} valeur(s) distincte(s)`;
+    profileList.append(item);
+  }
+  if (schema.length > 30) { const item = document.createElement("li"); item.textContent = `${schema.length - 30} colonne(s) supplémentaire(s), consultables dans l’onglet Données.`; profileList.append(item); }
+
+  const evidence = $("report-evidence"); evidence.replaceChildren();
+  for (const [index, operation] of (operations || []).entries()) {
+    const article = document.createElement("article"); article.className = "official-report-operation";
+    const heading = document.createElement("h3"); heading.textContent = `Calcul ${index + 1} · ${String(operation.language || "analyse").toUpperCase()}`;
+    const meta = document.createElement("p");
+    meta.textContent = `${operation.status || "statut inconnu"} · ${operation.duration_ms ?? "—"} ms · ${operation.code_sha256 || "empreinte indisponible"}`;
+    article.append(heading, meta);
+    if (operation.error?.message) { const errorText = document.createElement("p"); errorText.textContent = `Erreur : ${operation.error.message}`; article.append(errorText); }
+    const structured = document.createElement("details");
+    const structuredSummary = document.createElement("summary"); structuredSummary.textContent = "Résultats structurés, filtres et exclusions";
+    const structuredPre = document.createElement("pre");
+    structuredPre.textContent = JSON.stringify({ results: operation.results, kpis: operation.kpis, filters: operation.filters, exclusions: operation.exclusions }, null, 2);
+    structured.append(structuredSummary, structuredPre); article.append(structured);
+    if (operation.code) {
+      const code = document.createElement("details"); const codeSummary = document.createElement("summary");
+      codeSummary.textContent = `Voir le code ${String(operation.language || "").toUpperCase()} exécuté`;
+      const codePre = document.createElement("pre"); codePre.textContent = operation.code;
+      code.append(codeSummary, codePre); article.append(code);
+    }
+    evidence.append(article);
+  }
+  if (!(operations || []).length) { const empty = document.createElement("p"); empty.textContent = "Aucune opération enregistrée pour cette analyse."; evidence.append(empty); }
+
+  const issueWarnings = (inspection?.quality_issues || []).map((issue) => `${issue.column ? `${issue.column} · ` : ""}${issue.message}`);
+  const warningList = $("report-warnings"); warningList.replaceChildren();
+  const allWarnings = [...new Set([...(warnings || []), ...issueWarnings])];
+  if (excludeSuspects) allWarnings.push("Les indicateurs et graphiques de ce rapport excluent les lignes signalées selon le profil courant.");
+  for (const warning of allWarnings) { const li = document.createElement("li"); li.textContent = warning; warningList.append(li); }
+  if (!allWarnings.length) { const li = document.createElement("li"); li.textContent = "Aucun avertissement signalé par les contrôles ou les calculs."; warningList.append(li); }
 }
 
 async function openQualityWorkspace() {
   if (!state.ref) { error("Sélectionne d’abord un dataset."); return; }
   try {
     state.inspection = await state.api.getProfile(state.ref);
+    const refKey = dashboardRefKey(state.ref);
+    if (!state.dashboardConfig || state.dashboardConfig.refKey !== refKey) {
+      state.dashboardConfig = { ...createDashboardConfig(state.inspection), refKey };
+    }
+    let dataOperation = state.lastRef === JSON.stringify(state.ref)
+      ? [...(state.response?.operations || [])].reverse().find((operation) => operation.local_dashboard) : null;
+    if (!dataOperation) {
+      try { dataOperation = await executeDashboardView(state.dashboardConfig); }
+      catch (failure) { text("quality-feedback", `Aperçu des lignes indisponible : ${failure.message || "erreur de calcul"}`); }
+    }
     state.standaloneQuality = true;
     text("dash-file", getDatasetName());
     text("dash-title", "Profil des données");
@@ -262,6 +551,7 @@ async function openQualityWorkspace() {
     }
     for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== "quality";
     renderQuality(state.inspection);
+    renderFilteredData(dataOperation, state.inspection, activeFilterContext());
     showView("dashboard");
   } catch (failure) { error(failure.message || "Profil indisponible."); }
 }
@@ -277,6 +567,7 @@ async function prepareSelectedDataset(kind) {
     await refreshDatasets(`${result.ref.dataset_id}:${result.ref.version_id}`);
     state.ref = result.ref; state.file = null; state.response = null; state.history = []; state.lastRef = "";
     state.inspection = await state.api.getProfile(state.ref);
+    state.dashboardConfig = { ...createDashboardConfig(state.inspection), refKey: dashboardRefKey(state.ref) };
     try { sessionStorage.removeItem("dc-last-dashboard"); } catch { /* cache facultatif */ }
     text("dash-file", getDatasetName());
     text("dash-title", "Profil des données");
@@ -288,9 +579,18 @@ async function prepareSelectedDataset(kind) {
     }
     for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== "quality";
     renderQuality(state.inspection);
+    try {
+      const preview = await executeDashboardView(state.dashboardConfig);
+      renderFilteredData(preview, state.inspection, []);
+    } catch (failure) {
+      renderFilteredData(null, state.inspection, []);
+      text("quality-feedback", `Version créée, mais aperçu des lignes indisponible : ${failure.message || "erreur de calcul"}`);
+    }
     const changed = result.operations.reduce((sum, operation) => sum + operation.affected_cells
       + Math.max(0, operation.rows_before - operation.rows_after), 0);
-    text("quality-feedback", `Nouvelle version créée (${state.ref.version_id.slice(0, 8)}). ${changed} changement(s) enregistré(s).`);
+    if (!$("quality-feedback").textContent.startsWith("Version créée, mais")) {
+      text("quality-feedback", `Version ${state.ref.version_id.slice(0, 8)} créée. ${changed} changement(s) enregistré(s) ; détails et exemples ci-dessous.`);
+    }
   } catch (failure) {
     text("quality-feedback", failure.message || "La préparation a échoué.");
   } finally { renderQuality(state.inspection); }
@@ -299,6 +599,7 @@ function renderEvidence(response) {
   const host = $("dashboard-evidence-content"); host.replaceChildren();
   for (const [index, operation] of (response.operations || []).entries()) {
     const section = document.createElement("section"); section.className = "evidence-item";
+    section.dataset.operationId = operation.operation_id || "";
     const h = document.createElement("h3"); h.textContent = `Preuve ${index + 1} · ${(operation.language || "analyse").toUpperCase()}`;
     const meta = document.createElement("p"); meta.textContent = `${operation.status || "inconnu"} · ${operation.duration_ms ?? "—"} ms · ${operation.code_sha256 || "empreinte indisponible"}`;
     const details = document.createElement("details"); const summary = document.createElement("summary"); summary.textContent = "Résultats structurés";
@@ -310,55 +611,301 @@ function renderEvidence(response) {
       details.open = true;
     }
     section.append(details);
-    if (operation.code) { const code = document.createElement("details"); const cs = document.createElement("summary"); cs.textContent = "Code exécuté"; const cp = document.createElement("pre"); cp.textContent = operation.code; code.append(cs, cp); section.append(code); }
+    if (operation.code) { const code = document.createElement("details"); code.dataset.operationCode = operation.operation_id || ""; const cs = document.createElement("summary"); cs.textContent = `Code ${String(operation.language || "").toUpperCase()} exécuté`; const cp = document.createElement("pre"); cp.textContent = operation.code; code.append(cs, cp); section.append(code); }
     host.append(section);
   }
   $("dashboard-evidence").hidden = !(response.operations || []).length;
-  $("dashboard-evidence").open = (response.operations || []).some((operation) => operation.status === "failed");
+  $("dashboard-evidence").open = false;
+}
+function lastAgentOperation() {
+  const operations = state.response?.operations || [];
+  return [...operations].reverse().find((operation) => !operation.local_dashboard && operation.code)
+    || [...operations].reverse().find((operation) => operation.code)
+    || null;
+}
+function formatReadingNumber(value) {
+  return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(Number(value));
+}
+function addReadingSection(container, title, content) {
+  const section = document.createElement("section"); section.className = "agent-reading-section";
+  const heading = document.createElement("h3"); heading.textContent = title; section.append(heading);
+  if (content) section.append(content);
+  container.append(section);
+  return section;
+}
+function renderGroundedReading(container, { inspection, sourceRows, localOperation, filters, chartRows, kpis }, includeActions = true) {
+  const schema = Array.isArray(inspection?.schema) ? inspection.schema : [];
+  const profile = inspection?.profile || {};
+  const filteredRows = Number(localOperation?.results?.lignes);
+  const hasFilteredView = Number.isFinite(filteredRows) && Boolean(filters.length || state.dashboardConfig?.excludeSuspects);
+  const scope = document.createElement("p");
+  scope.textContent = hasFilteredView
+    ? `Périmètre courant : ${formatReadingNumber(filteredRows)} ligne(s) retenue(s) sur ${formatReadingNumber(sourceRows)} dans la version active.`
+    : `Profil observé : ${formatReadingNumber(sourceRows)} ligne(s) et ${schema.length} colonne(s).`;
+  addReadingSection(container, "Périmètre observé", scope);
+
+  const inferred = inferDashboardColumns(inspection);
+  const variables = document.createElement("ul");
+  const categoricalNames = inferred.groups.filter((column) => !inferred.time.includes(column)).map((column) => column.name);
+  const numericNames = inferred.numeric.filter((column) => !["identifier", "time"].includes(inspection?.semantic_map?.[column.name]?.role)
+    && !/^(id|uuid|code|reference|ref)(_|$)/i.test(column.name)).map((column) => column.name);
+  for (const [label, names] of [["Dimensions observées", categoricalNames], ["Variables numériques observées", numericNames], ["Variables temporelles observées", inferred.time.map((column) => column.name)]]) {
+    if (!names.length) continue;
+    const item = document.createElement("li");
+    item.textContent = `${label} : ${names.slice(0, 6).join(", ")}${names.length > 6 ? ` et ${names.length - 6} autre(s)` : ""}.`;
+    variables.append(item);
+  }
+  if (!variables.children.length) { const item = document.createElement("li"); item.textContent = "Le profil ne permet pas de classer les colonnes en dimensions ou mesures."; variables.append(item); }
+  addReadingSection(container, "Structure du dataset", variables);
+
+  const indicatorList = document.createElement("ul");
+  for (const kpi of (kpis || []).slice(0, 4)) {
+    const item = document.createElement("li");
+    item.textContent = `${kpi.label} : ${formatReadingNumber(kpi.value)}${kpi.unit ? ` ${kpi.unit}` : ""}.`;
+    indicatorList.append(item);
+  }
+  if (indicatorList.children.length) addReadingSection(container, "Indicateurs calculés", indicatorList);
+
+  const observations = [];
+  const chart = (chartRows || []).find(({ spec }) => spec.chart_type !== "scatter"
+    && Array.isArray(spec.points) && spec.points.length > 0);
+  if (chart) {
+    const points = chart.spec.points.filter((point) => Number.isFinite(Number(point.y)));
+    if (points.length) {
+      const highest = points.reduce((best, point) => Number(point.y) > Number(best.y) ? point : best);
+      const measure = chart.spec.y_label || "mesure";
+      const observation = `Dans « ${chart.spec.title} », ${highest.x} porte la valeur la plus élevée parmi les groupes affichés (${formatReadingNumber(highest.y)}${chart.spec.unit ? ` ${chart.spec.unit}` : ""} pour ${measure}).`;
+      observations.push({ text: observation, prompt: `Approfondis cette observation calculée : ${observation} Recalcule la comparaison sur le dataset actif, cite le calcul qui l’étaye et précise les limites. Ne donne pas de chiffre qui ne vient pas d’un calcul vérifiable.` });
+    }
+  }
+  const issues = Array.isArray(inspection?.quality_issues) ? inspection.quality_issues : [];
+  const missingColumns = Object.entries(profile).filter(([, item]) => Number(item?.missing) > 0)
+    .sort((a, b) => Number(b[1].missing) - Number(a[1].missing));
+  if (missingColumns.length) {
+    const [column, item] = missingColumns[0];
+    const missingObservation = `Le profil signale ${formatReadingNumber(item.missing)} valeur(s) manquante(s) dans « ${column} » sur la version observée.`;
+    observations.push({ text: missingObservation, prompt: `Approfondis ce signal de qualité observé : ${missingObservation} Vérifie son effet sur les indicateurs disponibles et indique les limites sans inventer de chiffres.` });
+  }
+  if (issues.length && !missingColumns.length) {
+    const issue = issues[0];
+    const issueObservation = `Le contrôle qualité signale ${issue.column ? `la colonne « ${issue.column} » : ` : ""}${issue.message || "un point à vérifier"}.`;
+    observations.push({ text: issueObservation, prompt: `Approfondis ce signal observé dans le profil : ${issueObservation} Vérifie ce qui peut être établi avec les données et distingue les faits des hypothèses.` });
+  }
+  if (!observations.length && filteredRows === 0) {
+    observations.push({ text: "Aucune ligne ne reste dans le périmètre courant ; aucune comparaison chiffrée n’est disponible pour cette vue.", prompt: "Les filtres actifs ne laissent aucune ligne. Explique quels filtres vérifier avant de reprendre l’analyse, sans produire de chiffres." });
+  }
+  if (!observations.length && inferred.groups.length) {
+    const dimension = inferred.groups[0].name;
+    const measure = inferred.measure?.name;
+    const prompt = measure
+      ? `Compare la mesure « ${measure} » selon la dimension « ${dimension} » avec un calcul exécuté. Donne les valeurs vérifiables et les limites.`
+      : `Décris la répartition observée selon « ${dimension} » à partir d’un calcul exécuté, puis précise ses limites.`;
+    observations.push({ text: "Le profil expose des dimensions à comparer, mais aucun graphique exploitable ne fournit encore de classement calculé.", prompt });
+  }
+  if (!observations.length && !issues.length) observations.push({ text: "Le profil ne fournit pas de signal de qualité ou de comparaison calculée à approfondir pour le moment.", prompt: "Propose une première analyse adaptée aux types de variables observés. Exécute les calculs avant d’annoncer des chiffres et explicite les limites." });
+
+  const observationList = document.createElement("ul");
+  for (const observation of observations.slice(0, 3)) {
+    const item = document.createElement("li"); item.textContent = observation.text;
+    if (includeActions) {
+      const button = document.createElement("button"); button.type = "button";
+      button.className = "dashboard-prompt agent-reading-prompt";
+      button.dataset.dashboardPrompt = observation.prompt;
+      button.textContent = "Demander à l’agent d’approfondir →";
+      item.append(button);
+    }
+    observationList.append(item);
+  }
+  addReadingSection(container, "Observations et pistes d’analyse", observationList);
+
+  const limits = document.createElement("ul");
+  const descriptive = document.createElement("li");
+  descriptive.textContent = "Les comparaisons sont descriptives : elles ne démontrent ni causalité ni représentativité au-delà des données fournies.";
+  limits.append(descriptive);
+  if (missingColumns.length || issues.length) {
+    const qualityLimit = document.createElement("li");
+    qualityLimit.textContent = "Les signalements de qualité décrivent le profil de la version source ; leur effet sur les résultats dépend des filtres et des lignes effectivement exclues.";
+    limits.append(qualityLimit);
+  }
+  if (!(chartRows || []).some(({ spec }) => spec.chart_type !== "scatter")) {
+    const calculationLimit = document.createElement("li");
+    calculationLimit.textContent = "Aucun graphique agrégé par groupes n’est disponible pour étayer un classement chiffré dans cette vue.";
+    limits.append(calculationLimit);
+  }
+  addReadingSection(container, "Limites et incertitudes", limits);
 }
 function renderDashboard(response, inspection) {
   state.standaloneQuality = false;
   $("print-report").hidden = false;
   for (const tab of document.querySelectorAll('.v3-tabs [data-tab]')) tab.hidden = false;
   state.response = response; state.inspection = inspection;
+  const operations = Array.isArray(response.operations) ? response.operations : [];
+  $("dashboard-last-action-code").disabled = !operations.some((operation) => !operation.local_dashboard && operation.code)
+    && !operations.some((operation) => operation.code);
+  const localOperation = [...operations].reverse().find((operation) => operation.local_dashboard);
+  const modelOperations = operations.filter((operation) => !operation.local_dashboard && operation.status === "succeeded");
   const name = getDatasetName(); text("dash-file", name); text("drawer-file", name);
-  text("dash-title", "Votre analyse"); text("dash-period", "Résultats vérifiés à partir du dataset sélectionné");
+  const activeFilters = activeFilterContext();
+  text("drawer-context-detail", activeFilters.length
+    ? `Filtres actifs · ${formatFilterContext(activeFilters)}`
+    : "Dataset actif · calculs locaux");
+  text("dashboard-source-name", name); text("dashboard-source-type", getDatasetType(name));
+  const projectName = state.projects.find((project) => project.project_id === state.ref?.project_id)?.name;
+  const profile = inspection?.profile || {};
+  const rowCount = Object.values(profile)[0]?.rows ?? profile.row_count ?? 0;
+  const missingCount = Object.values(profile).reduce((sum, column) => sum + (Number(column.missing) || 0), 0);
+  text("dash-title", projectName || name.replace(/\.[^.]+$/, ""));
+  text("dash-period", `Première lecture de ${name} · ${new Intl.NumberFormat("fr-FR").format(rowCount)} lignes · ${inspection?.schema?.length ?? 0} colonnes`);
   text("quality-state", response.status === "succeeded" ? "Analyse terminée" : response.status === "needs_review" ? "Analyse à vérifier" : "Analyse échouée");
-  text("dashboard-meta", `${(response.operations || []).length} calcul(s) · ${response.models_used?.join(", ") || "Agent"}`);
+  const excludeSuspects = Boolean(state.dashboardConfig?.excludeSuspects);
+  const hasConfiguredFilters = Array.isArray(state.dashboardConfig?.filters) && state.dashboardConfig.filters.length > 0;
+  const useLocalView = excludeSuspects || hasConfiguredFilters || Boolean(state.dashboardConfig?.forceLocalView);
+  const compare = $("suspect-compare");
+  compare.hidden = !(Number(inspection?.suspect_count) > 0);
+  $("include-suspects").setAttribute("aria-pressed", String(!excludeSuspects));
+  $("exclude-suspects").setAttribute("aria-pressed", String(excludeSuspects));
+  const excludedCount = localOperation?.results?.lignes_suspectes_exclues || 0;
+  text("suspect-compare-summary", excludeSuspects
+    ? `${excludedCount} ligne(s) signalée(s) exclue(s) des calculs affichés.`
+    : `${inspection?.suspect_count || 0} ligne(s) signalée(s), incluses dans les calculs.`);
+  if (excludeSuspects) text("quality-state", `Comparaison sans ${excludedCount} ligne(s) signalée(s)`);
+  const modelNames = Array.isArray(response.models_used) ? response.models_used.filter(Boolean) : [];
+  const viewNote = useLocalView ? " · KPI et graphiques recalculés sur la vue active" : "";
+  text("dashboard-meta", modelNames.length
+    ? `Réponse ${modelNames.join(" · ")} · ${operations.filter((operation) => !operation.local_dashboard).length} calcul(s) agent${viewNote}`
+    : `Réponse du modèle indisponible · indicateurs locaux de secours${viewNote}`);
+  text("mode", modelNames.length ? modelNames.join(" · ") : "Modèle indisponible");
   const summary = $("dashboard-summary"); summary.replaceChildren();
-  const h = document.createElement("h2"); h.textContent = "Votre question";
-  const question = document.createElement("p"); question.textContent = state.history.findLast?.((item) => item.role === "user")?.content || "Analyse des données";
-  const answer = document.createElement("div"); answer.className = "markdown-content";
-  renderMarkdown(answer, response.answer || "Aucune synthèse disponible.");
-  summary.append(h, question, answer);
+  const h = document.createElement("h2"); h.textContent = "Lecture de l’agent";
+  const modelTag = document.createElement("span"); modelTag.className = "dashboard-model-tag";
+  modelTag.textContent = "Profil observé · calculs vérifiés";
+  summary.append(h, modelTag);
   $("dashboard-kpis").replaceChildren();
-  const operations = response.operations || [];
-  addKpi("Calculs exécutés", String(operations.filter((op) => op.status === "succeeded").length), `${operations.length} au total`);
-  addKpi("Colonnes inspectées", String(inspection?.schema?.length ?? 0), "profil synthétique");
-  addKpi("État", response.status === "succeeded" ? "Vérifié" : response.status === "needs_review" ? "À revoir" : "Échec");
-  $("dashboard-charts").replaceChildren();
-  for (const operation of operations) for (const spec of operation.charts || []) {
+  const rawModelKpis = modelOperations
+    .flatMap((op) => Array.isArray(op.kpis) ? op.kpis : [])
+    .filter((kpi) => kpi && typeof kpi.label === "string" && kpi.label.trim()
+      && kpi.value != null && Number.isFinite(Number(kpi.value)));
+  const seenKpis = new Set();
+  const modelKpis = (useLocalView ? [] : rawModelKpis).filter((kpi) => {
+    const identity = kpiIdentity(kpi);
+    if (seenKpis.has(identity)) return false;
+    seenKpis.add(identity); return true;
+  }).slice(0, 4);
+  const fallbackKpis = (localOperation ? [localOperation] : [])
+    .flatMap((op) => Array.isArray(op.kpis) ? op.kpis : [])
+    .filter((kpi) => kpi && typeof kpi.label === "string" && kpi.label.trim()
+      && kpi.value != null && Number.isFinite(Number(kpi.value)))
+    .slice(0, 4);
+  const occupiedKpis = new Set(modelKpis.map(kpiIdentity));
+  const complementaryKpis = fallbackKpis.filter((kpi) => {
+    const identity = kpiIdentity(kpi);
+    if (occupiedKpis.has(identity)) return false;
+    occupiedKpis.add(identity); return true;
+  });
+  const agentKpis = [...modelKpis, ...complementaryKpis].slice(0, 4);
+  if (agentKpis.length) {
+    for (const kpi of agentKpis) addKpi(kpi.label, `${typeof kpi.value === "number"
+      ? new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(kpi.value) : String(kpi.value)}${kpi.unit ? ` ${kpi.unit}` : ""}`,
+    kpi.detail || "Cliquer pour explorer", kpi.question || kpi.label, kpi.id || "");
+  } else {
+    const succeeded = operations.filter((op) => op.status === "succeeded").length;
+    addKpi("Lignes analysées", new Intl.NumberFormat("fr-FR").format(rowCount), "Cliquer pour explorer ce dataset");
+    addKpi("Variables disponibles", String(inspection?.schema?.length ?? 0), "Découper un indicateur par colonne");
+    addKpi("Valeurs manquantes", new Intl.NumberFormat("fr-FR").format(missingCount), "Somme des cellules vides repérées");
+    addKpi("Calculs vérifiés", String(succeeded), `${operations.length} calcul(s) exécuté(s)`);
+  }
+  if (state.dashboardConfig && !state.dashboardConfig.refKey) state.dashboardConfig.refKey = dashboardRefKey(state.ref);
+  const dashboardChartKind = state.dashboardConfig?.chartType || "bar";
+  $("dashboard-chart-kind").value = dashboardChartKind;
+  const dashboardMetricColumn = state.dashboardConfig?.metricColumn || "";
+  populateMetricColumnSelect($("dashboard-chart-metric"), dashboardMetricColumn || "__rows__");
+  const dashboardGroup = dashboardChartKind === "scatter"
+    ? state.dashboardConfig?.xColumn || state.dashboardConfig?.groupColumn || ""
+    : state.dashboardConfig?.groupColumn || "";
+  populateChartGroupSelect($("dashboard-chart-group"), {
+    type: dashboardChartKind, metricColumn: dashboardMetricColumn, selected: dashboardGroup,
+  });
+  $("dashboard-chart-group-label").textContent = dashboardChartKind === "scatter" ? "Axe X" : "Découper par";
+  $("dashboard-main-chart").replaceChildren();
+  $("dashboard-mini-charts").replaceChildren();
+  const modelChartRows = useLocalView ? [] : usableChartsFrom(modelOperations);
+  const localChartRows = usableChartsFrom(localOperation ? [localOperation] : []);
+  const chartRows = [...modelChartRows, ...localChartRows].filter((row) => row?.spec)
+    .filter((row, index, rows) => rows.findIndex((candidate) =>
+      candidate?.spec?.chart_type === row.spec.chart_type
+      && candidate.spec.title.trim().toLocaleLowerCase("fr") === row.spec.title.trim().toLocaleLowerCase("fr")) === index)
+    .slice(0, 4);
+  let renderedChartCount = 0;
+  let chartFailure = "";
+  for (const { operation, spec } of chartRows) {
+    const chartIndex = renderedChartCount;
     const card = document.createElement("figure"); card.className = "official-chart";
-    try { renderChart(card, spec); $("dashboard-charts").append(card); } catch { /* graphique invalide omis */ }
+    try {
+      renderChart(card, spec);
+      const actions = document.createElement("div"); actions.className = "official-chart-actions";
+      const explore = document.createElement("button"); explore.type = "button";
+      explore.className = "v3-button v3-secondary"; explore.textContent = "Explorer / filtrer";
+      explore.dataset.chartExploreGroup = spec.x_label || state.dashboardConfig?.groupColumn || "";
+      const code = document.createElement("button"); code.type = "button";
+      code.className = "v3-button v3-ghost"; code.textContent = "Voir le code";
+      const codeDetails = document.createElement("details"); codeDetails.className = "official-chart-code";
+      codeDetails.dataset.localCode = "";
+      const codeSummary = document.createElement("summary"); codeSummary.textContent = "Code Python exécuté";
+      const codePre = document.createElement("pre"); codePre.textContent = operation.code || "Code indisponible.";
+      codeDetails.append(codeSummary, codePre);
+      code.addEventListener("click", () => { codeDetails.open = !codeDetails.open; if (codeDetails.open) codeDetails.scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+      actions.append(explore, code); card.append(actions, codeDetails);
+      card.classList.add(chartIndex === 0 ? "official-chart-primary" : "official-chart-mini");
+      (chartIndex === 0 ? $("dashboard-main-chart") : $("dashboard-mini-charts")).append(card);
+      renderedChartCount += 1;
+    } catch (failure) {
+      chartFailure = failure.message || "La configuration de ce graphique est invalide.";
+    }
   }
-  renderQuality(inspection); renderEvidence(response);
+  if (!$("dashboard-main-chart").children.length) {
+    const empty = document.createElement("section"); empty.className = "official-empty chart-empty";
+    const noRows = localOperation?.results?.lignes === 0;
+    empty.textContent = noRows
+      ? "Aucune ligne ne correspond aux filtres actifs. Modifiez ou effacez les filtres pour afficher un graphique."
+      : chartFailure || "Aucun graphique valide n’est disponible pour cette vue. Choisissez des variables compatibles ou créez un graphique.";
+    $("dashboard-main-chart").append(empty);
+  }
+  const issues = Array.isArray(inspection?.quality_issues) ? inspection.quality_issues : [];
+  text("dashboard-issue-count", issues.length ? `${issues.length} à vérifier` : "Aucun signalement");
+  const issueList = $("dashboard-issues"); issueList.replaceChildren();
+  for (const issue of issues.slice(0, 4)) {
+    const item = document.createElement("li");
+    item.textContent = `${issue.column || "Dataset"} · ${issue.message || "À vérifier"}`;
+    issueList.append(item);
+  }
+  if (!issues.length) {
+    const item = document.createElement("li"); item.textContent = "Aucune anomalie de profil détectée."; issueList.append(item);
+  }
+  const modelFilters = modelOperations.flatMap((operation) => Array.isArray(operation.filters) ? operation.filters : []);
+  const appliedFilters = hasConfiguredFilters ? state.dashboardConfig.filters
+    : modelFilters.length ? modelFilters : (localOperation?.filters || []);
+  const filterView = $("dashboard-filter-view");
+  filterView.hidden = !appliedFilters.length;
+  if (appliedFilters.length) {
+    text("dashboard-filter-label", `Vue filtrée · ${appliedFilters.map((filter) =>
+      `${filter.column} ${filter.operator} ${JSON.stringify(filter.value)}`).join(" · ")}`);
+  }
+  renderGroundedReading(summary, { inspection, sourceRows: rowCount, localOperation, filters: appliedFilters, chartRows, kpis: agentKpis });
+  renderQuality(inspection); renderFilteredData(localOperation, inspection, appliedFilters); renderEvidence(response);
   text("report-title", "Rapport d’analyse"); text("report-file", name);
-  renderMarkdown($("report-summary"), response.answer || "Aucune synthèse disponible.");
-  const reportEvidence = $("report-evidence"); reportEvidence.replaceChildren();
-  for (const op of operations) {
-    const p = document.createElement("p"); p.textContent = `${op.language || "Calcul"} · ${op.status || "inconnu"} · ${op.code_sha256 || "empreinte indisponible"}${op.error?.message ? ` · Erreur : ${op.error.message}` : ""}`; reportEvidence.append(p);
-  }
+  document.dispatchEvent(new CustomEvent("dc:dashboard", { detail: { api: state.api, ref: state.ref, name } }));
+  const reportSummary = $("report-summary"); reportSummary.replaceChildren();
+  renderGroundedReading(reportSummary, { inspection, sourceRows: rowCount, localOperation, filters: appliedFilters, chartRows, kpis: agentKpis }, false);
   const warnings = [...(response.warnings || []), ...operations.flatMap((op) => op.warnings || [])];
-  const list = $("report-warnings"); list.replaceChildren();
-  for (const warning of warnings) { const li = document.createElement("li"); li.textContent = warning; list.append(li); }
-  if (!warnings.length) { const li = document.createElement("li"); li.textContent = "Aucun avertissement signalé."; list.append(li); }
+  renderReportContents({ inspection, sourceRows: rowCount, localOperation, filters: appliedFilters,
+    excludeSuspects, kpis: agentKpis, chartRows, operations, warnings });
   const overviewTab = document.querySelector('.v3-tabs [data-tab="overview"]');
   for (const tab of document.querySelectorAll(".v3-tabs [data-tab]")) tab.removeAttribute("aria-current");
   overviewTab?.setAttribute("aria-current", "page");
   for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== "overview";
   try {
     sessionStorage.setItem("dc-last-dashboard", JSON.stringify({
-      ref: state.ref, response, inspection, history: state.history,
+      ref: state.ref, response, inspection, history: state.history, dashboardConfig: state.dashboardConfig,
     }));
   } catch { /* le dashboard reste consultable même si le cache de session est plein */ }
 }
@@ -370,14 +917,59 @@ async function ensureProject() {
   await refreshProjects(result.project_id);
   return result.project_id;
 }
+function dashboardRefKey(ref) {
+  return ref ? [ref.project_id, ref.dataset_id, ref.version_id].join(":") : "";
+}
+async function ensureDashboardRuntime() {
+  const refKey = dashboardRefKey(state.ref);
+  if (state.runtime && state.runtime.refKey !== refKey) { state.runtime.close(); state.runtime = null; }
+  if (!state.runtime || state.runtime.socket.readyState > 1) {
+    state.runtime = await createWorkspaceRuntime({ api: state.api, ref: state.ref });
+    state.runtime.refKey = refKey;
+  }
+  await state.runtime.ready;
+}
+async function executeDashboardView(config) {
+  await ensureDashboardRuntime();
+  const code = buildDashboardCode(state.inspection, config);
+  const operation = await state.runtime.execution.runLocalAnalysis({
+    ref: state.ref, code, filters: config.filters || [], timeoutMs: 45_000,
+  });
+  if (operation.status !== "succeeded") throw new Error(operation.error?.message || "Le calcul du dashboard a échoué.");
+  return { ...operation, local_dashboard: true };
+}
+async function updateDashboardView(config) {
+  if (state.busy || !state.ref || !state.inspection || !state.response) return;
+  state.busy = true;
+  text("quality-state", "Mise à jour de la vue…");
+  const panel = document.querySelector("[data-panel='overview']");
+  panel.inert = true; panel.setAttribute("aria-busy", "true");
+  try {
+    const operation = await executeDashboardView(config);
+    state.dashboardConfig = { ...config, forceLocalView: true, refKey: dashboardRefKey(state.ref) };
+    state.response = { ...state.response,
+      operations: [...(state.response.operations || []).filter((item) => !item.local_dashboard), operation] };
+    renderDashboard(state.response, state.inspection);
+  } catch (failure) {
+    text("quality-state", "Vue inchangée"); error(failure.message || "Impossible de recalculer cette vue.");
+  } finally { state.busy = false; panel.inert = false; panel.removeAttribute("aria-busy"); }
+}
 async function runAnalysis(question, file = null) {
   if (state.busy) return;
+  if (!file && !state.ref) {
+    error("Joignez un fichier ou choisissez un dataset avant d’envoyer votre question.");
+    if (state.api) $("home-input").focus();
+    return;
+  }
   state.busy = true; error("");
   const isFollowup = Boolean(state.response && !file && state.lastRef === JSON.stringify(state.ref));
   const ask = question.trim() || "Présente les principales caractéristiques de ce dataset et propose une première analyse utile.";
+  $("home-send").disabled = true; $("drawer-send").disabled = true;
+  $("home-form").setAttribute("aria-busy", "true"); $("drawer-form").setAttribute("aria-busy", "true");
   state.history.push({ role: "user", content: ask });
   state.pending = "Analyse de votre question…"; syncThreads();
-  if (isFollowup) openDrawer();
+  if (isFollowup && root.dataset.view === "dashboard") openDrawer();
+  else if (isFollowup) showView("chat");
   else { showView("processing"); text("processing-file", file?.name || getDatasetName()); setProcessingStep("upload"); }
   try {
     if (file) {
@@ -386,21 +978,80 @@ async function runAnalysis(question, file = null) {
       const result = await state.api.uploadDataset(projectId, file,
         { sheetName: state.sheetName, headerRow: state.headerRow });
       await refreshDatasets(`${result.ref.dataset_id}:${result.ref.version_id}`);
-      state.ref = result.ref; state.file = file;
+      state.ref = result.ref;
+      state.dashboardConfig = null;
+      // Le fichier vient d’être enregistré par le serveur. Le conserver dans state.file
+      // provoquerait une seconde importation si le formulaire d’accueil était réutilisé.
+      state.file = null;
     }
     if (!state.ref) throw new Error("Choisis un dataset ou joins un fichier CSV ou TSV avant d’envoyer ta question.");
     if (!isFollowup) { setProcessingStep("inspect"); state.inspection = await state.api.inspectDataset(state.ref); }
+    const activeRefKey = dashboardRefKey(state.ref);
+    if (!state.dashboardConfig || state.dashboardConfig.refKey !== activeRefKey) {
+      state.dashboardConfig = { ...createDashboardConfig(state.inspection), refKey: activeRefKey };
+    }
     if (!isFollowup) setProcessingStep("runtime");
-    if (state.runtime && state.runtime.refKey !== JSON.stringify(state.ref)) state.runtime.close();
+    if (state.runtime && state.runtime.refKey !== dashboardRefKey(state.ref)) state.runtime.close();
     if (!state.runtime || state.runtime.socket.readyState > 1) {
       state.runtime = await createWorkspaceRuntime({ api: state.api, ref: state.ref });
-      state.runtime.refKey = JSON.stringify(state.ref);
+      state.runtime.refKey = dashboardRefKey(state.ref);
     }
     await state.runtime.ready;
     if (!isFollowup) setProcessingStep("agent");
-    const response = await state.api.ask(state.ref, ask);
+    const activeFilters = isFollowup ? activeFilterContext() : [];
+    const contextualAsk = activeFilters.length
+      ? `${ask}\n\nFiltres actifs du tableau de bord : ${formatFilterContext(activeFilters)}. Interprète la question dans ce périmètre.`
+      : ask;
+    let response;
+    try { response = await state.api.ask(state.ref, contextualAsk); }
+    catch (failure) {
+      response = { answer: `L’agent n’a pas pu répondre : ${failure.message || "erreur inconnue"}. Les indicateurs et graphiques locaux restent disponibles.`,
+        status: "needs_review", operations: [], warnings: [failure.message || "Réponse de l’agent indisponible."], models_used: [] };
+    }
+    if (isFollowup) {
+      // Une question de suivi utilise le dataset déjà sélectionné et le runtime déjà ouvert.
+      // On ne réinspecte pas le dataset et on ne remonte pas le dashboard sous le chat.
+      state.pending = "";
+      state.lastRef = JSON.stringify(state.ref);
+      state.history.push({ role: "assistant", content: response.answer || "L’agent n’a pas fourni de réponse.",
+        model: response.models_used?.join(" · ") || "" });
+      syncThreads();
+      try {
+        const saved = JSON.parse(sessionStorage.getItem("dc-last-dashboard") || "null");
+        if (saved?.ref?.version_id === state.ref.version_id) {
+          sessionStorage.setItem("dc-last-dashboard", JSON.stringify({ ...saved, history: state.history }));
+        }
+      } catch { /* la conversation reste visible si le cache de session est indisponible */ }
+      return;
+    }
+    if (!(state.dashboardConfig.filters || []).length) {
+      const agentFilters = (response.operations || []).filter((operation) => operation.status === "succeeded")
+        .flatMap((operation) => Array.isArray(operation.filters) ? operation.filters : [])
+        .filter((filter) => filter && typeof filter.column === "string" && filter.column
+          && ["eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in", "contains"].includes(filter.operator)
+          && Object.hasOwn(filter, "value"));
+      const uniqueFilters = [...new Map(agentFilters.map((filter) => [JSON.stringify(filter), filter])).values()].slice(0, 8);
+      if (uniqueFilters.length) state.dashboardConfig = { ...state.dashboardConfig, filters: uniqueFilters, forceLocalView: true };
+    }
+    const modelOperations = (response.operations || []).filter((operation) => operation.status === "succeeded");
+    const modelKpiCount = new Set(modelOperations.flatMap((operation) => operation.kpis || [])
+      .filter((kpi) => kpi && typeof kpi.label === "string" && kpi.label.trim()
+        && kpi.value != null && Number.isFinite(Number(kpi.value)))
+      .map(kpiIdentity)).size;
+    const modelChartCount = usableChartCount(modelOperations);
+    if (state.dashboardConfig.filters?.length || state.dashboardConfig.excludeSuspects
+        || modelKpiCount < 4 || modelChartCount < 4) {
+      try {
+        const localOperation = await executeDashboardView(state.dashboardConfig);
+        response = { ...response, status: response.status === "failed" ? "needs_review" : response.status,
+          operations: [...(response.operations || []).filter((operation) => !operation.local_dashboard), localOperation] };
+      } catch (failure) {
+        response = { ...response, warnings: [...(response.warnings || []), `Complément local indisponible : ${failure.message || "erreur de calcul"}`] };
+      }
+    }
     state.pending = ""; state.lastRef = JSON.stringify(state.ref);
-    state.history.push({ role: "assistant", content: response.answer || "L’agent n’a pas fourni de réponse." });
+    state.history.push({ role: "assistant", content: response.answer || "L’agent n’a pas fourni de réponse.",
+      model: response.models_used?.join(" · ") || "" });
     syncThreads(); renderDashboard(response, state.inspection);
     if (!isFollowup) showView("dashboard");
   } catch (failure) {
@@ -408,7 +1059,11 @@ async function runAnalysis(question, file = null) {
     state.history.push({ role: "assistant", content: `L’analyse n’a pas abouti : ${failure.message || "erreur inconnue"}` });
     syncThreads(); error(failure.message || "Une erreur est survenue pendant l’analyse.");
     if (!isFollowup) showView("chat");
-  } finally { state.busy = false; $("home-send").disabled = !state.api; $("drawer-send").disabled = false; }
+  } finally {
+    state.busy = false;
+    $("home-send").disabled = !state.api; $("drawer-send").disabled = !state.api;
+    $("home-form").removeAttribute("aria-busy"); $("drawer-form").removeAttribute("aria-busy");
+  }
 }
 function pickFile() { $("file-input").click(); }
 async function setFile(file) {
@@ -449,26 +1104,20 @@ async function setFile(file) {
 }
 
 $("theme-button").addEventListener("click", () => setTheme(root.dataset.theme === "dark" ? "light" : "dark"));
-$("login-button").addEventListener("click", () => $("access-token").focus());
-$("auth-form").addEventListener("submit", async (event) => {
-  event.preventDefault(); const token = $("access-token").value.trim();
-  const button = event.submitter; button.disabled = true; button.textContent = "Connexion…"; error("");
-  try {
-    if (await activateSession(token)) $("home-input").focus();
-  }
-  finally { button.disabled = false; button.textContent = "Ouvrir le workspace"; }
-});
 $("logout-button").addEventListener("click", () => {
-  try { localStorage.removeItem("dc-access-token"); } catch { /* stockage indisponible */ }
+  void fetch("/api/session/logout", { method: "POST", credentials: "same-origin", cache: "no-store" }).catch(() => {});
+  try { localStorage.removeItem("dc-access-token"); } catch { /* ancienne session facultative */ }
   try { sessionStorage.removeItem("dc-access-token"); } catch { /* ancienne session facultative */ }
   try { sessionStorage.removeItem("dc-last-dashboard"); } catch { /* cache facultatif */ }
   state.runtime?.close(); state.runtime = null; state.api = null; state.token = ""; state.ref = null; state.history = []; state.file = null;
   $("auth-card").hidden = false; $("starter-actions").hidden = true; $("file-memory").hidden = true;
   $("home-input").disabled = true; $("attach").disabled = true; $("home-send").disabled = true;
-  $("login-button").hidden = false; $("logout-button").hidden = true; $("new-analysis").hidden = true;
+  $("retry-session").hidden = false; text("auth-title", "Session fermée");
+  text("auth-status", "Réouvre la session locale pour reprendre l’analyse.");
+  $("logout-button").hidden = true; $("new-analysis").hidden = true;
   $("attachment").hidden = true; syncThreads(); showView("chat");
 });
-$("new-analysis").addEventListener("click", () => { state.history = []; state.pending = ""; state.response = null; state.inspection = null; state.lastRef = ""; state.file = null; state.sheetName = ""; state.headerRow = 1; $("file-input").value = ""; $("header-row").value = "1"; $("header-row-picker").hidden = true; $("sheet-picker").hidden = true; try { sessionStorage.removeItem("dc-last-dashboard"); } catch { /* cache facultatif */ } $("attachment").hidden = true; $("home-input").value = ""; syncThreads(); showView("chat"); });
+$("new-analysis").addEventListener("click", () => { state.history = []; state.pending = ""; state.response = null; state.inspection = null; state.lastRef = ""; state.file = null; state.sheetName = ""; state.headerRow = 1; $("file-input").value = ""; $("header-row").value = "1"; $("header-row-picker").hidden = true; $("sheet-picker").hidden = true; try { sessionStorage.removeItem("dc-last-dashboard"); } catch { /* cache facultatif */ } $("attachment").hidden = true; $("home-input").value = ""; $("drawer-input").value = ""; syncThreads(); showView("chat"); });
 $("new-project").addEventListener("click", () => $("project-dialog").showModal());
 $("cancel-project").addEventListener("click", () => $("project-dialog").close());
 $("project-form").addEventListener("submit", async (event) => {
@@ -488,11 +1137,384 @@ $("remove-file").addEventListener("click", () => {
 });
 $("open-sources").addEventListener("click", () => { $("sample-picker").hidden = false; $("project-select").focus(); });
 $("use-selected-dataset").addEventListener("click", () => { state.ref = currentRefFromSelect(); if (!state.ref) { error("Sélectionne un dataset dans la barre des sources."); return; } $("sample-picker").hidden = true; $("home-input").focus(); });
-$("home-form").addEventListener("submit", (event) => { event.preventDefault(); const question = $("home-input").value; const file = state.file; $("home-input").value = ""; runAnalysis(question, file); });
-$("drawer-form").addEventListener("submit", (event) => { event.preventDefault(); const question = $("drawer-input").value; $("drawer-input").value = ""; runAnalysis(question); });
+$("home-form").addEventListener("submit", (event) => { event.preventDefault(); const question = $("home-input").value; const file = state.file; if (file || state.ref) $("home-input").value = ""; runAnalysis(question, file); });
+$("drawer-form").addEventListener("submit", (event) => { event.preventDefault(); const question = $("drawer-input").value; if (state.ref) $("drawer-input").value = ""; runAnalysis(question); });
+for (const button of document.querySelectorAll("#starter-questions [data-prompt]")) button.addEventListener("click", () => {
+  $("home-input").value = button.dataset.prompt || "";
+  if (state.file || state.ref) $("home-form").requestSubmit();
+  else { error("Joignez un fichier ou choisissez un dataset pour lancer cette question."); $("attach").focus(); }
+});
+for (const input of [$("home-input"), $("drawer-input")]) input.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    input.form?.requestSubmit();
+  }
+});
 $("open-drawer").addEventListener("click", () => $("drawer").hidden ? openDrawer() : closeDrawer()); $("close-drawer").addEventListener("click", closeDrawer);
-$("back-chat").addEventListener("click", () => showView("chat")); $("print-report").addEventListener("click", () => window.print());
-for (const tab of document.querySelectorAll(".v3-tabs [data-tab]")) tab.addEventListener("click", () => {
+$("back-chat").addEventListener("click", () => showView("chat"));
+let printReturnTab = "overview";
+$("print-report").addEventListener("click", () => {
+  if (state.standaloneQuality) return;
+  printReturnTab = document.querySelector('.v3-tabs [aria-current="page"]')?.dataset.tab || "overview";
+  document.querySelector('.v3-tabs [data-tab="report"]')?.click();
+  window.requestAnimationFrame(() => window.print());
+});
+window.addEventListener("afterprint", () => {
+  document.querySelector(`.v3-tabs [data-tab="${printReturnTab}"]`)?.click();
+});
+$("analyze-prepared-version").addEventListener("click", () => {
+  void runAnalysis("Analyse cette version préparée. Décris son profil et ses limites, puis fournis des KPI et graphiques issus de calculs exécutés.");
+});
+function populateColumnSelect(select, { allowNone = false } = {}) {
+  select.replaceChildren();
+  if (allowNone) select.add(new Option("Aucun filtre", ""));
+  const columns = Array.isArray(state.inspection?.schema) ? state.inspection.schema : [];
+  for (const column of columns) select.add(new Option(column.name, column.name));
+  if (!select.options.length) select.add(new Option("Aucune colonne disponible", ""));
+}
+function populateMetricColumnSelect(select, selected = "") {
+  select.replaceChildren(new Option("Nombre de lignes", "__rows__"));
+  for (const column of inferDashboardColumns(state.inspection).numeric) {
+    if (["identifier", "time"].includes(state.inspection?.semantic_map?.[column.name]?.role)) continue;
+    select.add(new Option(column.name, column.name));
+  }
+  select.value = selected || "__rows__";
+}
+function populateChartGroupSelect(select, { type = "bar", metricColumn = "", selected = "" } = {}) {
+  select.replaceChildren(new Option(type === "scatter" ? "Choisir l’axe X" : "Toutes les valeurs", ""));
+  const columns = inferDashboardColumns(state.inspection);
+  const choices = type === "scatter"
+    ? columns.numeric.filter((column) => column.name !== metricColumn)
+    : columns.groups;
+  for (const column of choices) select.add(new Option(column.name, column.name));
+  if (selected && [...select.options].some((option) => option.value === selected)) select.value = selected;
+}
+function metricConfig(value) {
+  return value === "__rows__" ? { metricKey: "count:__rows__", metricColumn: "" }
+    : { metricKey: `sum:${value}`, metricColumn: value };
+}
+function chartValidationMessage({ type, metricColumn, groupColumn, xColumn = "" }) {
+  if (type === "histogram" && !metricColumn) return "Un histogramme exige une mesure numérique. Choisis une mesure dans le menu.";
+  if (["line", "area"].includes(type) && !groupColumn) return "Choisis une variable de temps ou une catégorie pour tracer cette évolution.";
+  if (["pie", "donut"].includes(type) && !groupColumn) return "Choisis une catégorie pour répartir les parts du graphique.";
+  if (["pie", "donut"].includes(type) && metricColumn) {
+    const minimum = state.inspection?.profile?.[metricColumn]?.min;
+    const maximum = state.inspection?.profile?.[metricColumn]?.max;
+    if (Number.isFinite(minimum) && minimum < 0) return "Un graphique en parts ne peut pas représenter cette mesure négative. Choisis des barres ou une ligne.";
+    if (Number.isFinite(maximum) && maximum <= 0) return "Cette mesure ne contient aucune valeur positive à répartir. Choisis des barres ou une ligne.";
+  }
+  if (type === "scatter" && (!metricColumn || !xColumn || metricColumn === xColumn)) {
+    return "Un nuage de points exige deux mesures numériques différentes, une pour chaque axe.";
+  }
+  return "";
+}
+function availableDashboardKpis() {
+  const operations = state.response?.operations || [];
+  const rows = [...operations].reverse().flatMap((operation) => Array.isArray(operation.kpis) ? operation.kpis : []);
+  const seen = new Set();
+  return rows.filter((kpi) => kpi && typeof kpi.id === "string" && typeof kpi.label === "string"
+      && Number.isFinite(Number(kpi.value)) && !seen.has(kpi.id) && seen.add(kpi.id));
+}
+function populateMetricSelect(selectedKey = "") {
+  const select = $("indicator-metric"); select.replaceChildren();
+  for (const kpi of availableDashboardKpis()) select.add(new Option(`${kpi.label} · ${kpi.value}${kpi.unit ? ` ${kpi.unit}` : ""}`, kpi.id));
+  if (selectedKey && [...select.options].some((option) => option.value === selectedKey)) select.value = selectedKey;
+}
+function selectedIndicatorConfig() {
+  const kpi = availableDashboardKpis().find((item) => item.id === $("indicator-metric").value);
+  const filterColumn = $("indicator-filter-column").value;
+  const raw = $("indicator-filter-value").value.trim();
+  const filterType = state.inspection?.schema?.find((column) => column.name === filterColumn)?.physical_type;
+  const numeric = Number(raw);
+  const value = ["integer", "number"].includes(filterType) && raw !== "" && Number.isFinite(numeric)
+    ? numeric : filterType === "boolean" ? /^(true|yes|1)$/i.test(raw) : raw;
+  return { ...state.dashboardConfig,
+    metricKey: kpi?.id || state.dashboardConfig?.metricKey,
+    metricColumn: kpi?.metric_column || state.dashboardConfig?.metricColumn || "",
+    groupColumn: $("indicator-group").value,
+    ...(state.dashboardConfig?.chartType === "scatter" ? { xColumn: $("indicator-group").value } : {}),
+    filters: filterColumn && raw !== "" ? [{ column: filterColumn, operator: "eq", value }] : [],
+  };
+}
+function refreshIndicatorPreview() {
+  const config = selectedIndicatorConfig();
+  const kpi = availableDashboardKpis().find((item) => item.id === config.metricKey);
+  text("indicator-preview", `${kpi?.label || "Indicateur"} par ${config.groupColumn || "lignes"}` +
+    (config.filters.length ? ` · ${config.filters[0].column} = ${JSON.stringify(config.filters[0].value)}` : " · aucun filtre"));
+  $("indicator-preview-code").textContent = buildDashboardCode(state.inspection, config);
+}
+function openIndicatorDialog(metricKey = "", groupColumn = "") {
+  populateMetricSelect(metricKey);
+  const chosen = availableDashboardKpis().find((item) => item.id === $("indicator-metric").value);
+  text("indicator-title", chosen?.label || "Indicateur");
+  const chartType = state.dashboardConfig?.chartType || "bar";
+  const groupColumns = chartType === "scatter"
+    ? inferDashboardColumns(state.inspection).numeric
+    : inferDashboardColumns(state.inspection).groups;
+  $("indicator-group").replaceChildren();
+  for (const column of groupColumns) $("indicator-group").add(new Option(column.name, column.name));
+  if (!groupColumns.length) $("indicator-group").add(new Option("Aucune variable compatible", ""));
+  if (groupColumn) $("indicator-group").value = groupColumn;
+  else if (state.dashboardConfig?.groupColumn) $("indicator-group").value = state.dashboardConfig.groupColumn;
+  populateColumnSelect($("indicator-filter-column"), { allowNone: true });
+  const rule = state.dashboardConfig?.filters?.[0];
+  if (rule) {
+    $("indicator-filter-column").value = rule.column;
+    $("indicator-filter-column").dispatchEvent(new Event("change"));
+    $("indicator-filter-value").value = String(rule.value);
+  } else {
+    $("indicator-filter-value").value = "";
+    $("indicator-filter-value-select").replaceChildren(new Option("Choisis une colonne d’abord", ""));
+    $("indicator-filter-value-select").disabled = true;
+  }
+  $("indicator-preview-code").hidden = true;
+  refreshIndicatorPreview();
+  $("indicator-dialog").showModal();
+}
+function showCodeEvidence(operationId = state.response?.operations?.at(-1)?.operation_id || "") {
+  $("indicator-dialog").close(); $("chart-dialog").close();
+  $("dashboard-evidence").hidden = false; $("dashboard-evidence").open = true;
+  const proof = [...$("dashboard-evidence-content").children]
+    .find((item) => item.dataset.operationId === operationId);
+  const codeBlock = [...(proof?.querySelectorAll("details[data-operation-code]") || [])][0];
+  if (codeBlock) codeBlock.open = true;
+  (codeBlock || proof || $("dashboard-evidence")).scrollIntoView({ behavior: "smooth", block: "center" });
+}
+$("retry-session").addEventListener("click", connectLocalSession);
+$("indicator-dialog").addEventListener("click", (event) => { if (event.target === $("indicator-dialog")) $("indicator-dialog").close(); });
+$("chart-dialog").addEventListener("click", (event) => { if (event.target === $("chart-dialog")) $("chart-dialog").close(); });
+$("close-indicator").addEventListener("click", () => $("indicator-dialog").close());
+$("close-chart").addEventListener("click", () => $("chart-dialog").close());
+$("indicator-code").addEventListener("click", () => { $("indicator-preview-code").hidden = !$("indicator-preview-code").hidden; });
+$("chart-code").addEventListener("click", () => { $("chart-preview-code").hidden = !$("chart-preview-code").hidden; });
+$("chart-goal").addEventListener("input", syncChartDialog);
+$("dashboard-last-action-code").addEventListener("click", () => {
+  const operation = lastAgentOperation();
+  if (operation) showCodeEvidence(operation.operation_id || "");
+});
+$("dashboard-chart-code").addEventListener("click", () => {
+  const details = [...document.querySelectorAll("#dashboard-main-chart .official-chart-code, #dashboard-mini-charts .official-chart-code")];
+  const open = details.some((item) => !item.open);
+  for (const item of details) item.open = open;
+  details[0]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+function syncChartDialog() {
+  const requested = $("chart-kind").value;
+  const metricColumn = $("chart-metric").value === "__rows__" ? "" : $("chart-metric").value;
+  const scatter = requested === "scatter";
+  $("chart-group").hidden = scatter;
+  $("chart-group-label").hidden = scatter;
+  $("chart-x-column").hidden = !scatter;
+  $("chart-x-label").hidden = !scatter;
+  $("chart-group-label").textContent = requested === "histogram" ? "Regroupement (facultatif)" : "Variable ou dimension à explorer";
+  const groupColumn = scatter ? "" : $("chart-group").value;
+  const xColumn = scatter ? $("chart-x-column").value : "";
+  const type = requested === "adapté"
+    ? (inferDashboardColumns(state.inspection).time.some((column) => column.name === groupColumn) ? "line" : "bar")
+    : requested;
+  const message = chartValidationMessage({ type, metricColumn, groupColumn, xColumn });
+  const feedback = $("chart-feedback");
+  feedback.textContent = message;
+  feedback.hidden = !message;
+  $("chart-form").querySelector('[type="submit"]').disabled = Boolean(message);
+  $("chart-preview-code").textContent = buildDashboardCode(state.inspection, chartDialogConfig());
+}
+function chartDialogConfig() {
+  const requested = $("chart-kind").value;
+  const scatter = requested === "scatter";
+  const group = scatter ? "" : $("chart-group").value;
+  const xColumn = scatter ? $("chart-x-column").value : "";
+  const measure = metricConfig($("chart-metric").value);
+  const kind = requested === "adapté"
+    ? (inferDashboardColumns(state.inspection).time.some((column) => column.name === group) ? "line" : "bar") : requested;
+  const dimensions = scatter ? `${xColumn} × ${measure.metricColumn}` : group || measure.metricColumn || "dataset";
+  const title = $("chart-goal").value.trim() || `${kind === "histogram" ? "Distribution" : "Analyse"} · ${dimensions}`;
+  const extraCharts = [...(state.dashboardConfig?.extraCharts || []),
+    { groupColumn: scatter ? xColumn : group, xColumn, metricColumn: measure.metricColumn,
+      metricKey: measure.metricKey, chartType: kind, title }].slice(-3);
+  return { ...state.dashboardConfig, extraCharts };
+}
+$("chart-kind").addEventListener("change", () => {
+  const metricColumn = $("chart-metric").value === "__rows__" ? "" : $("chart-metric").value;
+  if ($("chart-kind").value === "scatter") {
+    populateChartGroupSelect($("chart-x-column"), { type: "scatter", metricColumn,
+      selected: state.dashboardConfig?.xColumn || "" });
+  } else {
+    populateChartGroupSelect($("chart-group"), { type: $("chart-kind").value,
+      metricColumn, selected: state.dashboardConfig?.groupColumn || "" });
+  }
+  syncChartDialog();
+});
+$("chart-metric").addEventListener("change", () => {
+  const metricColumn = $("chart-metric").value === "__rows__" ? "" : $("chart-metric").value;
+  const type = $("chart-kind").value;
+  if (type === "scatter") populateChartGroupSelect($("chart-x-column"), { type, metricColumn });
+  syncChartDialog();
+});
+for (const id of ["chart-group", "chart-x-column"]) $(id).addEventListener("change", syncChartDialog);
+$("add-chart").addEventListener("click", () => {
+  const metricColumn = state.dashboardConfig?.metricColumn || "";
+  populateMetricColumnSelect($("chart-metric"), metricColumn || "__rows__");
+  populateChartGroupSelect($("chart-group"), { type: $("chart-kind").value,
+    metricColumn, selected: state.dashboardConfig?.groupColumn || "" });
+  populateChartGroupSelect($("chart-x-column"), { type: "scatter", metricColumn,
+    selected: state.dashboardConfig?.xColumn || "" });
+  syncChartDialog();
+  $("chart-dialog").showModal();
+});
+$("clear-dashboard-filter").addEventListener("click", () => {
+  void updateDashboardView({ ...state.dashboardConfig, filters: [] });
+});
+$("include-suspects").addEventListener("click", () => {
+  void updateDashboardView({ ...state.dashboardConfig, excludeSuspects: false });
+});
+$("exclude-suspects").addEventListener("click", () => {
+  void updateDashboardView({ ...state.dashboardConfig, excludeSuspects: true });
+});
+$("quality-download-source").addEventListener("click", async () => {
+  if (!state.ref || !state.api) return;
+  const button = $("quality-download-source"); button.disabled = true;
+  try {
+    const blob = await state.api.getDatasetSource(state.ref);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a"); link.href = url; link.download = getDatasetName();
+    document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+  } catch (failure) {
+    error(failure.message || "La source originale n’a pas pu être téléchargée.");
+  } finally { button.disabled = false; }
+});
+$("quality-download-current").addEventListener("click", async () => {
+  if (!state.ref || !state.api) return;
+  const button = $("quality-download-current"); button.disabled = true;
+  try {
+    const content = await state.api.getDatasetCsv(state.ref);
+    const base = getDatasetName().replace(/\.[^.]+$/, "") || "dataset";
+    const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a"); link.href = url; link.download = `${base}-version-active.csv`;
+    document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+  } catch (failure) {
+    error(failure.message || "La version active n’a pas pu être téléchargée.");
+  } finally { button.disabled = false; }
+});
+$("dashboard-chart-group").addEventListener("change", () => {
+  const chartType = $("dashboard-chart-kind").value;
+  const groupColumn = $("dashboard-chart-group").value;
+  const config = { ...state.dashboardConfig, groupColumn,
+    ...(chartType === "scatter" ? { xColumn: groupColumn } : {}) };
+  const message = chartValidationMessage({ type: chartType, metricColumn: config.metricColumn, groupColumn,
+    xColumn: chartType === "scatter" ? groupColumn : "" });
+  if (message) { error(message); $("dashboard-chart-group").value = state.dashboardConfig?.groupColumn || ""; return; }
+  void updateDashboardView(config);
+});
+$("dashboard-chart-kind").addEventListener("change", () => {
+  const chartType = $("dashboard-chart-kind").value;
+  const metricColumn = state.dashboardConfig?.metricColumn || "";
+  const selected = chartType === "scatter"
+    ? state.dashboardConfig?.xColumn || state.dashboardConfig?.groupColumn || ""
+    : state.dashboardConfig?.groupColumn || "";
+  populateChartGroupSelect($("dashboard-chart-group"), { type: chartType, metricColumn, selected });
+  if (chartType !== "scatter" && !$("dashboard-chart-group").value) {
+    const fallbackGroup = inferDashboardColumns(state.inspection).groups[0]?.name || "";
+    if (fallbackGroup) $("dashboard-chart-group").value = fallbackGroup;
+  }
+  $("dashboard-chart-group-label").textContent = chartType === "scatter" ? "Axe X" : "Découper par";
+  const groupColumn = $("dashboard-chart-group").value;
+  const message = chartValidationMessage({ type: chartType, metricColumn, groupColumn,
+    xColumn: chartType === "scatter" ? groupColumn : "" });
+  if (message) {
+    $("dashboard-chart-kind").value = state.dashboardConfig?.chartType || "bar";
+    const priorType = $("dashboard-chart-kind").value;
+    populateChartGroupSelect($("dashboard-chart-group"), { type: priorType,
+      metricColumn, selected: state.dashboardConfig?.groupColumn || "" });
+    $("dashboard-chart-group-label").textContent = priorType === "scatter" ? "Axe X" : "Découper par";
+    error(message); return;
+  }
+  error("");
+  void updateDashboardView({ ...state.dashboardConfig, chartType, groupColumn,
+    ...(chartType === "scatter" ? { xColumn: groupColumn } : { xColumn: "" }) });
+});
+$("dashboard-chart-metric").addEventListener("change", () => {
+  const nextMetric = metricConfig($("dashboard-chart-metric").value);
+  const type = $("dashboard-chart-kind").value;
+  const message = chartValidationMessage({ type, metricColumn: nextMetric.metricColumn,
+    groupColumn: $("dashboard-chart-group").value,
+    xColumn: type === "scatter" ? $("dashboard-chart-group").value : "" });
+  if (message) {
+    $("dashboard-chart-metric").value = state.dashboardConfig?.metricColumn || "__rows__";
+    error(message); return;
+  }
+  error("");
+  populateChartGroupSelect($("dashboard-chart-group"), { type,
+    metricColumn: nextMetric.metricColumn, selected: $("dashboard-chart-group").value });
+  void updateDashboardView({ ...state.dashboardConfig, ...nextMetric });
+});
+document.addEventListener("click", (event) => {
+  const prompt = event.target.closest?.("[data-dashboard-prompt]");
+  if (prompt && !state.busy) { runAnalysis(prompt.dataset.dashboardPrompt || ""); return; }
+  const indicator = event.target.closest?.(".official-kpi");
+  if (indicator) { openIndicatorDialog(indicator.dataset.metricKey || "", state.dashboardConfig?.groupColumn || ""); return; }
+  const chartAction = event.target.closest?.("[data-chart-explore-group]");
+  if (chartAction) openIndicatorDialog(state.dashboardConfig?.metricKey || "", chartAction.dataset.chartExploreGroup || "");
+});
+$("indicator-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const config = selectedIndicatorConfig();
+  $("indicator-dialog").close();
+  void updateDashboardView(config);
+});
+let facetRequestId = 0;
+$("indicator-filter-column").addEventListener("change", async () => {
+  const select = $("indicator-filter-value-select");
+  const column = $("indicator-filter-column").value;
+  const requestId = ++facetRequestId;
+  $("indicator-filter-value").value = "";
+  select.replaceChildren(new Option(column ? "Chargement des valeurs…" : "Choisis une colonne d’abord", ""));
+  select.disabled = !column;
+  refreshIndicatorPreview();
+  if (!column || !state.ref) return;
+  try {
+    const facets = await state.api.getFacets(state.ref, column);
+    if (requestId !== facetRequestId) return;
+    select.replaceChildren(new Option("Choisir une valeur…", ""));
+    for (const item of facets.values || []) select.add(new Option(`${item.value} · ${item.count}`, String(item.value)));
+    select.add(new Option(facets.truncated ? "Saisir une autre valeur…" : "Saisir une valeur…", "__manual__"));
+  } catch (failure) {
+    if (requestId !== facetRequestId) return;
+    select.replaceChildren(new Option("Saisis une valeur ci-dessous", "__manual__"));
+    error(failure.message || "Les valeurs de filtre sont indisponibles.");
+  }
+});
+$("indicator-filter-value-select").addEventListener("change", () => {
+  const select = $("indicator-filter-value-select");
+  if (select.value !== "__manual__") $("indicator-filter-value").value = select.value;
+  else $("indicator-filter-value").focus();
+  refreshIndicatorPreview();
+});
+for (const id of ["indicator-metric", "indicator-group", "indicator-filter-value"]) {
+  $(id).addEventListener("input", refreshIndicatorPreview);
+  $(id).addEventListener("change", () => {
+    if (id === "indicator-metric") {
+      const selected = availableDashboardKpis().find((item) => item.id === $(id).value);
+      text("indicator-title", selected?.label || "Indicateur");
+    }
+    refreshIndicatorPreview();
+  });
+}
+$("chart-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const requested = $("chart-kind").value;
+  const scatter = requested === "scatter";
+  const group = scatter ? "" : $("chart-group").value;
+  const xColumn = scatter ? $("chart-x-column").value : "";
+  const measure = metricConfig($("chart-metric").value);
+  const kind = requested === "adapté"
+    ? (inferDashboardColumns(state.inspection).time.some((column) => column.name === group) ? "line" : "bar") : requested;
+  const message = chartValidationMessage({ type: kind, metricColumn: measure.metricColumn, groupColumn: group, xColumn });
+  if (message) { syncChartDialog(); return; }
+  const actionConfig = chartDialogConfig();
+  $("chart-dialog").close(); $("chart-goal").value = "";
+  void updateDashboardView(actionConfig);
+});for (const tab of document.querySelectorAll(".v3-tabs [data-tab]")) tab.addEventListener("click", () => {
   for (const other of document.querySelectorAll(".v3-tabs [data-tab]")) other.removeAttribute("aria-current");
   tab.setAttribute("aria-current", "page");
   for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== tab.dataset.tab;
@@ -503,10 +1525,7 @@ $("prepare-deduplicate").addEventListener("click", () => prepareSelectedDataset(
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });
 window.addEventListener("beforeunload", () => state.runtime?.close());
 try {
-  let savedToken = localStorage.getItem("dc-access-token");
-  if (!savedToken) {
-    savedToken = sessionStorage.getItem("dc-access-token");
-    if (savedToken) localStorage.setItem("dc-access-token", savedToken);
-  }
-  if (savedToken) void activateSession(savedToken, { persist: false });
-} catch { /* session indisponible : saisie manuelle */ }
+  localStorage.removeItem("dc-access-token");
+  sessionStorage.removeItem("dc-access-token");
+} catch { /* stockage facultatif */ }
+void connectLocalSession();

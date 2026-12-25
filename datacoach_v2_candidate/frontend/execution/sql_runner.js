@@ -164,14 +164,14 @@ export class SqlRunner {
       });
       const { result, exclusions } = await Promise.race([runQuery(), timeout]);
       return { operation_id: id, ref, language: "sql", status: "succeeded", code, code_sha256: codeSha256,
-        parameters, filters, units: {}, exclusions, results: result, charts: [], warnings: [],
+        parameters, filters, units: {}, exclusions, results: result, charts: [], kpis: [], warnings: [],
         duration_ms: Math.max(0, Math.round(performance.now() - started)),
         resources: { wasm_memory_limit_bytes: 512 * 1024 * 1024,
                      dataset_input_limit_bytes: this.maxDatasetBytes,
                      output_limit_bytes: this.maxOutputBytes } };
     } catch (error) {
       return { operation_id: id, ref, language: "sql", status: "failed", code, code_sha256: codeSha256,
-        parameters, filters, units: {}, exclusions: [], results: null, charts: [], warnings: [],
+        parameters, filters, units: {}, exclusions: [], results: null, charts: [], kpis: [], warnings: [],
         duration_ms: Math.max(0, Math.round(performance.now() - started)), resources: {},
         error: { code: "sql_execution_error", message: String(error?.message || error).slice(0, 300) } };
     } finally {

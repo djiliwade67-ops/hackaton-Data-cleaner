@@ -1,0 +1,9 @@
+Date,Region,Canal,Produit,Montant,Commande
+2026-01-08,Nord,Web,Maison,148.00,C001
+2026-01-09,Sud,Magasin,Tech,392.00,C002
+2026-01-09,Est,Web,Mode,79.00,C003
+2026-02-11,Nord,Partenaire,Maison,240.00,C004
+2026-02-12,Ouest,Magasin,Tech,520.00,C005
+2026-03-02,Sud,Web,Mode,117.00,C006
+2026-03-03,Est,Autre,Maison,64.00,C007
+2026-03-04,Nord,Web,Tech,310.00,C008
