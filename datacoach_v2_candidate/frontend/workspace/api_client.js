@@ -63,6 +63,27 @@ export class WorkspaceApiClient {
       `/api/projects/${encodeURIComponent(projectId)}/datasets`)).json()).datasets;
   }
 
+  async checkDuplicateDataset(projectId, sha256) {
+    return (await (await this.request(
+      `/api/projects/${encodeURIComponent(projectId)}/datasets/check-duplicate?sha256=${encodeURIComponent(sha256)}`
+    )).json());
+  }
+
+  async renameDataset(ref, name) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}`;
+    return (await this.request(path, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    })).json();
+  }
+
+  async deleteDatasetVersion(ref) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}`;
+    return (await this.request(path, { method: "DELETE" })).json();
+  }
+
   async previewWorkbook(projectId, file) {
     if (!(file instanceof Blob)) throw new TypeError("Sélectionne un classeur Excel.");
     return (await this.request(
@@ -116,10 +137,72 @@ export class WorkspaceApiClient {
     return (await (await this.request(path)).json());
   }
 
-  async getDatasetSession(ref) {
+  async compareDatasetVersions(ref, baseVersionId = "") {
+    const query = baseVersionId ? `?base_version_id=${encodeURIComponent(baseVersionId)}` : "";
     const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
-      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/session`;
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/compare${query}`;
     return (await (await this.request(path)).json());
+  }
+
+  async getSemanticOverrides(ref) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/semantic`;
+    return (await (await this.request(path)).json()).overrides || {};
+  }
+
+  async saveSemanticOverride(ref, payload) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/semantic`;
+    return (await this.request(path, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json();
+  }
+
+  async getDatasetSession(ref, threadId = "") {
+    const query = threadId ? `?thread_id=${encodeURIComponent(threadId)}` : "";
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/session${query}`;
+    return (await (await this.request(path)).json());
+  }
+
+  async listThreads(ref) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/threads`;
+    return (await (await this.request(path)).json()).threads || [];
+  }
+
+  async createThread(ref, title = "Nouvelle conversation") {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/threads`;
+    return (await this.request(path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    })).json();
+  }
+
+  async getThread(ref, threadId) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}` +
+      `/threads/${encodeURIComponent(threadId)}`;
+    return (await (await this.request(path)).json());
+  }
+
+  async renameThread(ref, threadId, title) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}` +
+      `/threads/${encodeURIComponent(threadId)}`;
+    return (await this.request(path, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    })).json();
+  }
+
+  async deleteThread(ref, threadId) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}` +
+      `/threads/${encodeURIComponent(threadId)}`;
+    return (await this.request(path, { method: "DELETE" })).json();
   }
 
   async getFacets(ref, column, limit = 100) {
@@ -138,10 +221,12 @@ export class WorkspaceApiClient {
     })).json();
   }
 
-  async ask(ref, question) {
+  async ask(ref, question, threadId = null) {
+    const body = { ref, question };
+    if (threadId) body.thread_id = threadId;
     return (await this.request("/api/agent/chat", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ref, question }),
+      body: JSON.stringify(body),
     })).json();
   }
 

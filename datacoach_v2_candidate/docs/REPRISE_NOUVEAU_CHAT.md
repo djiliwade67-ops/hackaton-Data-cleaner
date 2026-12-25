@@ -14,8 +14,7 @@ L’utilisateur veut retrouver chaque projet et dataset dans l’état où il le
 
 ## État Git et working tree
 
-- Branche `main`, HEAD `1f4ac77` (`mise a jour du 25`), synchronisée avec `origin/main` lors de la dernière vérification.
-- Des changements non commités sont présents dans le working tree. Ils incluent les rétablissements JSON, l’isolation projet/dataset et la persistance de la reprise. Ne pas les écraser.
+- Branche `main`, dernier commit poussé `fc22f5e` (`Améliore l’analyse et la reprise des projets`). Les changements du working tree ci-dessous sont en attente du prochain commit.
 
 ## Changements présents à vérifier
 
@@ -25,10 +24,14 @@ L’utilisateur veut retrouver chaque projet et dataset dans l’état où il le
 - Le projet actif et le dataset actif sont conservés dans `localStorage` par projet. Le tableau de bord garde son réglage par référence dataset/version.
 - Nouvelle API `GET /api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/session` pour récupérer la conversation et les opérations persistées, avec contrôle d’accès et cache désactivé. Le workspace recharge le profil et reconstruit le tableau de bord au retour.
 - Le cache navigateur ne contient que la configuration du tableau de bord; l’historique et les opérations proviennent de SQLite.
+- Les vues Stitch raccordées au backend sont activées dans `frontend/workspace/index.html` et `frontend/workspace/stitch_views.js` : projets, import, workspace, exploration, qualité, carte sémantique, agent, détail, rapport, historique et réglages.
+- Les conversations sont séparées par version de dataset. Les fils, opérations, graphiques et KPI par message sont persistés en SQLite; création, sélection et suppression sont raccordées aux routes API.
+- Les rôles sémantiques, unités et descriptions confirmés sont conservés par colonne et version. Les datasets peuvent être renommés, supprimés, comparés à leur parent, et les imports identiques sont signalés.
+- Le rapport HTML autonome inclut les SVG, le profil, les opérations et les empreintes. Les graphiques permettent l’exploration par clic.
 
 ## Vérifications déjà faites
 
-À la dernière vérification, les 30 tests Python passent. `node --check` sur `workspace.js`, `api_client.js` et `chart_renderer.js`, `compileall` Python et `git diff --check` passent aussi.
+À la dernière vérification, les 37 tests Python passent (1 test Playwright optionnel ignoré, Playwright n’étant pas installé). Les 6 tests Node passent. `node --check` sur `workspace.js`, `stitch_views.js`, `api_client.js` et `chart_renderer.js`, `compileall` Python et `git diff --check` passent aussi.
 
 Le test manuel dans Chrome a été tenté. Uvicorn démarre sur le port 8001, mais le navigateur n’arrive pas à joindre `localhost` (`ERR_CONNECTION_TIMED_OUT`). Le port 8000 est déjà réservé dans l’environnement de lancement. La reprise multi-projet et après réouverture reste donc à valider dans un navigateur qui peut joindre le serveur local.
 

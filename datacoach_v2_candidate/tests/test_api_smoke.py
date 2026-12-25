@@ -235,6 +235,190 @@ class ApiSmokeTests(unittest.TestCase):
             db.close()
         self.assertEqual(persisted, 1)
 
+    def test_multi_thread_crud_and_legacy_migration(self):
+        project_id, ref = self.create_dataset()
+        base = (f"/api/projects/{project_id}/datasets/{ref['dataset_id']}/versions/"
+                f"{ref['version_id']}/threads")
+        # Seed a legacy memory conversation for this exact version
+        memory = AnalyticMemory(project_id=project_id, dataset_id=ref["dataset_id"],
+                                version_id=ref["version_id"])
+        memory.append_turn("user", "Question historique")
+        memory.append_turn("assistant", "Réponse historique")
+        self.store.save(memory)
+
+        listed = self.client.get(base, headers=self.headers)
+        self.assertEqual(listed.status_code, 200, listed.text)
+        threads = listed.json()["threads"]
+        self.assertEqual(len(threads), 1)
+        legacy_id = threads[0]["thread_id"]
+        self.assertEqual(threads[0]["message_count"], 2)
+
+        # Create a second independent thread
+        created = self.client.post(base, headers=self.headers, json={"title": "Nouvelle conversation"})
+        self.assertEqual(created.status_code, 201, created.text)
+        tid = created.json()["thread_id"]
+        self.assertNotEqual(tid, legacy_id)
+
+        # Append a message with a chart directly to the second thread
+        chart = {"chart_type": "bar", "title": "Ventes", "points": [{"x": "Nord", "y": 10}]}
+        self.store.append_thread_message(
+            uuid4().hex, tid, "assistant", "Voici le graphique",
+            model="fake-model", charts=[chart],
+        )
+        detail = self.client.get(f"{base}/{tid}", headers=self.headers)
+        self.assertEqual(detail.status_code, 200, detail.text)
+        msgs = detail.json()["messages"]
+        self.assertEqual(len(msgs), 1)
+        self.assertEqual(msgs[0]["charts"][0]["title"], "Ventes")
+        self.assertEqual(msgs[0]["model"], "fake-model")
+
+        # Rename & delete checks + access enforcement
+        renamed = self.client.patch(f"{base}/{tid}", headers=self.headers, json={"title": "Analyse Q1"})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(renamed.json()["title"], "Analyse Q1")
+        denied = self.client.delete(f"{base}/{tid}", headers={"Authorization": f"Bearer {OTHER_TOKEN}"})
+        self.assertEqual(denied.status_code, 403)
+        deleted = self.client.delete(f"{base}/{tid}", headers=self.headers)
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        remaining = self.client.get(base, headers=self.headers).json()["threads"]
+        self.assertEqual(len(remaining), 1)
+        self.assertEqual(remaining[0]["thread_id"], legacy_id)
+
+    def test_viewer_can_read_threads_but_cannot_change_persisted_state(self):
+        project_id, ref = self.create_dataset()
+        self.store.add_member(project_id, "other-1", "viewer")
+        viewer_headers = {"Authorization": f"Bearer {OTHER_TOKEN}"}
+        base = (f"/api/projects/{project_id}/datasets/{ref['dataset_id']}/versions/"
+                f"{ref['version_id']}/threads")
+        created = self.client.post(base, headers=self.headers, json={"title": "Lecture"})
+        self.assertEqual(created.status_code, 201, created.text)
+        thread_id = created.json()["thread_id"]
+
+        listed = self.client.get(base, headers=viewer_headers)
+        self.assertEqual(listed.status_code, 200, listed.text)
+        detail = self.client.get(f"{base}/{thread_id}", headers=viewer_headers)
+        self.assertEqual(detail.status_code, 200, detail.text)
+        renamed = self.client.patch(f"{base}/{thread_id}", headers=viewer_headers,
+                                    json={"title": "Interdit"})
+        self.assertEqual(renamed.status_code, 403)
+        deleted = self.client.delete(f"{base}/{thread_id}", headers=viewer_headers)
+        self.assertEqual(deleted.status_code, 403)
+        new_thread = self.client.post(base, headers=viewer_headers,
+                                      json={"title": "Interdit"})
+        self.assertEqual(new_thread.status_code, 403)
+        chat = self.client.post("/api/agent/chat", headers=viewer_headers,
+                                json={"ref": ref, "question": "Question"})
+        self.assertEqual(chat.status_code, 403)
+
+    def test_dataset_duplicate_check_rename_and_delete(self):
+        project_id, ref = self.create_dataset()
+        raw = "region;ventes\nNord;10\nSud;20\n".encode("utf-8")
+        sha = hashlib.sha256(raw).hexdigest()
+        # Lookup using the stored canonical/original sha256 from list_datasets
+        datasets = self.client.get(f"/api/projects/{project_id}/datasets", headers=self.headers).json()["datasets"]
+        stored_sha = datasets[0]["sha256"]
+        dup = self.client.get(
+            f"/api/projects/{project_id}/datasets/check-duplicate?sha256={stored_sha}",
+            headers=self.headers,
+        )
+        self.assertEqual(dup.status_code, 200, dup.text)
+        self.assertTrue(dup.json()["duplicate"])
+        self.assertEqual(dup.json()["existing"]["dataset_id"], ref["dataset_id"])
+
+        not_dup = self.client.get(
+            f"/api/projects/{project_id}/datasets/check-duplicate?sha256={'0' * 64}",
+            headers=self.headers,
+        )
+        self.assertEqual(not_dup.status_code, 200)
+        self.assertFalse(not_dup.json()["duplicate"])
+
+        path = (f"/api/projects/{project_id}/datasets/{ref['dataset_id']}/versions/"
+                f"{ref['version_id']}")
+        denied_rename = self.client.patch(path, headers={"Authorization": f"Bearer {OTHER_TOKEN}"},
+                                          json={"name": "Hack.csv"})
+        self.assertEqual(denied_rename.status_code, 403)
+        renamed = self.client.patch(path, headers=self.headers, json={"name": "ventes_2026.csv"})
+        self.assertEqual(renamed.status_code, 200, renamed.text)
+        self.assertEqual(renamed.json()["name"], "ventes_2026.csv")
+
+        denied_del = self.client.delete(path, headers={"Authorization": f"Bearer {OTHER_TOKEN}"})
+        self.assertEqual(denied_del.status_code, 403)
+        deleted = self.client.delete(path, headers=self.headers)
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertTrue(deleted.json()["deleted"])
+        after = self.client.get(f"/api/projects/{project_id}/datasets", headers=self.headers).json()["datasets"]
+        self.assertEqual(after, [])
+
+    def test_semantic_overrides_persisted_and_merged_into_inspection(self):
+        project_id, ref = self.create_dataset()
+        path = (f"/api/projects/{project_id}/datasets/{ref['dataset_id']}/versions/"
+                f"{ref['version_id']}/semantic")
+        denied = self.client.put(path, headers={"Authorization": f"Bearer {OTHER_TOKEN}"},
+                                 json={"column_name": "ventes", "unit": "FCFA"})
+        self.assertEqual(denied.status_code, 403)
+        saved = self.client.put(path, headers=self.headers, json={
+            "column_name": "ventes",
+            "role": "measure",
+            "unit": "FCFA",
+            "description": "Chiffre d’affaires journalier TTC",
+            "confirmed": True,
+        })
+        self.assertEqual(saved.status_code, 200, saved.text)
+        listed = self.client.get(path, headers=self.headers)
+        self.assertEqual(listed.status_code, 200, listed.text)
+        self.assertEqual(listed.json()["overrides"]["ventes"]["unit"], "FCFA")
+
+        inspected = self.client.post("/api/agent/inspect", headers=self.headers, json={"ref": ref})
+        self.assertEqual(inspected.status_code, 200, inspected.text)
+        sem = inspected.json()["semantic_map"]["ventes"]
+        self.assertTrue(sem["confirmed"])
+        self.assertEqual(sem["unit"], "FCFA")
+        self.assertEqual(sem["description"], "Chiffre d’affaires journalier TTC")
+        self.assertEqual(sem["confidence"], 1.0)
+
+    def test_compare_versions_before_after_cleaning(self):
+        project = self.client.post("/api/projects", headers=self.headers, json={"name": "Compare"})
+        project_id = project.json()["project_id"]
+        uploaded = self.client.post(
+            f"/api/projects/{project_id}/datasets",
+            headers={**self.headers, "X-File-Name": "dup.csv", "Content-Type": "text/csv"},
+            content="region;ventes\nNord;10\nNord;10\nSud;20\n".encode("utf-8"),
+        )
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        src_ref = uploaded.json()["ref"]
+
+        # Source version has no parent
+        src_cmp = self.client.get(
+            f"/api/projects/{project_id}/datasets/{src_ref['dataset_id']}/versions/{src_ref['version_id']}/compare",
+            headers=self.headers,
+        )
+        self.assertEqual(src_cmp.status_code, 200)
+        self.assertFalse(src_cmp.json()["comparable"])
+
+        # Prepare a deduplicated version
+        prep = self.client.post(
+            f"/api/projects/{project_id}/datasets/{src_ref['dataset_id']}/versions/{src_ref['version_id']}/prepare",
+            headers=self.headers,
+            json={"actions": [{"kind": "remove_exact_duplicates"}]},
+        )
+        self.assertEqual(prep.status_code, 201, prep.text)
+        prep_ref = prep.json()["ref"]
+
+        cmp_res = self.client.get(
+            f"/api/projects/{project_id}/datasets/{prep_ref['dataset_id']}/versions/{prep_ref['version_id']}/compare",
+            headers=self.headers,
+        )
+        self.assertEqual(cmp_res.status_code, 200, cmp_res.text)
+        body = cmp_res.json()
+        self.assertTrue(body["comparable"])
+        rows_diff = next(item for item in body["summary"] if item["label"] == "Lignes")
+        self.assertEqual(rows_diff["before"], 3)
+        self.assertEqual(rows_diff["after"], 2)
+        self.assertEqual(rows_diff["delta"], -1)
+        mean_diff = next(item for item in body["numeric_impacts"] if item["label"] == "Moyenne · ventes")
+        self.assertAlmostEqual(mean_diff["before"], 13.33, places=2)
+        self.assertAlmostEqual(mean_diff["after"], 15.0, places=2)
+
 
 def tearDownModule():
     for path in (_import_database, Path(str(_import_database) + "-wal"),

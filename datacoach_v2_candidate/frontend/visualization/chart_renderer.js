@@ -61,7 +61,7 @@ function addText(parent, text, x, y, className, anchor = "middle") {
   return node;
 }
 
-function attachTooltip(target, wrap, tooltip, label, valueText, extra = "") {
+function attachTooltip(target, wrap, tooltip, label, valueText, extra = "", spec = null, rawValue = null) {
   const show = (event) => {
     tooltip.replaceChildren();
     const titleNode = document.createElement("span");
@@ -69,9 +69,12 @@ function attachTooltip(target, wrap, tooltip, label, valueText, extra = "") {
     const valueNode = document.createElement("strong");
     valueNode.textContent = valueText;
     tooltip.append(titleNode, valueNode);
-    if (extra) {
+    const subParts = [];
+    if (extra) subParts.push(extra);
+    if (spec) subParts.push("Cliquer pour explorer →");
+    if (subParts.length) {
       const subNode = document.createElement("small");
-      subNode.textContent = extra;
+      subNode.textContent = subParts.join(" · ");
       tooltip.append(subNode);
     }
     const rect = wrap.getBoundingClientRect();
@@ -90,11 +93,25 @@ function attachTooltip(target, wrap, tooltip, label, valueText, extra = "") {
     tooltip.hidden = false;
   };
   const hide = () => { tooltip.hidden = true; };
+  const fireDrilldown = () => {
+    if (!spec) return;
+    target.dispatchEvent(new CustomEvent("dc:chart-drilldown", {
+      bubbles: true,
+      detail: { label: String(label), value: rawValue, spec },
+    }));
+  };
   target.addEventListener("pointerenter", show);
   target.addEventListener("pointermove", show);
   target.addEventListener("pointerleave", hide);
   target.addEventListener("focus", show);
   target.addEventListener("blur", hide);
+  target.addEventListener("click", fireDrilldown);
+  target.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      fireDrilldown();
+    }
+  });
 }
 
 /** Render a validated chart spec as interactive local SVG with hover tooltips. No HTML from the model is parsed. */
@@ -170,7 +187,7 @@ export function renderChart(container, spec) {
       const nativeTitle = svgElement("title");
       nativeTitle.textContent = `${point.x}: ${fmt(point.y)}${unitSuffix}`;
       rect.append(nativeTitle);
-      attachTooltip(rect, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, share);
+      attachTooltip(rect, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, share, spec, point.y);
       svg.append(rect);
       addText(svg, `${fmtShort(point.y)}${spec.unit ? ` ${spec.unit}` : ""}`, left + barW + 8, barY + barH / 2 + 4, "dc-chart__val", "start");
     });
@@ -238,7 +255,7 @@ export function renderChart(container, spec) {
       nativeTitle.textContent = `${point.x}: ${fmt(point.y)}${unitSuffix}`;
       rect.append(nativeTitle);
       const share = totalAbs > 0 ? `${fmt((Math.max(0, point.y) / totalAbs) * 100)} % du total` : "";
-      attachTooltip(rect, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, share);
+      attachTooltip(rect, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, share, spec, point.y);
       svg.append(rect);
       if (points.length <= 10) {
         addText(svg, fmtShort(point.y), xAt(index), Math.min(y, baseline) - 6, "dc-chart__val");
@@ -271,7 +288,7 @@ export function renderChart(container, spec) {
       const nativeTitle = svgElement("title");
       nativeTitle.textContent = `${point.x}: ${fmt(point.y)}${unitSuffix} (${pct} %)`;
       slice.append(nativeTitle);
-      attachTooltip(slice, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, `${pct} % du total`);
+      attachTooltip(slice, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, `${pct} % du total`, spec, point.y);
       svg.append(slice);
       angle = next;
     });
@@ -300,7 +317,7 @@ export function renderChart(container, spec) {
       const nativeTitle = svgElement("title");
       nativeTitle.textContent = `${point.x}: ${fmt(point.y)}${unitSuffix}`;
       dot.append(nativeTitle);
-      attachTooltip(dot, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`);
+      attachTooltip(dot, wrap, tooltip, point.x, `${fmt(point.y)}${unitSuffix}`, "", spec, point.y);
       svg.append(dot);
     });
   }

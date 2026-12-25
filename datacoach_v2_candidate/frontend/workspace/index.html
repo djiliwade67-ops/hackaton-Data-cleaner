@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>DataCoach · Studio v2</title>
-  <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261225-st8">
-  <link rel="stylesheet" href="/frontend/workspace/stitch-fonts.css?v=20261225-st8">
-  <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261225-st8">
+  <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261225-st15">
+  <link rel="stylesheet" href="/frontend/workspace/stitch-fonts.css?v=20261225-st15">
+  <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261225-st15">
   <script>
     (function () {
       try {
@@ -17,8 +17,8 @@
       } catch (e) {}
     })();
   </script>
-  <script type="module" src="/frontend/workspace/workspace.js?v=20261225-st8"></script>
-  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261225-st8"></script>
+  <script type="module" src="/frontend/workspace/workspace.js?v=20261225-st15"></script>
+  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261225-st15"></script>
 </head>
 <body>
 <div id="dc-v3" data-theme="light" data-view="chat" data-stitch-active="projets">
@@ -343,6 +343,14 @@
             </div>
             <div id="st-import-preview-warn" class="st-preview-warn" hidden></div>
 
+            <div id="st-import-duplicate-banner" class="st-solar-note" hidden style="flex-direction:column;gap:8px">
+              <div id="st-import-duplicate-text"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" id="st-import-open-existing" class="st-btn st-btn-primary st-btn-sm">Ouvrir l’existant</button>
+                <button type="button" id="st-import-dismiss-dup" class="st-btn st-btn-secondary st-btn-sm">Importer quand même</button>
+              </div>
+            </div>
+
             <div id="st-import-empty-hint" class="st-card-soft" style="font-size:13px;color:var(--muted)">
               Sélectionnez un fichier pour prévisualiser ses premières colonnes, vérifier les valeurs manquantes et choisir la feuille Excel ou la ligne d’en-tête avant l’import.
             </div>
@@ -608,6 +616,28 @@
         </div>
 
         <div id="quality-kpis" class="st-kpi-grid"></div>
+        <section id="st-compare-card" class="st-card" hidden>
+          <div class="st-side-card-head" style="flex-wrap:wrap">
+            <div>
+              <span class="st-eyebrow st-eyebrow-lime">IMPACT DU NETTOYAGE</span>
+              <h2 style="font-size:17px;margin-top:2px" id="st-compare-title">Comparaison Avant / Après</h2>
+            </div>
+            <span class="st-badge st-badge-cyan" id="st-compare-versions-badge">v1 → v2</span>
+          </div>
+          <div class="st-table-scroll">
+            <table class="st-data-table">
+              <thead>
+                <tr>
+                  <th>Indicateur</th>
+                  <th>Avant (parente)</th>
+                  <th>Après (active)</th>
+                  <th>Écart</th>
+                </tr>
+              </thead>
+              <tbody id="st-compare-body"></tbody>
+            </table>
+          </div>
+        </section>
         <p id="quality-feedback" class="dc-mono" style="margin:0;color:var(--cyan);font-size:12.5px" role="status" aria-live="polite"></p>
 
         <div class="st-quality-grid">
@@ -722,7 +752,14 @@
                   <small id="st-agent-subtitle">Prêt · calculs locaux</small>
                 </div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <div class="st-agent-head-actions">
+                <div class="st-thread-controls" id="st-thread-controls">
+                  <select id="st-thread-select" class="st-thread-select" aria-label="Conversation active" title="Changer de conversation">
+                    <option value="">Conversation</option>
+                  </select>
+                  <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-thread-new-btn" title="Nouvelle conversation">+ Nouveau</button>
+                  <button type="button" class="st-btn st-btn-ghost st-btn-sm v3-icon" id="st-thread-del-btn" title="Supprimer cette conversation" aria-label="Supprimer cette conversation" hidden>×</button>
+                </div>
                 <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-agent-show-proof-btn" hidden>
                   <span>Afficher la figure</span>
                 </button>
@@ -885,6 +922,10 @@
           </div>
           <div class="st-page-head-actions">
             <button type="button" class="st-btn st-btn-secondary" data-go-nav="workspace">← Workspace</button>
+            <button id="st-export-html-report" class="st-btn st-btn-secondary" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+              <span>Exporter HTML autonome</span>
+            </button>
             <button id="print-report" class="st-btn st-btn-primary" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
               <span>Exporter PDF / Imprimer</span>
@@ -966,6 +1007,10 @@
               <div class="st-kv-row"><span>État</span><code>Sélectionnez un élément</code></div>
             </div>
             <button type="button" class="st-btn st-btn-primary" id="st-hist-det-action" style="width:100%" disabled>Ouvrir cet élément</button>
+            <div id="st-hist-det-manage" style="display:flex;gap:8px" hidden>
+              <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-hist-rename-btn" style="flex:1">Renommer</button>
+              <button type="button" class="st-btn st-btn-danger st-btn-sm" id="st-hist-delete-btn" style="flex:1">Supprimer</button>
+            </div>
           </aside>
         </div>
       </section>

@@ -1,14 +1,24 @@
 import { WorkspaceApiClient } from "./api_client.js?v=20261225-1";
 import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261225-st4";
-import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261225-st6";
+import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261225-st15";
 import { buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261224-8";
+import { renderMarkdown } from "./utils/markdown.js?v=20261225-st12";
+import { parseCsvText, formatReadingNumber, getDatasetType } from "./utils/csv_parse.js?v=20261225-st12";
+import {
+  dashboardRefKey,
+  dashboardCacheKey,
+  activeDatasetKey,
+  saveActiveThreadId,
+  loadActiveThreadId,
+} from "./utils/storage_keys.js?v=20261225-st12";
 
 const $ = (id) => document.getElementById(id);
 const state = { api: null, token: "", projects: [], datasets: [], ref: null,
   file: null, runtime: null, inspection: null, response: null, history: [], busy: false,
   standaloneQuality: false, sheetName: "", headerRow: 1, dashboardConfig: null, contextEpoch: 0,
-  explorer: null };
+  explorer: null, threadId: null, threads: [] };
 const root = $("dc-v3");
+let threadTransitionId = 0;
 
 function usableChartsFrom(operations) {
   const allowed = new Set(["bar", "hbar", "line", "scatter", "histogram", "area", "pie", "donut"]);
@@ -85,70 +95,13 @@ function resetSourceView() {
   state.runtime?.close(); state.runtime = null;
   state.file = null; state.sheetName = ""; state.headerRow = 1;
   state.history = []; state.pending = ""; state.response = null; state.inspection = null;
-  state.dashboardConfig = null; state.lastRef = "";
+  state.dashboardConfig = null; state.lastRef = ""; state.threadId = null; state.threads = [];
   $("file-input").value = ""; $("header-row").value = "1";
   $("sheet-picker").hidden = true; $("header-row-picker").hidden = true;
   $("attachment").hidden = true; $("home-input").value = ""; $("drawer-input").value = "";
   $("home-send").disabled = !state.api; $("drawer-send").disabled = !state.api;
   $("home-form").removeAttribute("aria-busy"); $("drawer-form").removeAttribute("aria-busy");
   error(""); syncThreads(); showView("chat");
-}
-
-function appendInline(parent, value) {
-  const pattern = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
-  let offset = 0;
-  for (const match of String(value).matchAll(pattern)) {
-    const index = match.index;
-    if (index > offset) parent.append(document.createTextNode(value.slice(offset, index)));
-    const token = match[0];
-    const node = token.startsWith("**") || token.startsWith("__")
-      ? document.createElement("strong")
-      : token.startsWith("`") ? document.createElement("code") : document.createElement("em");
-    node.textContent = token.slice(token.startsWith("**") || token.startsWith("__") ? 2 : 1,
-      token.startsWith("**") || token.startsWith("__") ? -2 : -1);
-    parent.append(node); offset = index + token.length;
-  }
-  if (offset < value.length) parent.append(document.createTextNode(value.slice(offset)));
-}
-function renderMarkdown(container, source) {
-  container.replaceChildren();
-  const lines = String(source || "").replace(/\r/g, "").split("\n");
-  let paragraph = [], list = null;
-  const flushParagraph = () => {
-    if (!paragraph.length) return;
-    const p = document.createElement("p"); appendInline(p, paragraph.join(" "));
-    container.append(p); paragraph = [];
-  };
-  const closeList = () => { list = null; };
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (!line.trim()) { flushParagraph(); closeList(); continue; }
-    if (/^\s*```/.test(line)) {
-      flushParagraph(); closeList(); const codeLines = [];
-      index += 1;
-      while (index < lines.length && !/^\s*```/.test(lines[index])) codeLines.push(lines[index++]);
-      const pre = document.createElement("pre"), code = document.createElement("code");
-      code.textContent = codeLines.join("\n"); pre.append(code); container.append(pre); continue;
-    }
-    const heading = line.match(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (heading) {
-      flushParagraph(); closeList(); const h = document.createElement(`h${Math.min(heading[1].length, 4)}`);
-      appendInline(h, heading[2]); container.append(h); continue;
-    }
-    if (/^\s*(?:---+|\*\s*\*\s*\*|___+)\s*$/.test(line)) {
-      flushParagraph(); closeList(); container.append(document.createElement("hr")); continue;
-    }
-    const item = line.match(/^\s*(?:([-*+])|(\d+)\.)\s+(.+)$/);
-    if (item) {
-      flushParagraph(); const kind = item[2] ? "ol" : "ul";
-      if (!list || list.tagName.toLowerCase() !== kind) {
-        closeList(); list = document.createElement(kind); container.append(list);
-      }
-      const li = document.createElement("li"); appendInline(li, item[3]); list.append(li); continue;
-    }
-    closeList(); paragraph.push(line.trim());
-  }
-  flushParagraph();
 }
 
 const UI_LANG = {
@@ -343,7 +296,7 @@ function addMessage(container, role, content, model = "", extras = {}) {
       openBtn.textContent = extras.charts.length > 1
         ? `📊 Voir les ${extras.charts.length} diagrammes interactifs →`
         : `📊 Voir le diagramme : ${extras.charts[0].title || "Visualisation"} →`;
-      openBtn.addEventListener("click", () => emitDc("dc:open-visual", { chart: extras.charts[0] }));
+      openBtn.addEventListener("click", () => emitDc("dc:open-visual", { chart: extras.charts[0], messageId: extras.messageId || "", operations: extras.operations || [] }));
       bubble.append(openBtn);
     }
     if (!isUser) {
@@ -371,7 +324,12 @@ function syncThreads() {
     if (!container) continue;
     container.replaceChildren();
     for (const item of state.history) {
-      addMessage(container, item.role, item.content, item.model || "", { charts: item.charts, kpis: item.kpis });
+      addMessage(container, item.role, item.content, item.model || "", {
+        charts: item.charts,
+        kpis: item.kpis,
+        operations: item.operations,
+        messageId: item.message_id || "",
+      });
     }
     if (state.pending) addMessage(container, "assistant", state.pending, "", { pending: true });
     container.scrollTop = container.scrollHeight;
@@ -407,7 +365,6 @@ function activeFilterContext() {
 function formatFilterContext(filters) {
   return filters.map((filter) => `${filter.column} ${filter.operator || "est"} ${JSON.stringify(filter.value)}`).join(" · ");
 }
-function getDatasetType(name) { return String(name || "CSV").split(".").pop().slice(0, 4).toUpperCase(); }
 function updateSourcePicker() {
   const chosen = state.datasets.find((item) => item.ref.dataset_id === state.ref?.dataset_id && item.ref.version_id === state.ref?.version_id);
   $("dataset-select").value = chosen ? `${chosen.ref.dataset_id}:${chosen.ref.version_id}` : "";
@@ -415,10 +372,6 @@ function updateSourcePicker() {
 function currentRefFromSelect() {
   return state.datasets.find(({ ref }) => `${ref.dataset_id}:${ref.version_id}` === $("dataset-select").value)?.ref || null;
 }
-function dashboardCacheKey(ref) {
-  return ref ? `dc-dashboard:${ref.project_id}:${ref.dataset_id}:${ref.version_id}` : "";
-}
-function activeDatasetKey(projectId) { return `dc-active-dataset:${projectId}`; }
 function applyDashboardTab(tabName) {
   const tabs = [...document.querySelectorAll(".v3-tabs [data-tab]")];
   if (!tabs.some((tab) => tab.dataset.tab === tabName)) tabName = "overview";
@@ -429,28 +382,6 @@ function applyDashboardTab(tabName) {
   }
   if (tabName === "quality") void loadDatasetExplorer();
   emitDc("dc:tab", { tab: tabName });
-}
-function parseCsvText(source) {
-  const rows = []; let row = [], field = "", quoted = false;
-  const textSource = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
-  for (let index = 0; index < textSource.length; index++) {
-    const char = textSource[index];
-    if (quoted) {
-      if (char === '"' && textSource[index + 1] === '"') { field += '"'; index++; }
-      else if (char === '"') quoted = false;
-      else field += char;
-    } else if (char === '"' && field === "") quoted = true;
-    else if (char === ",") { row.push(field); field = ""; }
-    else if (char === "\n" || char === "\r") {
-      if (char === "\r" && textSource[index + 1] === "\n") index++;
-      row.push(field); field = "";
-      if (row.some((value) => value !== "")) rows.push(row);
-      row = [];
-    } else field += char;
-  }
-  if (field || row.length) { row.push(field); rows.push(row); }
-  const headers = rows.shift() || [];
-  return { headers, rows: rows.map((values) => Object.fromEntries(headers.map((name, column) => [name, values[column] ?? ""]))) };
 }
 async function loadDatasetExplorer() {
   if (!state.api || !state.ref) return;
@@ -550,28 +481,42 @@ async function restoreSavedDashboard() {
   let saved;
   try { saved = JSON.parse(localStorage.getItem(dashboardCacheKey(ref)) || "null"); }
   catch { saved = null; }
-  const session = await state.api.getDatasetSession(ref);
+  const rememberedThreadId = loadActiveThreadId(ref);
+  const session = await state.api.getDatasetSession(ref, rememberedThreadId);
   if (!stillSelected()) return false;
+  state.threads = Array.isArray(session.threads) ? session.threads : [];
+  state.threadId = session.thread_id || null;
+  if (state.threadId) saveActiveThreadId(ref, state.threadId);
   if (!Array.isArray(session.conversation) || !session.conversation.length) {
+    emitState();
     workspaceStatus("Dataset prêt. Aucune conversation n’est encore enregistrée pour cette version.");
     return false;
   }
   state.inspection = await state.api.inspectDataset(ref);
   if (!stillSelected()) return false;
-  state.history = session.conversation.map((turn) => ({ ...turn }));
+  state.history = session.conversation.map((turn) => ({
+    ...turn,
+    charts: Array.isArray(turn.charts) ? turn.charts : [],
+    kpis: Array.isArray(turn.kpis) ? turn.kpis : [],
+    operations: Array.isArray(turn.operations) ? turn.operations : [],
+  }));
   const answer = [...state.history].reverse().find((turn) => turn.role === "assistant")?.content || "";
   if (!answer) {
     syncThreads();
     workspaceStatus("Dataset prêt. Pose une question pour commencer une analyse.");
     return false;
   }
-  const lastAssistant = [...state.history].reverse().find((turn) => turn.role === "assistant");
-  const restoredAgentOps = (session.operations || []).filter((op) => !op.local_dashboard && op.status === "succeeded");
-  if (lastAssistant && restoredAgentOps.length) {
-    const restoredCharts = extractMessageCharts({ operations: restoredAgentOps });
-    const restoredKpis = extractMessageKpis({ operations: restoredAgentOps });
-    if (restoredCharts.length) lastAssistant.charts = restoredCharts;
-    if (restoredKpis.length) lastAssistant.kpis = restoredKpis;
+  // Fallback only for legacy turns that have no per-message charts saved yet
+  const anyPerMessageCharts = state.history.some((t) => t.role === "assistant" && t.charts?.length);
+  if (!anyPerMessageCharts) {
+    const lastAssistant = [...state.history].reverse().find((turn) => turn.role === "assistant");
+    const restoredAgentOps = (session.operations || []).filter((op) => !op.local_dashboard && op.status === "succeeded");
+    if (lastAssistant && restoredAgentOps.length) {
+      const restoredCharts = extractMessageCharts({ operations: restoredAgentOps });
+      const restoredKpis = extractMessageKpis({ operations: restoredAgentOps });
+      if (restoredCharts.length) lastAssistant.charts = restoredCharts;
+      if (restoredKpis.length) lastAssistant.kpis = restoredKpis;
+    }
   }
   state.lastRef = JSON.stringify(ref);
   state.dashboardConfig = dashboardRefKey(saved?.ref) === refKey && saved.dashboardConfig
@@ -1016,9 +961,6 @@ function lastAgentOperation() {
     || [...operations].reverse().find((operation) => operation.code)
     || null;
 }
-function formatReadingNumber(value) {
-  return new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(Number(value));
-}
 function addReadingSection(container, title, content) {
   const section = document.createElement("section"); section.className = "agent-reading-section";
   const heading = document.createElement("h3"); heading.textContent = title; section.append(heading);
@@ -1316,9 +1258,6 @@ async function ensureProject() {
   await refreshProjects(result.project_id);
   return result.project_id;
 }
-function dashboardRefKey(ref) {
-  return ref ? [ref.project_id, ref.dataset_id, ref.version_id].join(":") : "";
-}
 async function ensureDashboardRuntime() {
   const refKey = dashboardRefKey(state.ref);
   if (state.runtime && state.runtime.refKey !== refKey) { state.runtime.close(); state.runtime = null; }
@@ -1409,12 +1348,17 @@ async function runAnalysis(question, file = null) {
       ? `${ask}\n\nFiltres actifs du tableau de bord : ${formatFilterContext(activeFilters)}. Interprète la question dans ce périmètre.`
       : ask;
     let response;
-    try { response = await state.api.ask(state.ref, contextualAsk); }
+    try { response = await state.api.ask(state.ref, contextualAsk, state.threadId); }
     catch (failure) {
       response = { answer: `L’agent n’a pas pu répondre : ${failure.message || "erreur inconnue"}. Les indicateurs et graphiques locaux restent disponibles.`,
         status: "needs_review", operations: [], warnings: [failure.message || "Réponse de l’agent indisponible."], models_used: [] };
     }
     if (!contextIsCurrent()) return;
+    if (response.thread_id) {
+      state.threadId = response.thread_id;
+      saveActiveThreadId(state.ref, state.threadId);
+      try { state.threads = await state.api.listThreads(state.ref); } catch { /* facultatif */ }
+    }
     if (isFollowup) {
       // Une question de suivi utilise le dataset déjà sélectionné et le runtime déjà ouvert.
       // On fusionne les nouvelles opérations pour mettre à jour la preuve visuelle et le code.
@@ -1435,11 +1379,16 @@ async function runAnalysis(question, file = null) {
       } else {
         state.response = response;
       }
-      const msgCharts = extractMessageCharts(response);
+      const msgCharts = Array.isArray(response.charts) && response.charts.length
+        ? response.charts : extractMessageCharts(response);
+      const msgKpis = Array.isArray(response.kpis) && response.kpis.length
+        ? response.kpis : extractMessageKpis(response);
       state.history.push({ role: "assistant", content: response.answer || "L’agent n’a pas fourni de réponse.",
         model: response.models_used?.join(" · ") || "",
+        message_id: response.assistant_message_id || "",
         charts: msgCharts,
-        kpis: extractMessageKpis(response) });
+        kpis: msgKpis,
+        operations: newOps });
       syncThreads();
       if (msgCharts.length || newOps.some((op) => op.code)) {
         emitDc("dc:agent-reply", { response, hasCharts: msgCharts.length > 0 });
@@ -1475,8 +1424,10 @@ async function runAnalysis(question, file = null) {
     state.pending = ""; state.lastRef = JSON.stringify(state.ref);
     state.history.push({ role: "assistant", content: response.answer || "L’agent n’a pas fourni de réponse.",
       model: response.models_used?.join(" · ") || "",
-      charts: extractMessageCharts(response),
-      kpis: extractMessageKpis(response) });
+      message_id: response.assistant_message_id || "",
+      charts: Array.isArray(response.charts) && response.charts.length ? response.charts : extractMessageCharts(response),
+      kpis: Array.isArray(response.kpis) && response.kpis.length ? response.kpis : extractMessageKpis(response),
+      operations: (response.operations || []).filter((op) => !op.local_dashboard) });
     syncThreads(); renderDashboard(response, state.inspection);
     if (!isFollowup) showView("dashboard");
   } catch (failure) {
@@ -2036,9 +1987,117 @@ $("prepare-trim").addEventListener("click", () => prepareSelectedDataset("trim_t
 $("prepare-deduplicate").addEventListener("click", () => prepareSelectedDataset("remove_exact_duplicates"));
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });
 window.addEventListener("beforeunload", () => state.runtime?.close());
+async function switchThread(threadId) {
+  if (!state.api || !state.ref || !threadId) return;
+  const ref = state.ref;
+  const refKey = dashboardRefKey(ref);
+  const contextEpoch = state.contextEpoch;
+  const transitionId = ++threadTransitionId;
+  const isCurrent = () => contextEpoch === state.contextEpoch
+    && refKey === dashboardRefKey(state.ref) && transitionId === threadTransitionId;
+  try {
+    const data = await state.api.getThread(ref, threadId);
+    if (!isCurrent()) return;
+    state.threadId = threadId;
+    saveActiveThreadId(ref, threadId);
+    state.history = (data.messages || []).map((msg) => ({
+      ...msg,
+      charts: Array.isArray(msg.charts) ? msg.charts : [],
+      kpis: Array.isArray(msg.kpis) ? msg.kpis : [],
+      operations: Array.isArray(msg.operations) ? msg.operations : [],
+    }));
+    const ops = state.history.flatMap((m) => m.operations || []);
+    const lastAnswer = [...state.history].reverse().find((m) => m.role === "assistant")?.content || "";
+    state.response = lastAnswer ? {
+      answer: lastAnswer,
+      status: ops.some((o) => o.status === "failed") ? "needs_review" : "succeeded",
+      operations: ops,
+      warnings: [],
+      models_used: [...new Set(state.history.map((m) => m.model).filter(Boolean))],
+      model_usage: {},
+    } : null;
+    state.lastRef = state.response ? JSON.stringify(ref) : "";
+    try { state.threads = await state.api.listThreads(ref); } catch { /* facultatif */ }
+    if (!isCurrent()) return;
+    syncThreads();
+    emitState();
+  } catch (failure) {
+    if (isCurrent()) error(failure.message || "Impossible d’ouvrir cette conversation.");
+  }
+}
+
+async function createNewThread() {
+  if (!state.api || !state.ref) {
+    error("Sélectionnez d’abord un dataset pour démarrer une conversation.");
+    return;
+  }
+  const ref = state.ref;
+  const refKey = dashboardRefKey(ref);
+  const contextEpoch = state.contextEpoch;
+  const transitionId = ++threadTransitionId;
+  const isCurrent = () => contextEpoch === state.contextEpoch
+    && refKey === dashboardRefKey(state.ref) && transitionId === threadTransitionId;
+  try {
+    const created = await state.api.createThread(ref, "Nouvelle conversation");
+    if (!isCurrent()) return;
+    state.threadId = created.thread_id;
+    saveActiveThreadId(ref, state.threadId);
+    state.history = [];
+    state.pending = "";
+    state.response = null;
+    state.lastRef = "";
+    try { state.threads = await state.api.listThreads(ref); } catch { state.threads = [created]; }
+    if (!isCurrent()) return;
+    syncThreads();
+    emitDc("dc:thread-reset", { threadId: state.threadId });
+    emitState();
+    $("home-input")?.focus();
+  } catch (failure) {
+    if (isCurrent()) error(failure.message || "Impossible de créer une nouvelle conversation.");
+  }
+}
+
+async function deleteActiveThread() {
+  if (!state.api || !state.ref || !state.threadId) return;
+  const active = (state.threads || []).find((t) => t.thread_id === state.threadId);
+  if (!window.confirm(`Supprimer la conversation « ${active?.title || "active"} » ?`)) return;
+  const ref = state.ref;
+  const refKey = dashboardRefKey(ref);
+  const threadId = state.threadId;
+  const contextEpoch = state.contextEpoch;
+  const transitionId = ++threadTransitionId;
+  const isCurrent = () => contextEpoch === state.contextEpoch
+    && refKey === dashboardRefKey(state.ref) && transitionId === threadTransitionId;
+  try {
+    await state.api.deleteThread(ref, threadId);
+    if (!isCurrent()) return;
+    const remaining = await state.api.listThreads(ref);
+    if (!isCurrent()) return;
+    state.threads = remaining;
+    if (remaining.length) {
+      await switchThread(remaining[0].thread_id);
+    } else {
+      state.threadId = null;
+      saveActiveThreadId(ref, "");
+      state.history = [];
+      state.pending = "";
+      state.response = null;
+      state.lastRef = "";
+      syncThreads();
+      emitDc("dc:thread-reset", { threadId: null });
+      emitState();
+    }
+  } catch (failure) {
+    if (isCurrent()) error(failure.message || "Impossible de supprimer la conversation.");
+  }
+}
+
 window.__dcWorkspace = {
   getState: () => state,
   runAnalysis: (question, file = null) => runAnalysis(question, file),
+  switchThread: (threadId) => switchThread(threadId),
+  createNewThread: () => createNewThread(),
+  deleteActiveThread: () => deleteActiveThread(),
   prepareDataset: (kind) => prepareSelectedDataset(kind),
   refreshProjects: async (selected = "") => { await refreshProjects(selected); emitState(); },
   refreshDatasets: async (preferred = "") => { await refreshDatasets(preferred); emitState(); },

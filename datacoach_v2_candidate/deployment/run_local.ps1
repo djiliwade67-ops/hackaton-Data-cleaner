@@ -1,4 +1,4 @@
-param(
+﻿param(
     [string]$HostAddress = "127.0.0.1",
     [int]$Port = 8000
 )
@@ -88,6 +88,38 @@ $providerKeyNames = @{
 $requiredProviderKey = $providerKeyNames[$env:DATACOACH_PROVIDER]
 if ($requiredProviderKey -and [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($requiredProviderKey, "Process"))) {
     throw "Renseigne $requiredProviderKey dans .env pour utiliser $($env:DATACOACH_PROVIDER)."
+}
+
+# Auto-select next free port if requested port is already in use
+function Test-PortInUse {
+    param([string]$Addr, [int]$TestPort)
+    $listener = $null
+    try {
+        $ip = [System.Net.IPAddress]::Parse($Addr)
+        $listener = New-Object System.Net.Sockets.TcpListener($ip, $TestPort)
+        $listener.Start()
+        return $false
+    } catch {
+        return $true
+    } finally {
+        if ($listener) { $listener.Stop() }
+    }
+}
+
+$requestedPort = $Port
+if (Test-PortInUse -Addr $HostAddress -TestPort $Port) {
+    $freePort = $null
+    for ($candidate = $Port + 1; $candidate -le $Port + 20; $candidate++) {
+        if (-not (Test-PortInUse -Addr $HostAddress -TestPort $candidate)) {
+            $freePort = $candidate
+            break
+        }
+    }
+    if (-not $freePort) {
+        throw "Le port $requestedPort est occupé et aucun port libre n’a été trouvé entre $($requestedPort + 1) et $($requestedPort + 20)."
+    }
+    Write-Host "Le port $requestedPort est déjà utilisé — bascule automatique vers le port $freePort." -ForegroundColor Yellow
+    $Port = $freePort
 }
 
 $env:DATACOACH_DATABASE_PATH = Join-Path $databaseDirectory "datacoach-local.sqlite3"

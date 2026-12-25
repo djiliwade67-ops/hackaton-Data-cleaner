@@ -44,6 +44,7 @@ class PreparationInput(BaseModel):
 class AgentChatInput(BaseModel):
     ref: DatasetRef
     question: str = Field(min_length=1, max_length=6000)
+    thread_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("question")
     @classmethod
@@ -52,6 +53,35 @@ class AgentChatInput(BaseModel):
         if not value:
             raise ValueError("Écris une question avant d’envoyer.")
         return value
+
+
+class DatasetRenameInput(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def non_empty_name(cls, value):
+        value = value.strip()
+        if not value:
+            raise ValueError("Le nom du dataset ne peut pas être vide.")
+        return value
+
+
+class SemanticOverrideInput(BaseModel):
+    column_name: str = Field(min_length=1, max_length=200)
+    role: str | None = Field(default=None, max_length=80)
+    unit: str = Field(default="", max_length=60)
+    description: str = Field(default="", max_length=400)
+    confirmed: bool = True
+
+
+class ThreadInput(BaseModel):
+    title: str = Field(default="Nouvelle conversation", max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def clean_title(cls, value):
+        return (value or "Nouvelle conversation").strip() or "Nouvelle conversation"
 
 
 def create_app(*, store=None, identity: IdentityProvider | None = None,
@@ -79,7 +109,26 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
                 inspections[key] = value
                 while len(inspections) > 128:
                     inspections.pop(next(iter(inspections)))
+        overrides = store.list_semantic_overrides(ref.project_id, ref.dataset_id, ref.version_id)
+        if not overrides:
             return value
+        merged = {**value}
+        semantic = {k: dict(v) if isinstance(v, dict) else v for k, v in (value.get("semantic_map") or {}).items()}
+        for col_name, ov in overrides.items():
+            entry = dict(semantic.get(col_name) or {})
+            if ov.get("role"):
+                entry["role"] = ov["role"]
+            if ov.get("unit"):
+                entry["unit"] = ov["unit"]
+            if ov.get("description"):
+                entry["description"] = ov["description"]
+            entry["confirmed"] = bool(ov.get("confirmed", True))
+            if entry["confirmed"]:
+                entry["confidence"] = 1.0
+                entry["reason"] = ov.get("description") or entry.get("reason") or "Validé par l’utilisateur."
+            semantic[col_name] = entry
+        merged["semantic_map"] = semantic
+        return merged
 
     def current_user(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
         user_id = identity.authenticate(request)
@@ -204,6 +253,41 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         require_project(user_id, project_id)
         return {"datasets": store.list_datasets(project_id)}
 
+    @app.get("/api/projects/{project_id}/datasets/check-duplicate")
+    def check_duplicate_dataset(project_id: str,
+                                sha256: str = Query(min_length=8, max_length=128),
+                                user_id: str = Depends(current_user)):
+        require_project(user_id, project_id)
+        existing = store.find_dataset_by_sha256(project_id, sha256)
+        return {"duplicate": existing is not None, "existing": existing}
+
+    @app.patch("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}")
+    def rename_dataset(project_id: str, dataset_id: str, version_id: str,
+                       payload: DatasetRenameInput, user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        count = store.rename_dataset(project_id, dataset_id, payload.name)
+        if not count:
+            raise HTTPException(status_code=404, detail="Dataset introuvable.")
+        return {"project_id": project_id, "dataset_id": dataset_id,
+                "version_id": version_id, "name": payload.name, "updated_versions": count}
+
+    @app.delete("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}")
+    def delete_dataset_version(project_id: str, dataset_id: str, version_id: str,
+                               user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        deleted = store.delete_dataset_version(project_id, dataset_id, version_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable.")
+        keys = [k for k in inspections if k[1:4] == (project_id, dataset_id, version_id)]
+        for k in keys:
+            inspections.pop(k, None)
+        return {"deleted": True, "project_id": project_id,
+                "dataset_id": dataset_id, "version_id": version_id}
+
     @app.post("/api/projects/{project_id}/datasets/preview")
     async def preview_dataset(project_id: str, request: Request,
                               user_id: str = Depends(current_user)):
@@ -282,9 +366,119 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
 
-    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/session")
-    def get_dataset_session(project_id: str, dataset_id: str, version_id: str,
-                            response: Response, user_id: str = Depends(current_user)):
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/compare")
+    async def compare_dataset_versions(project_id: str, dataset_id: str, version_id: str,
+                                       base_version_id: str | None = Query(default=None, max_length=64),
+                                       user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        try:
+            current_ds = store.get_dataset(ref)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+        target_base_id = (base_version_id or current_ds.get("parent_version_id") or "").strip()
+        if not target_base_id:
+            return {"comparable": False, "reason": "Version source sans version parente."}
+        base_ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=target_base_id)
+        try:
+            base_ds = store.get_dataset(base_ref)
+        except KeyError:
+            return {"comparable": False, "reason": "Version parente introuvable ou supprimée."}
+
+        base_insp = await cached_inspection(InspectRequest(ref=base_ref), user_id)
+        curr_insp = await cached_inspection(InspectRequest(ref=ref), user_id)
+
+        def _stats(insp: dict):
+            prof = insp.get("profile") or {}
+            schema = insp.get("schema") or []
+            rows = 0
+            for item in prof.values():
+                if isinstance(item, dict) and isinstance(item.get("rows"), (int, float)):
+                    rows = int(item["rows"])
+                    break
+            if not rows and isinstance(prof.get("row_count"), (int, float)):
+                rows = int(prof["row_count"])
+            missing = sum(int(item.get("missing") or 0) for item in prof.values() if isinstance(item, dict))
+            cells = rows * len(schema)
+            completeness = round(max(0.0, (100.0 * (cells - missing)) / cells), 2) if cells else 100.0
+            suspects = int(insp.get("suspect_count") or 0)
+            return {"rows": rows, "cols": len(schema), "missing": missing,
+                    "completeness": completeness, "suspects": suspects}
+
+        b = _stats(base_insp)
+        c = _stats(curr_insp)
+
+        def _metric_diff(label: str, before: float, after: float, unit: str = ""):
+            delta = round(after - before, 4)
+            pct = round((delta / before) * 100.0, 2) if before else None
+            return {"label": label, "before": before, "after": after,
+                    "delta": delta, "pct": pct, "unit": unit}
+
+        summary = [
+            _metric_diff("Lignes", b["rows"], c["rows"]),
+            _metric_diff("Cellules manquantes", b["missing"], c["missing"]),
+            _metric_diff("Lignes signalées", b["suspects"], c["suspects"]),
+            _metric_diff("Complétude", b["completeness"], c["completeness"], "%"),
+        ]
+
+        numeric_impacts = []
+        base_prof = base_insp.get("profile") or {}
+        curr_prof = curr_insp.get("profile") or {}
+        curr_sem = curr_insp.get("semantic_map") or {}
+        for col in curr_insp.get("schema") or []:
+            if col.get("physical_type") not in {"integer", "number"}:
+                continue
+            name = col.get("name", "")
+            bp = base_prof.get(name) or {}
+            cp = curr_prof.get(name) or {}
+            unit = (curr_sem.get(name) or {}).get("unit", "")
+            if isinstance(bp.get("mean"), (int, float)) and isinstance(cp.get("mean"), (int, float)):
+                numeric_impacts.append(_metric_diff(f"Moyenne · {name}", round(bp["mean"], 2), round(cp["mean"], 2), unit))
+            if isinstance(bp.get("sum"), (int, float)) and isinstance(cp.get("sum"), (int, float)):
+                numeric_impacts.append(_metric_diff(f"Somme · {name}", round(bp["sum"], 2), round(cp["sum"], 2), unit))
+            if len(numeric_impacts) >= 6:
+                break
+
+        return {
+            "comparable": True,
+            "base": {"version_id": base_ref.version_id, "name": base_ds.get("name"), "version_kind": base_ds.get("version_kind")},
+            "current": {"version_id": ref.version_id, "name": current_ds.get("name"), "version_kind": current_ds.get("version_kind")},
+            "operations": current_ds.get("operations") or [],
+            "summary": summary,
+            "numeric_impacts": numeric_impacts,
+        }
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/semantic")
+    def get_semantic_overrides(project_id: str, dataset_id: str, version_id: str,
+                               response: Response, user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        response.headers["Cache-Control"] = "private, no-store"
+        return {"overrides": store.list_semantic_overrides(project_id, dataset_id, version_id)}
+
+    @app.put("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/semantic")
+    def put_semantic_override(project_id: str, dataset_id: str, version_id: str,
+                              payload: SemanticOverrideInput,
+                              user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        try:
+            store.get_dataset(ref)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+        saved = store.save_semantic_override(
+            project_id, dataset_id, version_id, payload.column_name,
+            role=payload.role, unit=payload.unit,
+            description=payload.description, confirmed=payload.confirmed,
+        )
+        return saved
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/threads")
+    def list_dataset_threads(project_id: str, dataset_id: str, version_id: str,
+                             response: Response, user_id: str = Depends(current_user)):
         ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
         if not store.authorize(user_id, ref):
             raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
@@ -293,23 +487,118 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
         response.headers["Cache-Control"] = "private, no-store"
-        memory = store.load(project_id, dataset_id)
+        threads = store.ensure_migrated_thread(project_id, dataset_id, version_id)
+        return {"threads": threads}
+
+    @app.post("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/threads", status_code=201)
+    def create_dataset_thread(project_id: str, dataset_id: str, version_id: str,
+                              payload: ThreadInput | None = None,
+                              user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        try:
+            store.get_dataset(ref)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+        title = payload.title if payload else "Nouvelle conversation"
+        return store.create_thread(uuid4().hex, project_id, dataset_id, version_id, title)
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/threads/{thread_id}")
+    def get_dataset_thread(project_id: str, dataset_id: str, version_id: str, thread_id: str,
+                           response: Response, user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        thread = store.get_thread(thread_id)
+        if not thread or (thread["project_id"], thread["dataset_id"], thread["version_id"]) != (
+            project_id, dataset_id, version_id
+        ):
+            raise HTTPException(status_code=404, detail="Conversation introuvable.")
+        response.headers["Cache-Control"] = "private, no-store"
+        messages = store.list_thread_messages(thread_id)
+        return {"thread": thread, "messages": messages}
+
+    @app.patch("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/threads/{thread_id}")
+    def rename_dataset_thread(project_id: str, dataset_id: str, version_id: str, thread_id: str,
+                              payload: ThreadInput, user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        thread = store.get_thread(thread_id)
+        if not thread or (thread["project_id"], thread["dataset_id"], thread["version_id"]) != (
+            project_id, dataset_id, version_id
+        ):
+            raise HTTPException(status_code=404, detail="Conversation introuvable.")
+        store.rename_thread(thread_id, payload.title)
+        return store.get_thread(thread_id)
+
+    @app.delete("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/threads/{thread_id}")
+    def delete_dataset_thread(project_id: str, dataset_id: str, version_id: str, thread_id: str,
+                              user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        thread = store.get_thread(thread_id)
+        if not thread or (thread["project_id"], thread["dataset_id"], thread["version_id"]) != (
+            project_id, dataset_id, version_id
+        ):
+            raise HTTPException(status_code=404, detail="Conversation introuvable.")
+        store.delete_thread(thread_id)
+        return {"deleted": True, "thread_id": thread_id}
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/session")
+    def get_dataset_session(project_id: str, dataset_id: str, version_id: str,
+                            response: Response,
+                            thread_id: str | None = Query(default=None, max_length=64),
+                            user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        try:
+            store.get_dataset(ref)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+        response.headers["Cache-Control"] = "private, no-store"
+        threads = store.ensure_migrated_thread(project_id, dataset_id, version_id)
+        active_thread = None
+        if thread_id:
+            active_thread = next((t for t in threads if t["thread_id"] == thread_id), None)
+        if active_thread is None and threads:
+            active_thread = threads[0]
+        if active_thread is not None:
+            messages = store.list_thread_messages(active_thread["thread_id"])
+            thread_ops = []
+            seen_ids = set()
+            models_used = []
+            filters = []
+            for msg in messages:
+                for op in msg.get("operations") or []:
+                    op_id = op.get("operation_id")
+                    if op_id and op_id in seen_ids:
+                        continue
+                    if op_id:
+                        seen_ids.add(op_id)
+                    thread_ops.append(op)
+                    if op.get("filters"):
+                        filters.extend(op["filters"])
+                if msg.get("model"):
+                    for m in str(msg["model"]).split(" · "):
+                        m = m.strip()
+                        if m and m not in models_used:
+                            models_used.append(m)
+            return {
+                "thread_id": active_thread["thread_id"],
+                "threads": threads,
+                "conversation": messages,
+                "operations": thread_ops[-30:],
+                "filters": filters[-30:],
+                "models_used": models_used,
+                "model_usage": {},
+            }
         persisted_ops = store.list_operations(project_id, dataset_id, version_id, limit=30)
-        if memory is None or memory.version_id != version_id:
-            return {"conversation": [], "operations": persisted_ops, "filters": [],
-                    "models_used": [], "model_usage": {}}
-        merged_ops = []
-        seen_ids = set()
-        for op in [*persisted_ops, *(memory.operations or [])]:
-            op_id = op.get("operation_id")
-            if op_id and op_id in seen_ids:
-                continue
-            if op_id:
-                seen_ids.add(op_id)
-            merged_ops.append(op)
-        return {"conversation": [turn.__dict__ for turn in memory.conversation],
-                "operations": merged_ops[-30:], "filters": memory.filters,
-                "models_used": memory.models_used, "model_usage": memory.model_usage}
+        return {"thread_id": None, "threads": [], "conversation": [], "operations": persisted_ops,
+                "filters": [], "models_used": [], "model_usage": {}}
 
     @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/facets")
     def dataset_facets(project_id: str, dataset_id: str, version_id: str,
@@ -455,8 +744,8 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
     @app.post("/api/agent/chat")
     async def agent_chat(payload: AgentChatInput, user_id: str = Depends(current_user)):
         ref = payload.ref
-        if not store.authorize(user_id, ref):
-            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
         key = (user_id, ref.project_id, ref.dataset_id, ref.version_id)
         async with connection_lock:
             connection = connections.get(key)
@@ -471,10 +760,21 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             inspection = await cached_inspection(InspectRequest(ref=ref), user_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
-        memory = store.load(ref.project_id, ref.dataset_id)
-        if memory is None or memory.version_id != ref.version_id:
-            memory = AnalyticMemory(project_id=ref.project_id, dataset_id=ref.dataset_id,
-                                    version_id=ref.version_id)
+        threads = store.ensure_migrated_thread(ref.project_id, ref.dataset_id, ref.version_id)
+        active_thread = None
+        if payload.thread_id:
+            candidate = store.get_thread(payload.thread_id)
+            if candidate and (candidate["project_id"], candidate["dataset_id"], candidate["version_id"]) == (
+                ref.project_id, ref.dataset_id, ref.version_id
+            ):
+                active_thread = candidate
+        if active_thread is None:
+            active_thread = threads[0] if threads else store.create_thread(
+                uuid4().hex, ref.project_id, ref.dataset_id, ref.version_id,
+                payload.question.strip().replace("\n", " ")[:58] or "Nouvelle conversation",
+            )
+        memory = store.load_thread_memory(active_thread["thread_id"],
+                                          ref.project_id, ref.dataset_id, ref.version_id)
         memory.semantic_map = inspection.get("semantic_map", {})
 
         async def execute(request):
@@ -491,10 +791,42 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         store.save(memory)
         for operation in response.operations:
             store.save_operation(user_id, operation)
-        return {"answer": response.answer, "status": response.status,
-                "evidence": response.evidence, "operations": response.operations,
-                "warnings": response.warnings, "model_usage": response.model_usage,
-                "models_used": response.models_used}
+
+        msg_charts = [
+            chart for op in response.operations if op.get("status") == "succeeded"
+            for chart in (op.get("charts") or [])
+        ][:6]
+        msg_kpis = [
+            kpi for op in response.operations if op.get("status") == "succeeded"
+            for kpi in (op.get("kpis") or [])
+        ][:6]
+        model_label = " · ".join(response.models_used) if response.models_used else ""
+        if active_thread["title"] == "Nouvelle conversation":
+            new_title = payload.question.strip().replace("\n", " ")[:58]
+            if new_title:
+                store.rename_thread(active_thread["thread_id"], new_title)
+        user_msg = store.append_thread_message(
+            uuid4().hex, active_thread["thread_id"], "user", payload.question,
+        )
+        assistant_msg = store.append_thread_message(
+            uuid4().hex, active_thread["thread_id"], "assistant", response.answer,
+            model=model_label, operations=response.operations,
+            charts=msg_charts, kpis=msg_kpis,
+        )
+        return {
+            "answer": response.answer,
+            "status": response.status,
+            "evidence": response.evidence,
+            "operations": response.operations,
+            "warnings": response.warnings,
+            "model_usage": response.model_usage,
+            "models_used": response.models_used,
+            "thread_id": active_thread["thread_id"],
+            "user_message_id": user_msg["message_id"],
+            "assistant_message_id": assistant_msg["message_id"],
+            "charts": msg_charts,
+            "kpis": msg_kpis,
+        }
 
     app.state.store = store
     app.state.identity = identity
