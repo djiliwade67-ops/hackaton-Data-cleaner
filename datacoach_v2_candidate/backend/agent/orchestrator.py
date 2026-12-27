@@ -14,8 +14,10 @@ from .model_gateway import Gateway, ModelGatewayError
 from .verification import numeric_claims_supported, validate_execution
 
 _CHART_REQUEST_RE = re.compile(
-    r"\b(diagramm?e?|graphique|graphe|figure|courbe|histogramme|camembert|anneau|"
-    r"barres?|visualis\w*|nuage\s+de\s+points|chart|plot|histogram|scatter|donut|pie|bar\s+chart)\b",
+    r"\b(diagramm?e?|graphique|graphe|figure|courbe|histogramm?e?|camembert|anneau|"
+    r"barres?|visualis\w*|nuage\s+de\s+points|chart|plot|histogram|scatter|donut|pie|"
+    r"bar\s+chart|barplot|boxplot|violinplot|countplot|histplot|kdeplot|lineplot|"
+    r"scatterplot|regplot|heatmap|pairplot|seaborn|matplotlib)\b",
     re.IGNORECASE,
 )
 _ASCII_CHART_RE = re.compile(r"[█▓▒░■▪]{3,}")
@@ -83,9 +85,10 @@ class Orchestrator:
                             "role": "user",
                             "content": (
                                 "Ne dessine aucun graphique en texte ou ASCII. Appelle obligatoirement "
-                                "l’outil execute_analysis avec du code Python sur `df` qui remplit "
-                                "la liste globale `charts` avec un dictionnaire valide "
-                                "(chart_type, title, x_label, y_label, unit, points: [{x, y}]). "
+                                "l’outil execute_analysis avec du code Python sur `df` utilisant "
+                                "`seaborn` (`sns`) ou `matplotlib.pyplot` (`plt`) : "
+                                "`fig, ax = plt.subplots(figsize=(8.5, 4.8))`, titre clair, "
+                                "axes étiquetés, `plt.tight_layout()` (sans `plt.savefig()` ni `plt.close()`). "
                                 "Puis réponds brièvement en texte seul pour expliquer la figure."
                             ),
                         })

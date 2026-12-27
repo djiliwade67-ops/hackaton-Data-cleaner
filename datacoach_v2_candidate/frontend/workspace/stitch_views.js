@@ -143,6 +143,8 @@ function setNav(nav, { persist = true } = {}) {
   } else if (nav === "agent") {
     ws()?.syncThreads?.();
     renderAgentView(state);
+  } else if (nav === "notebook") {
+    void loadAndRenderNotebook(state);
   } else if (nav === "detail") {
     renderDetailView(state);
   } else if (nav === "history") {
@@ -230,6 +232,45 @@ function buildMiniSparkline(pct) {
   return svg;
 }
 
+function extractBestProjectChart(operations) {
+  const usable = ws()?.usableChartsFrom(Array.isArray(operations) ? operations : []) || [];
+  const mpl = usable.find((row) => row?.spec?.chart_type === "matplotlib" && row?.spec?.figure_svg);
+  return mpl || usable[0] || null;
+}
+
+function renderRealChartPreview(host, chartRow, fallbackNode = null) {
+  host.replaceChildren();
+  if (chartRow?.spec && ws()?.renderChart) {
+    host.classList.add("is-real-chart");
+    host.classList.remove("is-empty");
+    const fig = el("div", { class: "st-real-preview-frame" });
+    try {
+      ws().renderChart(fig, chartRow.spec);
+      host.append(fig);
+      return true;
+    } catch {
+      /* fallback below */
+    }
+  }
+  host.classList.remove("is-real-chart", "is-empty");
+  if (fallbackNode) {
+    host.append(fallbackNode);
+  }
+  return false;
+}
+
+function buildDecorativeProjectBars(project, datasets, idx) {
+  const wrap = el("div", { class: "st-project-card-viz", "aria-hidden": "true" });
+  const latest = datasets?.[0];
+  const seed = (project.project_id?.charCodeAt(0) || 1) + (project.name?.length || 1);
+  for (let i = 0; i < 6; i++) {
+    const h = latest ? 16 + ((seed * (i + 3) + (datasets?.length || 0) * 11) % 36) : 10;
+    const color = latest ? PROJECT_VIZ_COLORS[(idx + i) % PROJECT_VIZ_COLORS.length] : "var(--line)";
+    wrap.append(el("span", { style: `height:${h}px;background:${color}` }));
+  }
+  return wrap;
+}
+
 /* ---------- 01 · Projets ---------- */
 async function renderProjectsView(state) {
   if (!state?.api) return;
@@ -241,7 +282,7 @@ async function renderProjectsView(state) {
   if (countEl) countEl.textContent = `${projects.length} espace${projects.length > 1 ? "s" : ""} actif${projects.length > 1 ? "s" : ""}`;
   if (emptyBanner) emptyBanner.hidden = projects.length > 0 && state.datasets.length > 0;
 
-  // Populate Resume card from active project/dataset
+  // Populate Resume card from active project/dataset using its REAL chart, or decorative sparkline if none yet
   const activeProject = getActiveProject(state);
   const activeDs = getActiveDataset(state);
   if (resumeSection && activeProject && activeDs) {
@@ -256,22 +297,38 @@ async function renderProjectsView(state) {
         ? `${state.history.length} échange(s) enregistrés dans SQLite. Complétude observée : ${fmtNum(stats.pct, 1)} %.`
         : `Jeu de données indexé avec ${fmtNum(stats.rows, 0)} lignes et ${stats.cols} colonnes (${fmtNum(stats.pct, 1)} % renseignées).`;
       $("st-resume-spark-value").textContent = `${fmtNum(stats.pct, 1)} %`;
-      $("st-resume-spark-svg").replaceChildren(buildMiniSparkline(stats.pct));
     } else {
       $("st-resume-stats").textContent = activeDs.source_format ? String(activeDs.source_format).toUpperCase() : "Prêt";
       $("st-resume-desc").textContent = "Reprenez votre espace de travail ou posez une nouvelle question à l’agent.";
       $("st-resume-spark-value").textContent = shortVersion(activeDs.version_id);
-      $("st-resume-spark-svg").replaceChildren(buildMiniSparkline(88));
     }
+    const activeChart = extractBestProjectChart(state.response?.operations || []);
+    const sparkLabel = $("st-resume-spark-label");
+    if (sparkLabel) sparkLabel.textContent = activeChart?.spec?.title ? activeChart.spec.title.slice(0, 28) : "COMPLÉTUDE";
+    renderRealChartPreview($("st-resume-spark-svg"), activeChart, buildMiniSparkline(stats ? stats.pct : 88));
   } else if (resumeSection) {
     resumeSection.hidden = true;
   }
 
-  // Fetch dataset list per project in parallel (cached lightly)
+  // Fetch dataset list AND real saved session charts per project in parallel
+  const chartByProject = new Map();
   await Promise.all(projects.map(async (project) => {
     try {
       const ds = await state.api.listDatasets(project.project_id);
       cachedDatasetsByProject.set(project.project_id, ds);
+      const latest = ds?.[0];
+      if (!latest) return;
+      if (activeProject?.project_id === project.project_id && activeDs?.version_id === latest.version_id) {
+        const localBest = extractBestProjectChart(state.response?.operations || []);
+        if (localBest) {
+          chartByProject.set(project.project_id, localBest);
+          return;
+        }
+      }
+      const ref = { project_id: project.project_id, dataset_id: latest.dataset_id, version_id: latest.version_id };
+      const session = await state.api.getDatasetSession(ref);
+      const best = extractBestProjectChart(session?.operations || []);
+      if (best) chartByProject.set(project.project_id, best);
     } catch { /* ignore individual read errors */ }
   }));
 
@@ -292,13 +349,11 @@ async function renderProjectsView(state) {
     const badgeText = latest ? `${datasets.length} ver.` : "Vide";
     const badgeClass = latest ? (idx % 3 === 0 ? "st-badge-lime" : idx % 3 === 1 ? "st-badge-solar" : "st-badge-cyan") : "st-badge-neutral";
 
-    const vizBars = el("div", { class: "st-project-card-viz", "aria-hidden": "true" });
-    const seed = project.project_id.charCodeAt(0) + project.name.length;
-    for (let i = 0; i < 6; i++) {
-      const h = latest ? 16 + ((seed * (i + 3) + datasets.length * 11) % 36) : 10;
-      const color = latest ? PROJECT_VIZ_COLORS[(idx + i) % PROJECT_VIZ_COLORS.length] : "var(--line)";
-      vizBars.append(el("span", { style: `height:${h}px;background:${color}` }));
-    }
+    const realChart = chartByProject.get(project.project_id) || null;
+    const vizBox = realChart
+      ? el("div", { class: "st-project-card-viz", "aria-label": realChart.spec.title || "Aperçu graphique" })
+      : buildDecorativeProjectBars(project, datasets, idx);
+    if (realChart) renderRealChartPreview(vizBox, realChart);
 
     const card = el("article", {
       class: `st-project-card${isCurrent ? " active" : ""}`,
@@ -320,11 +375,11 @@ async function renderProjectsView(state) {
         ]),
         el("div", { class: "st-project-card-file", text: latest ? `${latest.name} · ${shortVersion(latest.version_id)}` : "Aucun dataset importé" }),
       ]),
-      vizBars,
+      vizBox,
       el("p", {
         class: "st-project-card-desc",
         text: latest
-          ? `${latest.version_kind === "prepared" ? "Version préparée" : "Source originale"}${latest.sheet_name ? ` · feuille ${latest.sheet_name}` : ""} · rôle ${project.role}.`
+          ? `${realChart?.spec?.title ? `${realChart.spec.title} · ` : ""}${latest.version_kind === "prepared" ? "Version préparée" : "Source originale"} · rôle ${project.role}.`
           : "Cliquez pour importer un premier fichier dans cet espace.",
       }),
       el("div", { class: "st-project-card-foot" }, [
@@ -1022,7 +1077,14 @@ function renderAgentView(state, { autoScrollProof = false } = {}) {
   const agentOps = ops.filter((o) => !o.local_dashboard);
   const agentCharts = ws()?.usableChartsFrom(agentOps) || [];
   const allCharts = ws()?.usableChartsFrom(ops) || [];
-  const activeCharts = agentCharts.length ? agentCharts : allCharts;
+  const rawActiveCharts = agentCharts.length ? agentCharts : allCharts;
+  const activeCharts = rawActiveCharts.filter((row, index, rows) => {
+    const type = (row?.spec?.chart_type || "").toLowerCase();
+    const title = (row?.spec?.title || "").trim().toLowerCase();
+    return rows.findIndex((cand) =>
+      (cand?.spec?.chart_type || "").toLowerCase() === type
+      && (cand?.spec?.title || "").trim().toLowerCase() === title) === index;
+  });
   const shouldAutoShow = agentCharts.length > 0 && !agentProofDismissed;
   const showProof = Boolean(shouldAutoShow || (agentProofForceShown && allCharts.length > 0));
 
@@ -1065,7 +1127,10 @@ function renderAgentView(state, { autoScrollProof = false } = {}) {
         });
       }
     }
-    const specToDraw = agentProofTypeOverride !== "auto"
+    const isMatplotlib = chosen.spec.chart_type === "matplotlib" && Boolean(chosen.spec.figure_svg);
+    const typeSelect = $("st-proof-type-select");
+    if (typeSelect) typeSelect.hidden = isMatplotlib;
+    const specToDraw = (!isMatplotlib && agentProofTypeOverride !== "auto")
       ? { ...chosen.spec, chart_type: agentProofTypeOverride, forceType: true }
       : { ...chosen.spec, forceType: false };
     canvas.replaceChildren();
@@ -1073,7 +1138,9 @@ function renderAgentView(state, { autoScrollProof = false } = {}) {
       lastRenderedProofSvg = ws()?.renderChart(canvas, specToDraw) || null;
       lastRenderedProofTitle = (specToDraw.title || "diagramme").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 48);
       titleEl.textContent = specToDraw.title || "Résultat visuel";
-      $("st-proof-eyebrow").textContent = `VISUALISATION INTERACTIVE · ${String(chosen.operation.language || "PYTHON").toUpperCase()}`;
+      $("st-proof-eyebrow").textContent = isMatplotlib
+        ? "MATPLOTLIB / SEABORN · FIGURE SVG"
+        : `VISUALISATION INTERACTIVE · ${String(chosen.operation.language || "PYTHON").toUpperCase()}`;
     } catch (err) {
       lastRenderedProofSvg = null;
       canvas.textContent = err?.message || "Type de graphique incompatible avec ces valeurs.";
@@ -1088,27 +1155,311 @@ function renderAgentView(state, { autoScrollProof = false } = {}) {
     }
   }
 
-  // Compact collapsible executed code bar inside visualization panel
+  // Editable live Python code cell inside visualization panel (open by default)
   const codePanel = $("st-agent-code-panel");
   const chosenOp = (showProof && activeCharts.length)
     ? activeCharts[Math.min(agentProofSelectedIdx, activeCharts.length - 1)]?.operation
     : null;
-  const lastCodeOp = (chosenOp?.code ? chosenOp : null)
-    || [...agentOps].reverse().find((o) => o.code)
-    || [...ops].reverse().find((o) => o.code);
+  const lastCodeOp = findBestCodeOp(state, chosenOp);
   if (codePanel) {
     if (lastCodeOp?.code) {
-      codePanel.hidden = false;
-      $("st-agent-code-label").textContent = `Voir le code exécuté (${String(lastCodeOp.language || "python").toUpperCase()})`;
-      $("st-agent-code-meta").textContent = lastCodeOp.duration_ms != null ? `${lastCodeOp.duration_ms} ms` : "vérifié";
-      $("st-agent-code-pre").textContent = lastCodeOp.code;
-      $("st-agent-code-trace").textContent = lastCodeOp.results?.lignes != null
-        ? `${fmtNum(lastCodeOp.results.lignes, 0)} ligne(s) traitée(s) · empreinte ${(lastCodeOp.code_sha256 || "—").slice(0, 12)}`
-        : `Empreinte SHA-256 : ${(lastCodeOp.code_sha256 || "—").slice(0, 12)}`;
+      loadCodeIntoEditor(lastCodeOp);
     } else {
       codePanel.hidden = true;
-      codePanel.open = false;
+      currentCodeOp = null;
+      originalCodeText = "";
     }
+  }
+}
+
+/* ---------- Live editable Python code cell helpers ---------- */
+let currentCodeOp = null;
+let originalCodeText = "";
+let codeCellDirty = false;
+let codeCellRunning = false;
+
+function findBestCodeOp(state, preferredOp = null) {
+  if (preferredOp?.code) return preferredOp;
+  const ops = (state?.response?.operations || []).filter((o) => o && typeof o === "object");
+  const agentOps = ops.filter((o) => !o.local_dashboard);
+  const fromAgent = [...agentOps].reverse().find((o) => o.code);
+  if (fromAgent) return fromAgent;
+  const fromAll = [...ops].reverse().find((o) => o.code);
+  if (fromAll) return fromAll;
+  const history = Array.isArray(state?.history) ? state.history : [];
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const msgOps = Array.isArray(history[i]?.operations) ? history[i].operations : [];
+    const found = [...msgOps].reverse().find((o) => o?.code);
+    if (found) return found;
+  }
+  return currentCodeOp?.code ? currentCodeOp : null;
+}
+
+const PY_KEYWORDS = new Set([
+  "and", "as", "assert", "async", "await", "break", "class", "continue", "def",
+  "del", "elif", "else", "except", "False", "finally", "for", "from", "global",
+  "if", "import", "in", "is", "lambda", "None", "nonlocal", "not", "or", "pass",
+  "raise", "return", "True", "try", "while", "with", "yield",
+]);
+const PY_BUILTINS = new Set([
+  "abs", "all", "any", "bool", "dict", "enumerate", "filter", "float", "int",
+  "isinstance", "len", "list", "map", "max", "min", "print", "range", "round",
+  "set", "sorted", "str", "sum", "tuple", "type", "zip", "pd", "np", "plt", "sns", "df",
+]);
+
+function escapeHtml(text) {
+  return String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function highlightPython(code) {
+  const tokenRe = /(#[^\n]*|"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/g;
+  let out = "";
+  let last = 0;
+  let m;
+  while ((m = tokenRe.exec(code)) !== null) {
+    if (m.index > last) out += escapeHtml(code.slice(last, m.index));
+    const tok = m[0];
+    if (tok.startsWith("#")) {
+      out += `<span class="tok-com">${escapeHtml(tok)}</span>`;
+    } else if (tok.startsWith("\"") || tok.startsWith("'")) {
+      out += `<span class="tok-str">${escapeHtml(tok)}</span>`;
+    } else if (/^\d/.test(tok)) {
+      out += `<span class="tok-num">${escapeHtml(tok)}</span>`;
+    } else if (PY_KEYWORDS.has(tok)) {
+      out += `<span class="tok-kw">${escapeHtml(tok)}</span>`;
+    } else if (PY_BUILTINS.has(tok)) {
+      out += `<span class="tok-bi">${escapeHtml(tok)}</span>`;
+    } else {
+      const prev = code.slice(Math.max(0, m.index - 6), m.index);
+      const next = code[m.index + tok.length] || "";
+      if (/\bdef\s+$/.test(prev) || /\bclass\s+$/.test(prev) || next === "(") {
+        out += `<span class="tok-fn">${escapeHtml(tok)}</span>`;
+      } else {
+        out += escapeHtml(tok);
+      }
+    }
+    last = tokenRe.lastIndex;
+  }
+  if (last < code.length) out += escapeHtml(code.slice(last));
+  if (code.endsWith("\n")) out += " ";
+  return out;
+}
+
+function syncCodeEditorVisuals() {
+  const input = $("st-agent-code-input");
+  const pre = $("st-agent-code-pre");
+  const gutter = $("st-agent-code-gutter");
+  if (!input || !pre || !gutter) return;
+  const val = input.value || "";
+  pre.innerHTML = highlightPython(val);
+  const lines = Math.max(1, val.split("\n").length);
+  const nums = [];
+  for (let i = 1; i <= lines; i += 1) nums.push(String(i));
+  gutter.textContent = nums.join("\n");
+  const dirty = val !== originalCodeText;
+  codeCellDirty = dirty;
+  const dirtyBadge = $("st-agent-code-dirty");
+  const resetBtn = $("st-agent-code-reset");
+  if (dirtyBadge) dirtyBadge.hidden = !dirty;
+  if (resetBtn) resetBtn.hidden = !dirty;
+}
+
+function renderCodeCellOutputs(op, { isError = false, savedAt = "" } = {}) {
+  const kpiHost = $("st-agent-code-kpis");
+  const outEl = $("st-agent-code-output");
+  const savedEl = $("st-agent-code-saved");
+  if (kpiHost) {
+    kpiHost.replaceChildren();
+    const kpis = Array.isArray(op?.kpis) ? op.kpis.filter((k) => k?.label) : [];
+    if (kpis.length) {
+      kpiHost.hidden = false;
+      kpis.slice(0, 6).forEach((k, idx) => {
+        const valText = Number.isFinite(Number(k.value))
+          ? `${fmtNum(k.value, 2)}${k.unit ? ` ${k.unit}` : ""}`
+          : String(k.value ?? "—");
+        const openKpiEdit = (event) => {
+          event.stopPropagation();
+          openContextualEditor({
+            blockId: `kpi-${idx}`,
+            blockKind: "kpi",
+            label: `KPI : ${String(k.label)}`,
+            target: { label: String(k.label), value: k.value, unit: k.unit || "", index: idx },
+            op,
+          });
+        };
+        const editBtn = el("button", {
+          type: "button",
+          class: "st-ctx-target-btn",
+          title: "Modifier ce KPI avec l’IA",
+          text: "✎",
+          onclick: openKpiEdit,
+        });
+        kpiHost.append(el("div", {
+          class: "st-code-kpi st-ctx-target",
+          title: "Cliquer pour modifier ce KPI",
+          onclick: openKpiEdit,
+        }, [
+          editBtn,
+          el("span", { text: String(k.label) }),
+          el("strong", { text: valText }),
+        ]));
+      });
+    } else {
+      kpiHost.hidden = true;
+    }
+  }
+  if (outEl) {
+    let text = "";
+    if (isError || op?.status === "failed") {
+      text = op?.error?.message || "L’exécution Python a échoué.";
+      outEl.classList.add("is-error");
+    } else {
+      outEl.classList.remove("is-error");
+      const res = op?.results;
+      if (typeof res === "string") text = res.trim();
+      else if (res && typeof res === "object") {
+        const parts = [];
+        if (typeof res.output === "string" && res.output.trim()) parts.push(res.output.trim());
+        if (typeof res.stdout === "string" && res.stdout.trim()) parts.push(res.stdout.trim());
+        if (typeof res.summary === "string" && res.summary.trim()) parts.push(res.summary.trim());
+        if (typeof res.text === "string" && res.text.trim()) parts.push(res.text.trim());
+        if (!parts.length && Object.keys(res).length) {
+          parts.push(JSON.stringify(res, null, 2).slice(0, 1200));
+        }
+        text = parts.join("\n");
+      }
+      if (!text && Array.isArray(op?.warnings) && op.warnings.length) {
+        text = op.warnings.join("\n");
+      }
+    }
+    outEl.textContent = text;
+    outEl.hidden = !text;
+  }
+  if (savedEl) {
+    if (savedAt) {
+      const ts = new Date(savedAt);
+      const hm = Number.isNaN(ts.getTime()) ? "" : ` à ${ts.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}`;
+      savedEl.textContent = `Enregistré · SQLite${hm}`;
+      savedEl.hidden = false;
+    } else {
+      savedEl.hidden = true;
+    }
+  }
+}
+
+function loadCodeIntoEditor(op, { force = false } = {}) {
+  const codePanel = $("st-agent-code-panel");
+  const input = $("st-agent-code-input");
+  if (!codePanel || !input || !op?.code) return;
+  const sameOp = currentCodeOp?.operation_id && op.operation_id && currentCodeOp.operation_id === op.operation_id;
+  codePanel.hidden = false;
+  $("st-agent-code-label").textContent = `Code ${String(op.language || "python").toUpperCase()} exécutable`;
+  $("st-agent-code-meta").textContent = op.duration_ms != null ? `${op.duration_ms} ms` : "vérifié";
+  const sha = (op.code_sha256 || "—").slice(0, 12);
+  $("st-agent-code-trace").textContent = op.results?.lignes != null
+    ? `${fmtNum(op.results.lignes, 0)} ligne(s) traitée(s) · SHA-256 ${sha}`
+    : `SHA-256 : ${sha}`;
+  if (force || !sameOp || !codeCellDirty) {
+    currentCodeOp = op;
+    originalCodeText = op.code;
+    if (input.value !== op.code) input.value = op.code;
+    syncCodeEditorVisuals();
+  }
+  renderCodeCellOutputs(op, { savedAt: op.executed_at || "" });
+}
+
+async function runEditedCodeInPyodide() {
+  const input = $("st-agent-code-input");
+  const runBtn = $("st-agent-code-run");
+  const canvas = $("st-proof-canvas");
+  const titleEl = $("st-proof-title");
+  if (!input || !runBtn || codeCellRunning) return;
+  const code = input.value;
+  if (!code.trim()) {
+    renderCodeCellOutputs({ status: "failed", error: { message: "La cellule Python est vide." } }, { isError: true });
+    return;
+  }
+  codeCellRunning = true;
+  runBtn.disabled = true;
+  runBtn.textContent = "Exécution…";
+  try {
+    const baseOp = currentCodeOp || {};
+    const result = await ws()?.runLocalPython(code, {
+      parameters: baseOp.parameters || {},
+      filters: Array.isArray(baseOp.filters) ? baseOp.filters : [],
+      timeoutMs: 60_000,
+    });
+    if (!result) throw new Error("Runtime Pyodide indisponible.");
+    const executedAt = new Date().toISOString();
+    const enriched = {
+      ...result,
+      operation_id: result.operation_id || crypto.randomUUID(),
+      executed_at: executedAt,
+      source: "manual_edit",
+    };
+
+    if (enriched.status !== "succeeded") {
+      renderCodeCellOutputs(enriched, { isError: true });
+      $("st-agent-code-meta").textContent = "erreur";
+      $("st-agent-code-trace").textContent = `SHA-256 : ${(enriched.code_sha256 || "—").slice(0, 12)}`;
+      // Still persist failed runs to SQLite for traceability if API is available
+      try {
+        await ws()?.saveLocalExecution({ ...enriched, svg: "" });
+      } catch { /* ignore persistence failure on error */ }
+      return;
+    }
+
+    // Instantly re-render SVG chart right above without calling the cloud
+    let serializedSvg = "";
+    const charts = ws()?.usableChartsFrom([enriched]) || [];
+    if (canvas && charts.length) {
+      const spec = charts[0].spec;
+      canvas.replaceChildren();
+      try {
+        lastRenderedProofSvg = ws()?.renderChart(canvas, { ...spec, forceType: false }) || null;
+        lastRenderedProofTitle = (spec.title || "diagramme").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 48);
+        if (titleEl) titleEl.textContent = spec.title || "Résultat visuel";
+        if (lastRenderedProofSvg) {
+          serializedSvg = new XMLSerializer().serializeToString(lastRenderedProofSvg);
+        } else if (typeof spec.figure_svg === "string") {
+          serializedSvg = spec.figure_svg;
+        }
+      } catch (err) {
+        canvas.textContent = err?.message || "Impossible de dessiner la figure.";
+      }
+    }
+
+    // Update current state so KPIs, detail view, and history reflect the new execution immediately
+    currentCodeOp = enriched;
+    originalCodeText = code;
+    codeCellDirty = false;
+    if ($("st-agent-code-dirty")) $("st-agent-code-dirty").hidden = true;
+    if ($("st-agent-code-reset")) $("st-agent-code-reset").hidden = true;
+    $("st-agent-code-meta").textContent = enriched.duration_ms != null ? `${enriched.duration_ms} ms` : "exécuté";
+    $("st-agent-code-trace").textContent = enriched.results?.lignes != null
+      ? `${fmtNum(enriched.results.lignes, 0)} ligne(s) traitée(s) · SHA-256 ${(enriched.code_sha256 || "—").slice(0, 12)}`
+      : `SHA-256 : ${(enriched.code_sha256 || "—").slice(0, 12)}`;
+
+    ws()?.applyLocalOperation(enriched);
+
+    // Save code + SVG + SHA-256 + timestamp in SQLite for full traceability
+    let savedAt = "";
+    try {
+      const saved = await ws()?.saveLocalExecution({ ...enriched, svg: serializedSvg });
+      savedAt = saved?.executed_at || executedAt;
+    } catch (saveErr) {
+      console.warn("Enregistrement SQLite de l'exécution locale impossible :", saveErr);
+    }
+    renderCodeCellOutputs(enriched, { savedAt });
+  } catch (err) {
+    renderCodeCellOutputs(
+      { status: "failed", error: { message: err?.message || "Erreur d’exécution locale." } },
+      { isError: true },
+    );
+  } finally {
+    codeCellRunning = false;
+    runBtn.disabled = false;
+    runBtn.textContent = "▶ Exécuter";
   }
 }
 
@@ -1126,8 +1477,24 @@ function renderDetailView(state) {
   const kpis = ops.flatMap((o) => o.kpis || []).filter((k) => k?.label && Number.isFinite(Number(k.value))).slice(0, 3);
   const colors = ["cyan", "lime", "coral"];
   if (kpis.length) {
+    const codeOpForDetail = findBestCodeOp(state);
     kpis.forEach((k, i) => {
-      kpisHost.append(el("div", { class: `st-detail-kpi ${colors[i % 3]}` }, [
+      const openDetailKpiEdit = (event) => {
+        event.stopPropagation();
+        openContextualEditor({
+          blockId: `detail-kpi-${i}`,
+          blockKind: "kpi",
+          label: `KPI : ${String(k.label)}`,
+          target: { label: String(k.label), value: k.value, unit: k.unit || "", index: i },
+          op: codeOpForDetail,
+        });
+      };
+      kpisHost.append(el("div", {
+        class: `st-detail-kpi ${colors[i % 3]} st-ctx-target`,
+        title: "Cliquer pour modifier ce KPI",
+        onclick: openDetailKpiEdit,
+      }, [
+        el("button", { type: "button", class: "st-ctx-target-btn", title: "Modifier ce KPI avec l’IA", text: "✎", onclick: openDetailKpiEdit }),
         el("span", { text: k.label }),
         el("strong", { text: `${fmtNum(k.value, 2)}${k.unit ? ` ${k.unit}` : ""}` }),
         el("small", { text: k.detail || "Calcul vérifié" }),
@@ -1610,19 +1977,453 @@ document.addEventListener("dc:open-visual", ({ detail: { chart, messageId, opera
     if (idx >= 0) agentProofSelectedIdx = idx;
   }
   renderAgentView(ws()?.getState(), { autoScrollProof: true });
-  // Ensure the exact code of the clicked message is shown in the collapsible bar if available
+  // Ensure the exact code of the clicked message is loaded in the editable cell if available
   const msgOp = Array.isArray(operations) ? [...operations].reverse().find((o) => o?.code) : null;
   if (msgOp?.code && $("st-agent-code-panel")) {
-    $("st-agent-code-panel").hidden = false;
-    $("st-agent-code-label").textContent = `Voir le code exécuté (${String(msgOp.language || "python").toUpperCase()})`;
-    $("st-agent-code-meta").textContent = msgOp.duration_ms != null ? `${msgOp.duration_ms} ms` : "vérifié";
-    $("st-agent-code-pre").textContent = msgOp.code;
+    loadCodeIntoEditor(msgOp, { force: true });
+    $("st-agent-code-panel").classList.remove("is-collapsed");
+    if ($("st-agent-code-toggle")) {
+      $("st-agent-code-toggle").textContent = "Replier";
+      $("st-agent-code-toggle").setAttribute("aria-expanded", "true");
+    }
   }
+});
+
+/* ---------- Mini-chat d’édition contextuelle (multi-tours, schéma réel, auto-réparation, Undo) ---------- */
+let ctxEditTarget = null;
+let ctxPatchRunning = false;
+let ctxHistory = [];
+let ctxUndoStack = [];
+
+const CTX_SUGGESTIONS = {
+  kpi: [
+    "Mets la médiane au lieu de la moyenne",
+    "Arrondis à 1 décimale et ajoute l’unité",
+    "Ajoute un KPI écart-type / min / max",
+  ],
+  chart: [
+    "Passe en boxplot ou heatmap Seaborn",
+    "Formate les grands nombres en k/M sur les axes",
+    "Trie décroissant, garde le top 8 et améliore le titre",
+  ],
+  block: [
+    "Ajoute un filtre sur les valeurs principales",
+    "Change la palette en bleu/émeraude et ajoute la moyenne",
+    "Ajoute une deuxième figure comparative",
+  ],
+};
+
+function buildCtxSchemaContext(state) {
+  const inspection = state?.inspection || {};
+  const schema = Array.isArray(inspection.schema) ? inspection.schema : [];
+  const roles = inspection.semantic_map || {};
+  const profile = inspection.profile || {};
+  return {
+    rows: inspection.row_count ?? inspection.rows ?? null,
+    columns: schema.slice(0, 40).map((col) => ({
+      name: col.name,
+      type: col.physical_type,
+      role: roles[col.name]?.role || "",
+      distinct: profile[col.name]?.distinct_count ?? null,
+      missing: profile[col.name]?.missing_count ?? null,
+    })),
+  };
+}
+
+function renderCtxThread() {
+  const host = $("st-ctx-thread");
+  if (!host) return;
+  if (!ctxHistory.length) {
+    host.hidden = true;
+    host.replaceChildren();
+    return;
+  }
+  host.hidden = false;
+  host.replaceChildren();
+  for (const item of ctxHistory) {
+    const cls = item.role === "user" ? "st-ctx-msg is-user"
+      : item.isError ? "st-ctx-msg is-error"
+      : "st-ctx-msg is-assistant";
+    host.append(el("div", { class: cls, text: item.content }));
+  }
+  host.scrollTop = host.scrollHeight;
+}
+
+function updateCtxUndoButton() {
+  const btn = $("st-ctx-undo");
+  if (!btn) return;
+  btn.hidden = ctxUndoStack.length === 0;
+}
+
+function applyCtxOpToUi(updatedOp, blockKind, prevChartCount = null) {
+  let serializedSvg = "";
+  const canvas = $("st-proof-canvas");
+  const titleEl = $("st-proof-title");
+  const charts = ws()?.usableChartsFrom([updatedOp]) || [];
+  if (prevChartCount != null && charts.length > prevChartCount) {
+    agentProofSelectedIdx = charts.length - 1;
+  }
+  if (canvas && charts.length && (blockKind === "chart" || blockKind === "block" || activeNav === "agent")) {
+    const targetIdx = Math.min(agentProofSelectedIdx, charts.length - 1);
+    const spec = charts[Math.max(0, targetIdx)].spec;
+    canvas.replaceChildren();
+    try {
+      lastRenderedProofSvg = ws()?.renderChart(canvas, { ...spec, forceType: false }) || null;
+      lastRenderedProofTitle = (spec.title || "diagramme").replace(/[^a-zA-Z0-9_-]+/g, "-").slice(0, 48);
+      if (titleEl) titleEl.textContent = spec.title || "Résultat visuel";
+      if (lastRenderedProofSvg) serializedSvg = new XMLSerializer().serializeToString(lastRenderedProofSvg);
+      else if (typeof spec.figure_svg === "string") serializedSvg = spec.figure_svg;
+    } catch (drawErr) {
+      canvas.textContent = drawErr?.message || "Erreur d’affichage du graphique patché.";
+    }
+  }
+  loadCodeIntoEditor(updatedOp, { force: true });
+  ws()?.applyLocalOperation(updatedOp);
+  if (activeNav === "agent") renderAgentView(ws()?.getState());
+  return serializedSvg;
+}
+
+function closeContextualEditor() {
+  const bar = $("st-ctx-bar");
+  if (bar) bar.hidden = true;
+  ctxEditTarget = null;
+}
+
+function openContextualEditor({ blockId, blockKind = "chart", label = "Bloc", target = {}, op = null }) {
+  const bar = $("st-ctx-bar");
+  const input = $("st-ctx-input");
+  const chipsHost = $("st-ctx-chips");
+  const statusEl = $("st-ctx-status");
+  if (!bar || !input || !chipsHost || !statusEl) return;
+  const resolvedOp = op?.code ? op : findBestCodeOp(ws()?.getState());
+  if (!resolvedOp?.code) {
+    statusEl.hidden = false;
+    statusEl.className = "st-ctx-status is-error";
+    statusEl.textContent = "Aucun code Python associé à ce bloc pour appliquer un patch ciblé.";
+    bar.hidden = false;
+    return;
+  }
+  const sameTarget = ctxEditTarget && ctxEditTarget.blockId === blockId;
+  if (!sameTarget) {
+    ctxHistory = [];
+    ctxUndoStack = [];
+  }
+  ctxEditTarget = { blockId, blockKind, label, target, op: resolvedOp };
+  $("st-ctx-kind-badge").textContent = blockKind === "kpi" ? "KPI" : blockKind === "chart" ? "Graphique" : "Bloc";
+  $("st-ctx-target-label").textContent = label;
+  input.value = "";
+  statusEl.hidden = true;
+  statusEl.textContent = "";
+  statusEl.className = "st-ctx-status";
+  renderCtxThread();
+  updateCtxUndoButton();
+  chipsHost.replaceChildren();
+  (CTX_SUGGESTIONS[blockKind] || CTX_SUGGESTIONS.block).forEach((text) => {
+    chipsHost.append(el("button", {
+      type: "button",
+      class: "st-ctx-chip",
+      text,
+      onclick: () => {
+        input.value = text;
+        input.focus();
+      },
+    }));
+  });
+  bar.hidden = false;
+  input.focus();
+}
+
+async function undoLastContextualPatch() {
+  if (!ctxEditTarget || !ctxUndoStack.length || ctxPatchRunning) return;
+  const prevOp = ctxUndoStack.pop();
+  updateCtxUndoButton();
+  const statusEl = $("st-ctx-status");
+  try {
+    const serializedSvg = applyCtxOpToUi(prevOp, ctxEditTarget.blockKind);
+    ctxEditTarget = { ...ctxEditTarget, op: prevOp };
+    ctxHistory.push({ role: "assistant", content: "↶ Version précédente restaurée." });
+    renderCtxThread();
+    try { await ws()?.saveLocalExecution({ ...prevOp, svg: serializedSvg }); } catch { /* non bloquant */ }
+    renderCodeCellOutputs(prevOp);
+    if (statusEl) {
+      statusEl.hidden = false;
+      statusEl.className = "st-ctx-status is-ok";
+      statusEl.textContent = "↶ Modification annulée.";
+    }
+  } catch (err) {
+    if (statusEl) {
+      statusEl.hidden = false;
+      statusEl.className = "st-ctx-status is-error";
+      statusEl.textContent = err?.message || "Impossible de restaurer la version précédente.";
+    }
+  }
+}
+
+async function submitContextualPatch(event) {
+  event?.preventDefault();
+  if (!ctxEditTarget || ctxPatchRunning) return;
+  const input = $("st-ctx-input");
+  const submitBtn = $("st-ctx-submit");
+  const statusEl = $("st-ctx-status");
+  const instruction = (input?.value || "").trim();
+  if (!instruction) {
+    input?.focus();
+    return;
+  }
+  ctxPatchRunning = true;
+  if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = "Patch…"; }
+  statusEl.hidden = false;
+  statusEl.className = "st-ctx-status";
+  statusEl.textContent = "Analyse et préparation du patch…";
+
+  ctxHistory.push({ role: "user", content: instruction });
+  renderCtxThread();
+  if (input) input.value = "";
+
+  try {
+    const { blockId, blockKind, target, op } = ctxEditTarget;
+    const currentCode = ($("st-agent-code-input")?.value && currentCodeOp?.operation_id === op.operation_id)
+      ? $("st-agent-code-input").value
+      : op.code;
+    const schemaContext = buildCtxSchemaContext(ws()?.getState());
+    const cleanHistory = ctxHistory
+      .filter((m) => !m.isError)
+      .slice(0, -1)
+      .slice(-10)
+      .map(({ role, content }) => ({ role, content }));
+
+    let patch = await ws()?.patchBlock({
+      block_id: blockId,
+      block_kind: blockKind,
+      instruction,
+      current_code: currentCode,
+      target,
+      history: cleanHistory,
+      schema_context: schemaContext,
+      previous_error: "",
+    });
+    if (!patch?.patched_code) throw new Error("Aucun code patché reçu.");
+
+    statusEl.textContent = "Exécution locale dans Pyodide…";
+    let result = await ws()?.runLocalPython(patch.patched_code, {
+      parameters: op.parameters || {},
+      filters: Array.isArray(op.filters) ? op.filters : [],
+      timeoutMs: 60_000,
+    });
+
+    // Auto-réparation : 1 tentative automatique si Pyodide rejette le code généré
+    let autoRepaired = false;
+    if (!result || result.status !== "succeeded") {
+      const firstError = result?.error?.message || "Erreur d’exécution Pyodide.";
+      statusEl.textContent = "Erreur détectée, auto-correction en cours…";
+      patch = await ws()?.patchBlock({
+        block_id: blockId,
+        block_kind: blockKind,
+        instruction,
+        current_code: patch.patched_code,
+        target,
+        history: cleanHistory,
+        schema_context: schemaContext,
+        previous_error: firstError,
+      });
+      if (!patch?.patched_code) throw new Error(firstError);
+      result = await ws()?.runLocalPython(patch.patched_code, {
+        parameters: op.parameters || {},
+        filters: Array.isArray(op.filters) ? op.filters : [],
+        timeoutMs: 60_000,
+      });
+      if (!result || result.status !== "succeeded") {
+        throw new Error(result?.error?.message || firstError);
+      }
+      autoRepaired = true;
+    }
+
+    // Save previous op for 1-click Undo
+    ctxUndoStack.push({ ...op, code: currentCode });
+    if (ctxUndoStack.length > 15) ctxUndoStack.shift();
+    updateCtxUndoButton();
+
+    const executedAt = new Date().toISOString();
+    const updatedOp = {
+      ...result,
+      operation_id: op.operation_id || result.operation_id || crypto.randomUUID(),
+      local_dashboard: Boolean(op.local_dashboard),
+      status: "succeeded",
+      executed_at: executedAt,
+      source: "contextual_patch",
+    };
+
+    const prevChartCount = (ws()?.usableChartsFrom([op]) || []).length;
+    const serializedSvg = applyCtxOpToUi(updatedOp, blockKind, prevChartCount);
+    ctxEditTarget = { ...ctxEditTarget, op: updatedOp };
+
+    let savedAt = "";
+    try {
+      const saved = await ws()?.saveLocalExecution({ ...updatedOp, svg: serializedSvg });
+      savedAt = saved?.executed_at || executedAt;
+    } catch { /* non bloquant */ }
+    renderCodeCellOutputs(updatedOp, { savedAt });
+
+    const summaryMsg = patch.summary || "Modification appliquée et vérifiée dans Pyodide.";
+    ctxHistory.push({
+      role: "assistant",
+      content: autoRepaired ? `✓ ${summaryMsg} (auto-corrigé)` : `✓ ${summaryMsg}`,
+    });
+    renderCtxThread();
+
+    statusEl.className = "st-ctx-status is-ok";
+    statusEl.textContent = autoRepaired
+      ? "✓ Modifié (auto-corrigé) · continue à affiner ci-dessus."
+      : "✓ Modifié · tu peux enchaîner une autre retouche.";
+  } catch (err) {
+    const msg = err?.message || "Impossible d’appliquer la modification.";
+    ctxHistory.push({ role: "assistant", content: `Erreur : ${msg}`, isError: true });
+    renderCtxThread();
+    statusEl.className = "st-ctx-status is-error";
+    statusEl.textContent = msg;
+  } finally {
+    ctxPatchRunning = false;
+    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = "Appliquer"; }
+    input?.focus();
+  }
+}
+
+$("st-ctx-form")?.addEventListener("submit", submitContextualPatch);
+$("st-ctx-close")?.addEventListener("click", closeContextualEditor);
+$("st-ctx-undo")?.addEventListener("click", undoLastContextualPatch);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    if (!$("st-ctx-bar")?.hidden) closeContextualEditor();
+    else if (agentProofExpanded) {
+      agentProofExpanded = false;
+      renderAgentView(ws()?.getState());
+    }
+  }
+});
+
+$("st-proof-edit-btn")?.addEventListener("click", () => {
+  const state = ws()?.getState();
+  const ops = (state?.response?.operations || []).filter((o) => o.status === "succeeded");
+  const agentOps = ops.filter((o) => !o.local_dashboard);
+  const activeCharts = ws()?.usableChartsFrom(agentOps.length ? agentOps : ops) || [];
+  const chosen = activeCharts.length
+    ? activeCharts[Math.min(agentProofSelectedIdx, activeCharts.length - 1)]
+    : null;
+  openContextualEditor({
+    blockId: `chart-${agentProofSelectedIdx}`,
+    blockKind: "chart",
+    label: chosen?.spec?.title || "Graphique actif",
+    target: chosen ? {
+      title: chosen.spec.title || "",
+      chart_type: chosen.spec.chart_type || "",
+      x_label: chosen.spec.x_label || "",
+      y_label: chosen.spec.y_label || "",
+    } : {},
+    op: chosen?.operation || findBestCodeOp(state),
+  });
+});
+
+$("st-agent-code-edit-btn")?.addEventListener("click", () => {
+  const state = ws()?.getState();
+  openContextualEditor({
+    blockId: currentCodeOp?.operation_id || "code-cell",
+    blockKind: "block",
+    label: "Cellule Python active",
+    target: { language: currentCodeOp?.language || "python" },
+    op: currentCodeOp || findBestCodeOp(state),
+  });
 });
 
 $("st-proof-type-select")?.addEventListener("change", () => {
   agentProofTypeOverride = $("st-proof-type-select").value || "auto";
   renderAgentView(ws()?.getState());
+});
+$("st-proof-code-btn")?.addEventListener("click", () => {
+  const codePanel = $("st-agent-code-panel");
+  if (!codePanel) return;
+  const toggleBtn = $("st-agent-code-toggle");
+  const state = ws()?.getState();
+  const ops = (state?.response?.operations || []).filter((o) => o.status === "succeeded");
+  const agentOps = ops.filter((o) => !o.local_dashboard);
+  const activeCharts = ws()?.usableChartsFrom(agentOps.length ? agentOps : ops) || [];
+  const chosenOp = activeCharts.length
+    ? activeCharts[Math.min(agentProofSelectedIdx, activeCharts.length - 1)]?.operation
+    : null;
+  const op = findBestCodeOp(state, chosenOp);
+
+  // If the panel was hidden or collapsed, always open it and show the diagram's code
+  if (codePanel.hidden || codePanel.classList.contains("is-collapsed")) {
+    codePanel.hidden = false;
+    codePanel.classList.remove("is-collapsed");
+    if (toggleBtn) {
+      toggleBtn.textContent = "Replier";
+      toggleBtn.setAttribute("aria-expanded", "true");
+    }
+    if (op?.code) {
+      loadCodeIntoEditor(op, { force: false });
+    } else {
+      $("st-agent-code-label").textContent = "Code Python";
+      $("st-agent-code-meta").textContent = "indisponible";
+      renderCodeCellOutputs(
+        { status: "failed", error: { message: "Aucun code Python enregistré pour ce diagramme." } },
+        { isError: true },
+      );
+    }
+    codePanel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $("st-agent-code-input")?.focus();
+    return;
+  }
+
+  // Already visible and open: collapse it
+  codePanel.classList.add("is-collapsed");
+  if (toggleBtn) {
+    toggleBtn.textContent = "Déplier";
+    toggleBtn.setAttribute("aria-expanded", "false");
+  }
+});
+$("st-agent-code-toggle")?.addEventListener("click", () => {
+  const codePanel = $("st-agent-code-panel");
+  const toggleBtn = $("st-agent-code-toggle");
+  if (!codePanel || !toggleBtn) return;
+  const collapsed = codePanel.classList.toggle("is-collapsed");
+  toggleBtn.textContent = collapsed ? "Déplier" : "Replier";
+  toggleBtn.setAttribute("aria-expanded", String(!collapsed));
+});
+$("st-agent-code-run")?.addEventListener("click", () => void runEditedCodeInPyodide());
+$("st-agent-code-reset")?.addEventListener("click", () => {
+  const input = $("st-agent-code-input");
+  if (!input) return;
+  input.value = originalCodeText;
+  syncCodeEditorVisuals();
+  input.focus();
+});
+$("st-agent-code-input")?.addEventListener("input", syncCodeEditorVisuals);
+$("st-agent-code-input")?.addEventListener("scroll", () => {
+  const input = $("st-agent-code-input");
+  const highlight = $("st-agent-code-highlight");
+  const gutter = $("st-agent-code-gutter");
+  if (!input) return;
+  if (highlight) {
+    highlight.scrollTop = input.scrollTop;
+    highlight.scrollLeft = input.scrollLeft;
+  }
+  if (gutter) gutter.scrollTop = input.scrollTop;
+});
+$("st-agent-code-input")?.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+    event.preventDefault();
+    void runEditedCodeInPyodide();
+    return;
+  }
+  if (event.key === "Tab") {
+    event.preventDefault();
+    const input = event.currentTarget;
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    input.value = input.value.slice(0, start) + "    " + input.value.slice(end);
+    input.selectionStart = input.selectionEnd = start + 4;
+    syncCodeEditorVisuals();
+  }
 });
 $("st-proof-expand-btn")?.addEventListener("click", () => {
   agentProofExpanded = !agentProofExpanded;
@@ -1652,12 +2453,12 @@ $("st-agent-hide-proof-btn")?.addEventListener("click", () => {
 });
 $("st-agent-code-copy")?.addEventListener("click", async () => {
   const btn = $("st-agent-code-copy");
-  const code = $("st-agent-code-pre")?.textContent || "";
+  const code = $("st-agent-code-input")?.value || $("st-agent-code-pre")?.textContent || "";
   try {
     await navigator.clipboard.writeText(code);
-    btn.textContent = "Code copié ✓";
-  } catch { btn.textContent = "Copie impossible"; }
-  setTimeout(() => { btn.textContent = "Copier le code"; }, 1600);
+    btn.textContent = "Copié ✓";
+  } catch { btn.textContent = "Impossible"; }
+  setTimeout(() => { btn.textContent = "Copier"; }, 1600);
 });
 
 $("st-export-html-report")?.addEventListener("click", () => {
@@ -1741,6 +2542,410 @@ if (homeInput) {
     setTimeout(() => { homeInput.style.height = "40px"; }, 0);
   });
 }
+
+/* ---------- Étape 5 · Carnet d'analyse modulaire (blocs dynamiques) ---------- */
+let notebookBlocks = [];
+let notebookRefKey = "";
+let notebookSaveTimer = null;
+
+function setNotebookSaveStatus(label, badgeClass = "st-badge-lime") {
+  const elStatus = $("st-nb-save-status");
+  if (!elStatus) return;
+  elStatus.textContent = label;
+  elStatus.className = `st-badge ${badgeClass}`;
+}
+
+function makeNotebookBlock(type) {
+  const id = (typeof crypto !== "undefined" && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `blk-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  if (type === "markdown") {
+    return {
+      block_id: id,
+      block_type: "markdown",
+      title: "Note d’analyse",
+      show_code: false,
+      payload: { content: "## Constats clés\n\n- Ajoutez vos observations ici…" },
+    };
+  }
+  if (type === "python_chart") {
+    return {
+      block_id: id,
+      block_type: "python_chart",
+      title: "Graphique Python",
+      show_code: true,
+      payload: {
+        code: "fig, ax = plt.subplots(figsize=(6, 3.4))\nnum = df.select_dtypes(include='number')\nif not num.empty:\n    num.iloc[:, 0].dropna().head(20).plot(kind='bar', ax=ax, color='#3B6E7D')\nax.set_title('Aperçu du dataset')\nresult = {'lignes': int(len(df))}",
+        svg: "",
+        code_sha256: "",
+        output: "",
+      },
+    };
+  }
+  if (type === "kpi_card") {
+    return {
+      block_id: id,
+      block_type: "kpi_card",
+      title: "Indicateur clé",
+      show_code: false,
+      payload: { label: "Nombre de lignes", value: "", unit: "", detail: "Calculé localement", code: "kpis = [{'label': 'Lignes', 'value': int(len(df))}]" },
+    };
+  }
+  return {
+    block_id: id,
+    block_type: "table",
+    title: "Tableau de données",
+    show_code: false,
+    payload: {
+      columns: [],
+      rows: [],
+      code: "result = df.head(10)",
+    },
+  };
+}
+
+async function persistNotebookNow() {
+  clearTimeout(notebookSaveTimer);
+  const state = ws()?.getState();
+  if (!state?.ref || !state?.api) return;
+  setNotebookSaveStatus("Enregistrement…", "st-badge-neutral");
+  try {
+    const clean = notebookBlocks.map((b) => ({
+      block_id: b.block_id,
+      block_type: b.block_type,
+      title: b.title || "",
+      payload: b.payload || {},
+      show_code: Boolean(b.show_code),
+    }));
+    await ws().saveNotebook(clean);
+    setNotebookSaveStatus("Sauvegardé · SQLite", "st-badge-lime");
+  } catch (err) {
+    setNotebookSaveStatus("Erreur de sauvegarde", "st-badge-warn");
+    console.warn("Sauvegarde du carnet impossible :", err);
+  }
+}
+
+function scheduleNotebookSave() {
+  clearTimeout(notebookSaveTimer);
+  setNotebookSaveStatus("Modifications…", "st-badge-warn");
+  notebookSaveTimer = setTimeout(() => { void persistNotebookNow(); }, 600);
+}
+
+async function loadAndRenderNotebook(state) {
+  const ds = getActiveDataset(state);
+  const badge = $("st-nb-dataset-badge");
+  if (badge) badge.textContent = ds ? `${ds.name} · ${shortVersion(ds.version_id)}` : "Aucun dataset";
+  const key = shortRef(state?.ref);
+  if (!key || !state?.api) {
+    notebookBlocks = [];
+    notebookRefKey = "";
+    renderNotebookView();
+    return;
+  }
+  if (key !== notebookRefKey) {
+    notebookRefKey = key;
+    setNotebookSaveStatus("Chargement…", "st-badge-neutral");
+    try {
+      const blocks = await ws().getNotebook();
+      notebookBlocks = Array.isArray(blocks) ? blocks : [];
+      setNotebookSaveStatus("Sauvegardé · SQLite", "st-badge-lime");
+    } catch {
+      notebookBlocks = [];
+      setNotebookSaveStatus("Hors ligne", "st-badge-warn");
+    }
+  }
+  renderNotebookView();
+}
+
+async function runNotebookBlock(idx, btn) {
+  const block = notebookBlocks[idx];
+  if (!block) return;
+  const code = (block.payload?.code || "").trim();
+  if (!code) return;
+  const prevText = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Exécution…"; }
+  try {
+    const res = await ws()?.runLocalPython(code, { timeoutMs: 60_000 });
+    if (!res || res.status !== "succeeded") {
+      block.payload = { ...block.payload, output: res?.error?.message || "Échec Python.", is_error: true };
+    } else {
+      const nextPayload = {
+        ...block.payload,
+        code_sha256: res.code_sha256 || "",
+        executed_at: new Date().toISOString(),
+        is_error: false,
+        output: res.results?.output || "",
+      };
+      if (block.block_type === "python_chart") {
+        const charts = ws()?.usableChartsFrom([res]) || [];
+        if (charts.length) {
+          const spec = charts[0].spec;
+          if (spec.chart_type === "matplotlib" && spec.figure_svg) {
+            nextPayload.svg = spec.figure_svg;
+          } else {
+            const temp = document.createElement("div");
+            const svgNode = ws()?.renderChart(temp, spec);
+            if (svgNode) nextPayload.svg = new XMLSerializer().serializeToString(svgNode);
+          }
+        }
+      } else if (block.block_type === "kpi_card") {
+        const k = (res.kpis || [])[0];
+        if (k) {
+          nextPayload.label = String(k.label || nextPayload.label || "KPI");
+          nextPayload.value = k.value ?? "";
+          nextPayload.unit = k.unit || "";
+          nextPayload.detail = k.detail || "Calcul vérifié localement";
+        }
+      } else if (block.block_type === "table") {
+        if (res.results?.columns && Array.isArray(res.results?.rows)) {
+          nextPayload.columns = res.results.columns;
+          nextPayload.rows = res.results.rows.slice(0, 50);
+        }
+      }
+      block.payload = nextPayload;
+    }
+    scheduleNotebookSave();
+    renderNotebookView();
+  } catch (err) {
+    block.payload = { ...block.payload, output: err?.message || "Erreur d’exécution.", is_error: true };
+    renderNotebookView();
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = prevText || "▶ Exécuter"; }
+  }
+}
+
+function renderNotebookView() {
+  const host = $("st-nb-list");
+  if (!host) return;
+  host.replaceChildren();
+  if (!notebookBlocks.length) {
+    host.append(el("div", { class: "st-nb-empty" }, [
+      el("p", { text: "Ce carnet est encore vide pour ce dataset." }),
+      el("p", { text: "Ajoutez des blocs Markdown, Graphique Python, KPI ou Tableau — ou importez l’analyse active depuis l’onglet Agent." }),
+    ]));
+    return;
+  }
+
+  notebookBlocks.forEach((block, idx) => {
+    const typeLabel = block.block_type === "markdown" ? "MARKDOWN"
+      : block.block_type === "python_chart" ? "PYTHON CHART"
+      : block.block_type === "kpi_card" ? "KPI CARD"
+      : "TABLE";
+
+    const titleInput = el("input", {
+      class: "st-nb-title-input",
+      value: block.title || "",
+      placeholder: "Titre du bloc",
+      "aria-label": "Titre du bloc",
+      oninput: (e) => { block.title = e.target.value; scheduleNotebookSave(); },
+    });
+
+    const actions = el("div", { class: "st-nb-block-actions" }, [
+      el("button", {
+        type: "button", class: "st-btn st-btn-ghost st-btn-sm", text: "↑", title: "Monter",
+        disabled: idx === 0,
+        onclick: () => {
+          [notebookBlocks[idx - 1], notebookBlocks[idx]] = [notebookBlocks[idx], notebookBlocks[idx - 1]];
+          scheduleNotebookSave(); renderNotebookView();
+        },
+      }),
+      el("button", {
+        type: "button", class: "st-btn st-btn-ghost st-btn-sm", text: "↓", title: "Descendre",
+        disabled: idx === notebookBlocks.length - 1,
+        onclick: () => {
+          [notebookBlocks[idx], notebookBlocks[idx + 1]] = [notebookBlocks[idx + 1], notebookBlocks[idx]];
+          scheduleNotebookSave(); renderNotebookView();
+        },
+      }),
+      el("button", {
+        type: "button", class: "st-btn st-btn-ghost st-btn-sm", text: "Dupliquer",
+        onclick: () => {
+          const clone = {
+            ...block,
+            block_id: (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : `blk-${Date.now()}`,
+            title: `${block.title || "Bloc"} (copie)`,
+            payload: JSON.parse(JSON.stringify(block.payload || {})),
+          };
+          notebookBlocks.splice(idx + 1, 0, clone);
+          scheduleNotebookSave(); renderNotebookView();
+        },
+      }),
+    ]);
+
+    if (block.block_type !== "markdown") {
+      actions.append(el("button", {
+        type: "button",
+        class: `st-btn st-btn-sm ${block.show_code ? "st-btn-secondary" : "st-btn-ghost"}`,
+        text: block.show_code ? "Masquer code" : "</> Code",
+        onclick: () => {
+          block.show_code = !block.show_code;
+          scheduleNotebookSave(); renderNotebookView();
+        },
+      }));
+      const runBtn = el("button", {
+        type: "button", class: "st-btn st-btn-primary st-btn-sm", text: "▶ Exécuter",
+        onclick: (e) => void runNotebookBlock(idx, e.currentTarget),
+      });
+      actions.append(runBtn);
+    }
+
+    actions.append(el("button", {
+      type: "button", class: "st-btn st-btn-danger st-btn-sm", text: "Supprimer",
+      onclick: () => {
+        notebookBlocks.splice(idx, 1);
+        scheduleNotebookSave(); renderNotebookView();
+      },
+    }));
+
+    const body = el("div", { class: "st-nb-block-body" });
+
+    if (block.block_type === "markdown") {
+      const preview = el("div", { class: "st-nb-md-preview" });
+      const drawMd = (src) => {
+        preview.replaceChildren();
+        if (ws()?.renderMarkdown) ws().renderMarkdown(preview, src || "");
+        else preview.textContent = src || "";
+      };
+      drawMd(block.payload?.content || "");
+      const editor = el("textarea", {
+        class: "st-nb-md-editor",
+        placeholder: "Écrivez en Markdown…",
+        oninput: (e) => {
+          block.payload = { ...block.payload, content: e.target.value };
+          drawMd(e.target.value);
+          scheduleNotebookSave();
+        },
+      });
+      editor.value = block.payload?.content || "";
+      body.append(el("div", { class: "st-nb-md-split" }, [editor, preview]));
+    } else if (block.block_type === "python_chart") {
+      const canvas = el("div", { class: "st-nb-chart-canvas" });
+      if (block.payload?.svg) {
+        canvas.innerHTML = block.payload.svg;
+      } else {
+        canvas.textContent = "Cliquez sur ▶ Exécuter pour générer le graphique localement.";
+      }
+      body.append(canvas);
+    } else if (block.block_type === "kpi_card") {
+      const preview = el("div", { class: "st-nb-kpi-preview" }, [
+        el("span", { text: block.payload?.label || "Indicateur" }),
+        el("strong", { text: block.payload?.value !== "" && block.payload?.value != null ? `${block.payload.value}${block.payload.unit ? ` ${block.payload.unit}` : ""}` : "—" }),
+        el("small", { text: block.payload?.detail || "" }),
+      ]);
+      const fields = el("div", { class: "st-nb-kpi-grid" }, [
+        el("input", { class: "st-input", value: block.payload?.label || "", placeholder: "Libellé", oninput: (e) => { block.payload = { ...block.payload, label: e.target.value }; scheduleNotebookSave(); } }),
+        el("input", { class: "st-input", value: block.payload?.value ?? "", placeholder: "Valeur", oninput: (e) => { block.payload = { ...block.payload, value: e.target.value }; scheduleNotebookSave(); } }),
+        el("input", { class: "st-input", value: block.payload?.unit || "", placeholder: "Unité", oninput: (e) => { block.payload = { ...block.payload, unit: e.target.value }; scheduleNotebookSave(); } }),
+        el("input", { class: "st-input", value: block.payload?.detail || "", placeholder: "Détail", oninput: (e) => { block.payload = { ...block.payload, detail: e.target.value }; scheduleNotebookSave(); } }),
+      ]);
+      body.append(preview, fields);
+    } else if (block.block_type === "table") {
+      const wrap = el("div", { class: "st-nb-table-wrap" });
+      const cols = Array.isArray(block.payload?.columns) ? block.payload.columns : [];
+      const rows = Array.isArray(block.payload?.rows) ? block.payload.rows : [];
+      if (cols.length) {
+        const thead = el("thead", {}, [el("tr", {}, cols.map((c) => el("th", { text: String(c) })))]);
+        const tbody = el("tbody", {}, rows.slice(0, 50).map((r) =>
+          el("tr", {}, (Array.isArray(r) ? r : []).map((cell) => el("td", { text: cell == null ? "—" : String(cell) }))),
+        ));
+        wrap.append(el("table", {}, [thead, tbody]));
+      } else {
+        wrap.append(el("p", { style: "padding:14px;margin:0;color:var(--muted)", text: "Cliquez sur ▶ Exécuter (avec result = df.head(10)) pour peupler le tableau." }));
+      }
+      body.append(wrap);
+    }
+
+    if (block.block_type !== "markdown" && block.show_code) {
+      const codeArea = el("textarea", {
+        class: "st-nb-code-editor",
+        spellcheck: "false",
+        placeholder: "Code Python exécuté localement dans Pyodide…",
+        oninput: (e) => {
+          block.payload = { ...block.payload, code: e.target.value };
+          scheduleNotebookSave();
+        },
+      });
+      codeArea.value = block.payload?.code || "";
+      body.append(codeArea);
+    }
+    if (block.payload?.output) {
+      body.append(el("pre", {
+        class: `st-code-output${block.payload.is_error ? " is-error" : ""}`,
+        text: String(block.payload.output),
+      }));
+    }
+
+    host.append(el("article", { class: "st-nb-block" }, [
+      el("div", { class: "st-nb-block-head" }, [
+        el("div", { class: "st-nb-block-left" }, [
+          el("span", { class: "st-badge st-badge-neutral", text: typeLabel }),
+          titleInput,
+        ]),
+        actions,
+      ]),
+      body,
+    ]));
+  });
+}
+
+document.querySelectorAll("[data-nb-add]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const type = btn.dataset.nbAdd;
+    if (!type) return;
+    notebookBlocks.push(makeNotebookBlock(type));
+    scheduleNotebookSave();
+    renderNotebookView();
+  });
+});
+
+$("st-nb-save-btn")?.addEventListener("click", () => void persistNotebookNow());
+
+$("st-nb-import-agent")?.addEventListener("click", () => {
+  const state = ws()?.getState();
+  const answer = (state?.response?.answer || "").trim();
+  const ops = (state?.response?.operations || []).filter((o) => o?.status === "succeeded");
+  const codeOp = findBestCodeOp(state);
+  let added = 0;
+
+  if (answer) {
+    const md = makeNotebookBlock("markdown");
+    md.title = "Synthèse de l’agent";
+    md.payload = { content: answer };
+    notebookBlocks.push(md);
+    added += 1;
+  }
+  const kpis = ops.flatMap((o) => o.kpis || []).filter((k) => k?.label).slice(0, 3);
+  kpis.forEach((k) => {
+    const kb = makeNotebookBlock("kpi_card");
+    kb.title = String(k.label);
+    kb.payload = {
+      label: String(k.label),
+      value: k.value ?? "",
+      unit: k.unit || "",
+      detail: k.detail || "Importé depuis Agent Studio",
+      code: codeOp?.code || "",
+    };
+    notebookBlocks.push(kb);
+    added += 1;
+  });
+  if (codeOp?.code) {
+    const cb = makeNotebookBlock("python_chart");
+    cb.title = "Figure de l’agent";
+    cb.show_code = true;
+    cb.payload = {
+      code: codeOp.code,
+      svg: lastRenderedProofSvg ? new XMLSerializer().serializeToString(lastRenderedProofSvg) : "",
+      code_sha256: codeOp.code_sha256 || "",
+      output: codeOp.results?.output || "",
+    };
+    notebookBlocks.push(cb);
+    added += 1;
+  }
+  if (added > 0) {
+    scheduleNotebookSave();
+    renderNotebookView();
+  }
+});
 
 // Initial view (do not overwrite persisted active nav before session restores)
 setNav("projets", { persist: false });

@@ -72,6 +72,14 @@ test("normalizeChartSpec normalizes aliases and arrays", () => {
   });
   assert.equal(donut.chart_type, "donut");
   assert.equal(donut.points[1].y, 20);
+
+  const mpl = normalizeChartSpec({
+    chart_type: "seaborn",
+    title: "Corrélation",
+    figure_svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="10" height="10"/></svg>',
+  });
+  assert.equal(mpl.chart_type, "matplotlib");
+  assert.ok(mpl.figure_svg.includes("<svg"));
 });
 
 test("dashboard_analysis infers columns and generates executable Python code", () => {

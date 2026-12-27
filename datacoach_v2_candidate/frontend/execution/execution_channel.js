@@ -26,7 +26,7 @@ export class BrowserExecutionClient {
     this.transport.removeEventListener("message", this.onMessage);
   }
 
-  async runLocalAnalysis({ ref, code, parameters = {}, filters = [], timeoutMs = 20_000 }) {
+  async runLocalAnalysis({ ref, code, parameters = {}, filters = [], timeoutMs = 60_000 }) {
     if (!ref || !["project_id", "dataset_id", "version_id"].every((key) =>
       typeof ref[key] === "string" && ref[key].length > 0)) {
       throw new TypeError("La référence du dataset est requise.");
@@ -80,7 +80,7 @@ export class BrowserExecutionClient {
         csvText,
         parameters: request.parameters || {},
         filters: request.filters || [],
-        timeoutMs: Math.min((request.timeout_seconds || 20) * 1000, 60_000),
+        timeoutMs: Math.min((request.timeout_seconds || 60) * 1000, 60_000),
       });
       this.sendResult(operationId, result);
     } catch (error) {

@@ -86,6 +86,62 @@ class SQLiteStore:
                     confirmed INTEGER NOT NULL DEFAULT 1,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     PRIMARY KEY(project_id,dataset_id,version_id,column_name));
+                CREATE TABLE IF NOT EXISTS notebook_blocks (
+                    block_id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    dataset_id TEXT NOT NULL,
+                    version_id TEXT NOT NULL,
+                    position INTEGER NOT NULL DEFAULT 0,
+                    block_type TEXT NOT NULL CHECK(block_type IN ('markdown','python_chart','kpi_card','table')),
+                    title TEXT NOT NULL DEFAULT '',
+                    payload TEXT NOT NULL DEFAULT '{}',
+                    show_code INTEGER NOT NULL DEFAULT 1,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE INDEX IF NOT EXISTS notebook_blocks_dataset_idx
+                    ON notebook_blocks(project_id,dataset_id,version_id,position);
+                CREATE TABLE IF NOT EXISTS users (
+                    user_id TEXT PRIMARY KEY,
+                    email TEXT NOT NULL UNIQUE,
+                    display_name TEXT NOT NULL DEFAULT '',
+                    password_hash TEXT NOT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 1,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE TABLE IF NOT EXISTS auth_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    expires_at TEXT NOT NULL,
+                    revoked_at TEXT);
+                CREATE INDEX IF NOT EXISTS auth_sessions_user_idx
+                    ON auth_sessions(user_id,revoked_at);
+                CREATE TABLE IF NOT EXISTS notebook_cells (
+                    cell_id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    dataset_id TEXT NOT NULL,
+                    version_id TEXT NOT NULL,
+                    position INTEGER NOT NULL DEFAULT 0,
+                    cell_type TEXT NOT NULL CHECK(cell_type IN ('python','sql','text','result')),
+                    title TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT '',
+                    source_operation_id TEXT,
+                    parent_cell_id TEXT,
+                    metadata_json TEXT NOT NULL DEFAULT '{}',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE INDEX IF NOT EXISTS notebook_cells_dataset_idx
+                    ON notebook_cells(project_id,dataset_id,version_id,position);
+                CREATE TABLE IF NOT EXISTS cell_revisions (
+                    revision_id TEXT PRIMARY KEY,
+                    cell_id TEXT NOT NULL REFERENCES notebook_cells(cell_id) ON DELETE CASCADE,
+                    revision_number INTEGER NOT NULL DEFAULT 1,
+                    source TEXT NOT NULL DEFAULT '',
+                    source_operation_id TEXT,
+                    input_fingerprint TEXT,
+                    summary TEXT NOT NULL DEFAULT '',
+                    created_by TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE INDEX IF NOT EXISTS cell_revisions_cell_idx
+                    ON cell_revisions(cell_id,revision_number);
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(datasets)")}
             if "original_content" not in columns:
@@ -102,6 +158,17 @@ class SQLiteStore:
                 db.execute("ALTER TABLE datasets ADD COLUMN sheet_name TEXT")
             if "header_row" not in columns:
                 db.execute("ALTER TABLE datasets ADD COLUMN header_row INTEGER NOT NULL DEFAULT 1")
+            op_columns = {row["name"] for row in db.execute("PRAGMA table_info(operations)")}
+            for col_name in (
+                "thread_id", "message_id", "language", "status",
+                "code_sha256", "dataset_sha256", "input_fingerprint", "executed_at",
+            ):
+                if col_name not in op_columns:
+                    db.execute(f"ALTER TABLE operations ADD COLUMN {col_name} TEXT")
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS operations_fingerprint_idx "
+                "ON operations(project_id,dataset_id,input_fingerprint)"
+            )
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10)
@@ -136,6 +203,8 @@ class SQLiteStore:
 
     def delete_project(self, project_id: str) -> bool:
         with self._lock, self._db() as db:
+            db.execute("DELETE FROM notebook_cells WHERE project_id=?", (project_id,))
+            db.execute("DELETE FROM notebook_blocks WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM semantic_overrides WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM threads WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM memories WHERE project_id=?", (project_id,))
@@ -150,6 +219,129 @@ class SQLiteStore:
             db.execute("INSERT INTO project_members(project_id,user_id,role) VALUES(?,?,?) "
                        "ON CONFLICT(project_id,user_id) DO UPDATE SET role=excluded.role",
                        (project_id, user_id, role))
+
+    def list_project_members(self, project_id: str) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT m.project_id, m.user_id, m.role, "
+                "COALESCE(u.email, '') AS email, "
+                "COALESCE(u.display_name, m.user_id) AS display_name "
+                "FROM project_members m "
+                "LEFT JOIN users u ON u.user_id = m.user_id "
+                "WHERE m.project_id=? "
+                "ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, display_name ASC",
+                (project_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def remove_member(self, project_id: str, user_id: str) -> bool:
+        with self._lock, self._db() as db:
+            cursor = db.execute(
+                "DELETE FROM project_members WHERE project_id=? AND user_id=? AND role != 'owner'",
+                (project_id, user_id),
+            )
+            return cursor.rowcount > 0
+
+    # ---------- Authentication (users & DB-backed sessions) ----------
+
+    @staticmethod
+    def _public_user(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "user_id": row["user_id"],
+            "email": row["email"],
+            "display_name": row["display_name"],
+            "is_active": bool(row["is_active"]),
+            "created_at": row["created_at"],
+        }
+
+    def create_user(self, user_id: str, email: str, display_name: str,
+                    password_hash: str) -> dict[str, Any]:
+        clean_email = (email or "").strip().lower()
+        clean_name = (display_name or "").strip()[:120] or clean_email.split("@")[0]
+        if not clean_email or "@" not in clean_email:
+            raise ValueError("Adresse e-mail invalide.")
+        with self._lock, self._db() as db:
+            db.execute(
+                "INSERT INTO users(user_id,email,display_name,password_hash) VALUES(?,?,?,?)",
+                (user_id, clean_email, clean_name, password_hash),
+            )
+            row = db.execute(
+                "SELECT user_id,email,display_name,is_active,created_at FROM users WHERE user_id=?",
+                (user_id,),
+            ).fetchone()
+        return self._public_user(row)
+
+    def get_user_by_email(self, email: str) -> dict[str, Any] | None:
+        clean_email = (email or "").strip().lower()
+        if not clean_email:
+            return None
+        with self._db() as db:
+            row = db.execute(
+                "SELECT user_id,email,display_name,password_hash,is_active,created_at "
+                "FROM users WHERE email=?",
+                (clean_email,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "user_id": row["user_id"],
+            "email": row["email"],
+            "display_name": row["display_name"],
+            "password_hash": row["password_hash"],
+            "is_active": bool(row["is_active"]),
+            "created_at": row["created_at"],
+        }
+
+    def get_user_by_id(self, user_id: str) -> dict[str, Any] | None:
+        if not user_id:
+            return None
+        with self._db() as db:
+            row = db.execute(
+                "SELECT user_id,email,display_name,is_active,created_at "
+                "FROM users WHERE user_id=?",
+                (user_id,),
+            ).fetchone()
+        return self._public_user(row) if row else None
+
+    def create_auth_session(self, session_id: str, user_id: str, expires_at: str) -> None:
+        with self._lock, self._db() as db:
+            db.execute(
+                "INSERT INTO auth_sessions(session_id,user_id,expires_at) VALUES(?,?,?)",
+                (session_id, user_id, expires_at),
+            )
+
+    def get_auth_session(self, session_id: str) -> dict[str, Any] | None:
+        if not session_id:
+            return None
+        with self._db() as db:
+            row = db.execute(
+                "SELECT s.session_id, s.user_id, s.expires_at, s.revoked_at, u.is_active "
+                "FROM auth_sessions s "
+                "JOIN users u ON u.user_id = s.user_id "
+                "WHERE s.session_id=?",
+                (session_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def revoke_auth_session(self, session_id: str) -> bool:
+        if not session_id:
+            return False
+        with self._lock, self._db() as db:
+            cursor = db.execute(
+                "UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP "
+                "WHERE session_id=? AND revoked_at IS NULL",
+                (session_id,),
+            )
+            return cursor.rowcount > 0
+
+    def revoke_user_sessions(self, user_id: str) -> int:
+        with self._lock, self._db() as db:
+            cursor = db.execute(
+                "UPDATE auth_sessions SET revoked_at=CURRENT_TIMESTAMP "
+                "WHERE user_id=? AND revoked_at IS NULL",
+                (user_id,),
+            )
+            return cursor.rowcount
 
     def authorize(self, user_id: str, ref: DatasetRef, write: bool = False):
         with self._db() as db:
@@ -310,11 +502,53 @@ class SQLiteStore:
 
     def save_operation(self, user_id: str, operation: dict[str, Any]):
         ref = DatasetRef.model_validate(operation.get("ref"))
+        enriched = dict(operation)
+        enriched.setdefault("user_id", user_id)
         with self._lock, self._db() as db:
-            db.execute("INSERT OR REPLACE INTO operations(operation_id,project_id,dataset_id,version_id,user_id,payload) "
-                       "VALUES(?,?,?,?,?,?)", (operation["operation_id"], ref.project_id,
-                                                ref.dataset_id, ref.version_id, user_id,
-                                                json.dumps(operation, ensure_ascii=False, default=str)))
+            db.execute(
+                "INSERT OR REPLACE INTO operations("
+                "operation_id,project_id,dataset_id,version_id,user_id,"
+                "thread_id,message_id,language,status,code_sha256,"
+                "dataset_sha256,input_fingerprint,executed_at,payload) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    enriched["operation_id"], ref.project_id, ref.dataset_id, ref.version_id, user_id,
+                    enriched.get("thread_id"), enriched.get("message_id"),
+                    enriched.get("language"), enriched.get("status"),
+                    enriched.get("code_sha256"), enriched.get("dataset_sha256"),
+                    enriched.get("input_fingerprint"), enriched.get("executed_at"),
+                    json.dumps(enriched, ensure_ascii=False, default=str),
+                ),
+            )
+
+    def get_operation(self, operation_id: str) -> dict[str, Any] | None:
+        if not operation_id:
+            return None
+        with self._db() as db:
+            row = db.execute(
+                "SELECT user_id, thread_id, message_id, created_at, payload "
+                "FROM operations WHERE operation_id=?",
+                (operation_id,),
+            ).fetchone()
+        if not row:
+            return None
+        payload = json.loads(row["payload"])
+        payload.setdefault("user_id", row["user_id"])
+        if row["thread_id"]:
+            payload.setdefault("thread_id", row["thread_id"])
+        if row["message_id"]:
+            payload.setdefault("message_id", row["message_id"])
+        payload.setdefault("created_at", row["created_at"])
+        return payload
+
+    def list_operations_by_thread(self, thread_id: str, limit: int = 50) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT payload FROM operations WHERE thread_id=? "
+                "ORDER BY created_at ASC LIMIT ?",
+                (thread_id, max(1, min(limit, 100))),
+            ).fetchall()
+        return [json.loads(row["payload"]) for row in rows]
 
     def list_operations(self, project_id: str, dataset_id: str, version_id: str, limit: int = 30):
         with self._db() as db:
@@ -324,6 +558,254 @@ class SQLiteStore:
                 (project_id, dataset_id, version_id, max(1, min(limit, 100))),
             ).fetchall()
         return [json.loads(row["payload"]) for row in reversed(rows)]
+
+    # ---------- Modular notebook blocks (Étape 5) ----------
+
+    def list_notebook_blocks(self, project_id: str, dataset_id: str,
+                             version_id: str) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT block_id,project_id,dataset_id,version_id,position,block_type,"
+                "title,payload,show_code,updated_at "
+                "FROM notebook_blocks WHERE project_id=? AND dataset_id=? AND version_id=? "
+                "ORDER BY position ASC, updated_at ASC",
+                (project_id, dataset_id, version_id),
+            ).fetchall()
+        blocks = []
+        for row in rows:
+            try:
+                parsed = json.loads(row["payload"] or "{}")
+            except (TypeError, ValueError):
+                parsed = {}
+            blocks.append({
+                "block_id": row["block_id"],
+                "project_id": row["project_id"],
+                "dataset_id": row["dataset_id"],
+                "version_id": row["version_id"],
+                "position": int(row["position"]),
+                "block_type": row["block_type"],
+                "title": row["title"],
+                "payload": parsed if isinstance(parsed, dict) else {},
+                "show_code": bool(row["show_code"]),
+                "updated_at": row["updated_at"],
+            })
+        return blocks
+
+    def save_notebook_blocks(self, project_id: str, dataset_id: str, version_id: str,
+                             blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        allowed_types = {"markdown", "python_chart", "kpi_card", "table"}
+        with self._lock, self._db() as db:
+            db.execute(
+                "DELETE FROM notebook_blocks WHERE project_id=? AND dataset_id=? AND version_id=?",
+                (project_id, dataset_id, version_id),
+            )
+            for idx, item in enumerate(blocks[:100]):
+                block_type = str(item.get("block_type") or "")
+                if block_type not in allowed_types:
+                    raise ValueError(f"Type de bloc invalide : {block_type}")
+                block_id = str(item.get("block_id") or "").strip()[:128]
+                if not block_id:
+                    raise ValueError("Identifiant de bloc requis.")
+                title = str(item.get("title") or "").strip()[:160]
+                payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+                show_code = 1 if item.get("show_code", True) else 0
+                db.execute(
+                    "INSERT INTO notebook_blocks("
+                    "block_id,project_id,dataset_id,version_id,position,block_type,"
+                    "title,payload,show_code,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+                    (block_id, project_id, dataset_id, version_id, idx, block_type,
+                     title, json.dumps(payload, ensure_ascii=False, default=str), show_code),
+                )
+        return self.list_notebook_blocks(project_id, dataset_id, version_id)
+
+    # ---------- Persistent analysis cells & revisions (Étape 2) ----------
+
+    @staticmethod
+    def _row_to_cell(row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            meta = json.loads(row["metadata_json"] or "{}")
+        except (TypeError, ValueError):
+            meta = {}
+        return {
+            "cell_id": row["cell_id"],
+            "project_id": row["project_id"],
+            "dataset_id": row["dataset_id"],
+            "version_id": row["version_id"],
+            "position": int(row["position"]),
+            "cell_type": row["cell_type"],
+            "title": row["title"],
+            "source": row["source"],
+            "source_operation_id": row["source_operation_id"],
+            "parent_cell_id": row["parent_cell_id"],
+            "metadata": meta if isinstance(meta, dict) else {},
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_notebook_cells(self, project_id: str, dataset_id: str,
+                            version_id: str) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT cell_id,project_id,dataset_id,version_id,position,cell_type,"
+                "title,source,source_operation_id,parent_cell_id,metadata_json,"
+                "created_at,updated_at "
+                "FROM notebook_cells WHERE project_id=? AND dataset_id=? AND version_id=? "
+                "ORDER BY position ASC, created_at ASC",
+                (project_id, dataset_id, version_id),
+            ).fetchall()
+        return [self._row_to_cell(row) for row in rows]
+
+    def get_notebook_cell(self, cell_id: str) -> dict[str, Any] | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT cell_id,project_id,dataset_id,version_id,position,cell_type,"
+                "title,source,source_operation_id,parent_cell_id,metadata_json,"
+                "created_at,updated_at FROM notebook_cells WHERE cell_id=?",
+                (cell_id,),
+            ).fetchone()
+        return self._row_to_cell(row) if row else None
+
+    def create_notebook_cell(
+        self,
+        project_id: str,
+        dataset_id: str,
+        version_id: str,
+        *,
+        cell_id: str | None = None,
+        cell_type: str,
+        title: str = "",
+        source: str = "",
+        source_operation_id: str | None = None,
+        parent_cell_id: str | None = None,
+        position: int | None = None,
+        metadata: dict[str, Any] | None = None,
+        created_by: str = "",
+        input_fingerprint: str | None = None,
+        summary: str = "Création initiale",
+    ) -> dict[str, Any]:
+        allowed = {"python", "sql", "text", "result"}
+        if cell_type not in allowed:
+            raise ValueError(f"Type de cellule invalide : {cell_type}")
+        cid = (cell_id or uuid4().hex).strip()[:128]
+        clean_title = str(title or "").strip()[:200]
+        clean_source = str(source or "")
+        meta = metadata if isinstance(metadata, dict) else {}
+        with self._lock, self._db() as db:
+            if position is None:
+                row = db.execute(
+                    "SELECT COALESCE(MAX(position), -1) + 1 AS next_pos "
+                    "FROM notebook_cells WHERE project_id=? AND dataset_id=? AND version_id=?",
+                    (project_id, dataset_id, version_id),
+                ).fetchone()
+                pos = int(row["next_pos"]) if row else 0
+            else:
+                pos = max(0, int(position))
+            db.execute(
+                "INSERT INTO notebook_cells("
+                "cell_id,project_id,dataset_id,version_id,position,cell_type,"
+                "title,source,source_operation_id,parent_cell_id,metadata_json,"
+                "created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+                (
+                    cid, project_id, dataset_id, version_id, pos, cell_type,
+                    clean_title, clean_source, source_operation_id, parent_cell_id,
+                    json.dumps(meta, ensure_ascii=False, default=str),
+                ),
+            )
+            db.execute(
+                "INSERT INTO cell_revisions("
+                "revision_id,cell_id,revision_number,source,source_operation_id,"
+                "input_fingerprint,summary,created_by,created_at) "
+                "VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+                (
+                    uuid4().hex, cid, 1, clean_source, source_operation_id,
+                    input_fingerprint, str(summary or "Création initiale")[:240], str(created_by or "")[:128],
+                ),
+            )
+        return self.get_notebook_cell(cid)  # type: ignore[return-value]
+
+    def update_notebook_cell(
+        self,
+        cell_id: str,
+        *,
+        title: str | None = None,
+        source: str | None = None,
+        source_operation_id: str | None = None,
+        position: int | None = None,
+        metadata: dict[str, Any] | None = None,
+        created_by: str = "",
+        input_fingerprint: str | None = None,
+        summary: str = "Mise à jour",
+    ) -> dict[str, Any] | None:
+        with self._lock, self._db() as db:
+            row = db.execute(
+                "SELECT cell_id,title,source,source_operation_id,position,metadata_json "
+                "FROM notebook_cells WHERE cell_id=?",
+                (cell_id,),
+            ).fetchone()
+            if not row:
+                return None
+            new_title = row["title"] if title is None else str(title).strip()[:200]
+            new_source = row["source"] if source is None else str(source)
+            new_op_id = row["source_operation_id"] if source_operation_id is None else source_operation_id
+            new_pos = int(row["position"]) if position is None else max(0, int(position))
+            new_meta_json = (
+                row["metadata_json"]
+                if metadata is None
+                else json.dumps(metadata if isinstance(metadata, dict) else {}, ensure_ascii=False, default=str)
+            )
+            db.execute(
+                "UPDATE notebook_cells SET title=?,source=?,source_operation_id=?,"
+                "position=?,metadata_json=?,updated_at=CURRENT_TIMESTAMP WHERE cell_id=?",
+                (new_title, new_source, new_op_id, new_pos, new_meta_json, cell_id),
+            )
+            if new_source != row["source"] or new_op_id != row["source_operation_id"]:
+                rev_row = db.execute(
+                    "SELECT COALESCE(MAX(revision_number), 0) + 1 AS next_rev "
+                    "FROM cell_revisions WHERE cell_id=?",
+                    (cell_id,),
+                ).fetchone()
+                next_rev = int(rev_row["next_rev"]) if rev_row else 1
+                db.execute(
+                    "INSERT INTO cell_revisions("
+                    "revision_id,cell_id,revision_number,source,source_operation_id,"
+                    "input_fingerprint,summary,created_by,created_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)",
+                    (
+                        uuid4().hex, cell_id, next_rev, new_source, new_op_id,
+                        input_fingerprint, str(summary or "Mise à jour")[:240], str(created_by or "")[:128],
+                    ),
+                )
+        return self.get_notebook_cell(cell_id)
+
+    def delete_notebook_cell(self, cell_id: str) -> bool:
+        with self._lock, self._db() as db:
+            cursor = db.execute("DELETE FROM notebook_cells WHERE cell_id=?", (cell_id,))
+            return cursor.rowcount > 0
+
+    def list_cell_revisions(self, cell_id: str) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT revision_id,cell_id,revision_number,source,source_operation_id,"
+                "input_fingerprint,summary,created_by,created_at "
+                "FROM cell_revisions WHERE cell_id=? ORDER BY revision_number DESC",
+                (cell_id,),
+            ).fetchall()
+        return [
+            {
+                "revision_id": row["revision_id"],
+                "cell_id": row["cell_id"],
+                "revision_number": int(row["revision_number"]),
+                "source": row["source"],
+                "source_operation_id": row["source_operation_id"],
+                "input_fingerprint": row["input_fingerprint"],
+                "summary": row["summary"],
+                "created_by": row["created_by"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
 
     # ---------- Multi-thread conversation persistence (v2) ----------
 

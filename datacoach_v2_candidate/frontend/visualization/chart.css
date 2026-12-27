@@ -5,6 +5,21 @@
   justify-content: center;
 }
 
+.dc-chart-wrap--matplotlib {
+  background: #FFFFFF;
+  border: 1px solid var(--line, #E6E6E9);
+  border-radius: 12px;
+  padding: 12px;
+  overflow: hidden;
+}
+
+.dc-chart--matplotlib {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
 .dc-chart {
   display: block;
   width: 100%;

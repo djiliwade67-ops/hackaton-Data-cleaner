@@ -19,7 +19,8 @@ frontend/vendor/pyodide/314.0.8/full/
 ```
 
 Le dossier doit contenir les fichiers de runtime, lockfile et wheels nécessaires
-à `numpy`, `pandas` et `scipy`. Ces actifs ne sont pas inclus dans le dépôt de
+à `numpy`, `pandas`, `scipy`, `matplotlib` et `seaborn`. Matplotlib et Seaborn sont
+chargés depuis ces actifs locaux, sans installer de paquet à l’exécution. Ces actifs ne sont pas inclus dans le dépôt de
 travail. Le runner échoue si le runtime n’est pas disponible; il ne télécharge
 pas de code d’exécution au moment de l’analyse.
 
@@ -43,9 +44,11 @@ mais un navigateur contrôlé par son utilisateur peut falsifier les résultats.
 Ce mode protège les secrets serveur et le système de fichiers contre le code
 d’analyse; il ne constitue pas une attestation cryptographique du calcul.
 
-Les graphiques utilisent uniquement `chart_type`, `title`, `x_label`, `y_label`,
-`unit` et des points `{x, y}`. Le schéma Pydantic côté backend les valide avant
-qu’un rendu SVG local les affiche. Le renderer est dans
+Les graphiques simples utilisent `chart_type`, `title`, `x_label`, `y_label`,
+`unit` et des points `{x, y}`. Les figures Matplotlib/Seaborn sont capturées en
+SVG dans le worker, puis filtrées par une liste d’éléments et d’attributs SVG sûrs
+avant affichage. Le schéma Pydantic côté backend valide le conteneur des graphiques.
+Le renderer est dans
 `frontend/visualization/chart_renderer.js` et les styles dans `chart.css`.
 
 Les runners traitent CSV pour le moment. Les actifs Pyodide 314.0.8 et

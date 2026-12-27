@@ -230,6 +230,46 @@ export class WorkspaceApiClient {
     })).json();
   }
 
+  async saveLocalExecution(ref, payload) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/executions`;
+    return (await this.request(path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json();
+  }
+
+  async listExecutions(ref, limit = 30) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/executions` +
+      `?limit=${encodeURIComponent(limit)}`;
+    return (await (await this.request(path)).json()).executions || [];
+  }
+
+  async patchBlock(ref, payload) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/patch-block`;
+    return (await this.request(path, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json();
+  }
+
+  async getNotebook(ref) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/notebook`;
+    return (await (await this.request(path)).json()).blocks || [];
+  }
+
+  async saveNotebook(ref, blocks) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/notebook`;
+    return (await this.request(path, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ blocks }),
+    })).json();
+  }
+
   openWorkspace(ref) {
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
     const query = new URLSearchParams({ project_id: ref.project_id,

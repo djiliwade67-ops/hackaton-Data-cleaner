@@ -5,9 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>DataCoach · Studio v2</title>
-  <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261225-st15">
-  <link rel="stylesheet" href="/frontend/workspace/stitch-fonts.css?v=20261225-st15">
-  <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261225-st15">
+  <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261226-st16">
+  <link rel="stylesheet" href="/frontend/workspace/stitch-fonts.css?v=20261226-st16">
+  <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261226-st25">
+  <link rel="stylesheet" href="/frontend/workspace/agent-clean.css?v=20261227-ag4">
+  <link rel="stylesheet" href="/frontend/workspace/auth.css?v=20261226-a1">
   <script>
     (function () {
       try {
@@ -17,11 +19,11 @@
       } catch (e) {}
     })();
   </script>
-  <script type="module" src="/frontend/workspace/workspace.js?v=20261225-st15"></script>
-  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261225-st15"></script>
+  <script type="module" src="/frontend/workspace/workspace.js?v=20261227-st37"></script>
+  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261227-st33"></script>
 </head>
 <body>
-<div id="dc-v3" data-theme="light" data-view="chat" data-stitch-active="projets">
+<div id="dc-v3" data-theme="light" data-auth="out" data-view="chat" data-stitch-active="projets">
   <div class="st-shell">
     <div id="st-sidebar-backdrop" class="st-sidebar-backdrop" aria-hidden="true"></div>
 
@@ -140,14 +142,89 @@
       <!-- Drag & Drop Overlay -->
       <div id="drop-overlay" class="file-drop-overlay" role="status" aria-live="polite" hidden>Déposez votre fichier pour l’importer dans le projet</div>
 
-      <!-- Auth Card (shown when session is unavailable) -->
-      <section id="auth-card" class="st-auth-card" aria-live="polite">
-        <span class="st-eyebrow st-eyebrow-primary">SESSION LOCALE</span>
-        <h2 id="auth-title">Connexion à votre espace</h2>
-        <p id="auth-status" role="status" aria-live="polite">Ouverture automatique de votre espace sécurisé…</p>
-        <div>
-          <button id="retry-session" class="st-btn st-btn-primary" type="button" hidden>Réessayer</button>
+      <!-- Full-screen Split Authentication Page (shown when user is not signed in) -->
+      <section id="auth-card" class="dc-auth-page" aria-live="polite">
+        <div class="dc-auth-left">
+          <div class="dc-auth-top">
+            <a class="dc-auth-brand" href="/workspace" aria-label="DataCoach Studio v2">
+              <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                <polygon points="14,2 25,9 21,24 7,24 3,9" stroke="var(--auth-primary)" stroke-width="1.8" fill="var(--auth-primary-soft)"></polygon>
+                <polygon points="14,6 20,11 14,21 8,11" fill="#38bdf8" fill-opacity="0.9"></polygon>
+              </svg>
+              <span class="dc-auth-brand-text">
+                <span class="dc-auth-brand-name">DataCoach</span>
+                <span class="dc-auth-brand-sub">studio · v2</span>
+              </span>
+            </a>
+            <button id="auth-theme-toggle" class="dc-auth-theme-btn" type="button" aria-label="Basculer thème clair/sombre">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+              <span id="auth-theme-label">Sombre</span>
+            </button>
+          </div>
+
+          <div class="dc-auth-center">
+            <h1 id="auth-title" class="dc-auth-title">Bon retour</h1>
+            <p id="auth-status" class="dc-auth-subtitle" role="status" aria-live="polite">Renseigne tes identifiants pour accéder à tes projets.</p>
+
+            <form id="auth-form" class="dc-auth-form" novalidate>
+              <label id="auth-name-wrap" class="dc-auth-field" style="display:none;">
+                <span>Nom affiché</span>
+                <input id="auth-name" type="text" autocomplete="name" placeholder="Ex. Aminata Diop">
+              </label>
+              <label class="dc-auth-field">
+                <span>Adresse e-mail</span>
+                <input id="auth-email" type="email" required autocomplete="email" placeholder="vous@exemple.com">
+              </label>
+              <label class="dc-auth-field">
+                <span>Mot de passe</span>
+                <input id="auth-password" type="password" required minlength="8" autocomplete="current-password" placeholder="Minimum 8 caractères">
+              </label>
+              <p id="auth-error" class="dc-auth-error" role="alert" hidden></p>
+              <button id="auth-submit" class="dc-auth-submit" type="submit">Se connecter</button>
+            </form>
+
+            <p class="dc-auth-switch">
+              <span id="auth-switch-prompt">Pas encore de compte ?</span>
+              <button id="auth-tab-toggle" class="dc-auth-link-btn" type="button">Créer un compte</button>
+            </p>
+          </div>
+
+          <div class="dc-auth-footer">
+            <span>Calculs locaux · Pyodide &amp; DuckDB</span>
+            <button id="retry-session" class="dc-auth-local-btn" type="button">Session locale (dev)</button>
+          </div>
         </div>
+
+        <aside class="dc-auth-right" aria-hidden="true">
+          <div class="dc-auth-visual">
+            <div class="dc-auth-visual-grid"></div>
+            <svg class="dc-auth-visual-svg" viewBox="0 0 600 720" preserveAspectRatio="xMidYMid slice" fill="none">
+              <polygon points="320,90 470,190 420,390 220,390 170,190" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" fill="rgba(91,70,232,0.18)"/>
+              <polygon points="320,150 410,220 320,350 230,220" fill="rgba(56,189,248,0.24)" stroke="rgba(56,189,248,0.45)" stroke-width="1.2"/>
+              <g transform="translate(110 265)">
+                <rect width="220" height="124" rx="16" fill="rgba(15,23,42,0.46)" stroke="rgba(255,255,255,0.18)"/>
+                <rect x="20" y="22" width="72" height="8" rx="4" fill="rgba(255,255,255,0.35)"/>
+                <rect x="20" y="40" width="110" height="20" rx="6" fill="rgba(255,255,255,0.9)"/>
+                <path d="M20 98 L58 84 L96 90 L138 68 L178 74 L200 56" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="200" cy="56" r="4.5" fill="#38bdf8"/>
+              </g>
+              <g transform="translate(310 140)">
+                <rect width="190" height="102" rx="16" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.22)"/>
+                <rect x="20" y="22" width="60" height="7" rx="3.5" fill="rgba(255,255,255,0.45)"/>
+                <rect x="20" y="64" width="20" height="20" rx="4" fill="rgba(56,189,248,0.85)"/>
+                <rect x="50" y="48" width="20" height="36" rx="4" fill="rgba(167,139,250,0.85)"/>
+                <rect x="80" y="56" width="20" height="28" rx="4" fill="rgba(56,189,248,0.65)"/>
+                <rect x="110" y="38" width="20" height="46" rx="4" fill="rgba(255,255,255,0.85)"/>
+                <rect x="140" y="46" width="20" height="38" rx="4" fill="rgba(167,139,250,0.75)"/>
+              </g>
+            </svg>
+          </div>
+          <div class="dc-auth-right-overlay">
+            <span class="dc-auth-right-badge"><span class="dc-auth-right-badge-dot"></span>DataCoach · Studio v2</span>
+            <h2 class="dc-auth-right-title">Donnez vie à vos données.</h2>
+            <p class="dc-auth-right-copy">Nettoyez, explorez et vérifiez chaque analyse directement dans votre navigateur, avec traçabilité complète.</p>
+          </div>
+        </aside>
       </section>
 
       <!-- Legacy compat wrappers (kept invisible or integrated cleanly) -->
@@ -774,15 +851,15 @@
                   <polygon points="14,6 20,11 14,21 8,11" fill="var(--cyan)" fill-opacity="0.78"></polygon>
                 </svg>
                 <strong style="color:var(--ink);font-size:17px">Que voulez-vous comprendre ?</strong>
-                <span style="font-size:13.5px;line-height:1.55">Posez une question sur votre dataset actif. Si vous demandez un diagramme, le chat se réduit automatiquement pour ouvrir le panneau de visualisation interactive à côté.</span>
+                <span style="font-size:13px;line-height:1.5;opacity:.8">Posez une question sur votre dataset actif pour analyser ou tracer un graphique.</span>
               </div>
             </div>
 
             <div id="starter-questions" class="st-suggestions" aria-label="Questions suggérées" hidden>
               <button type="button" class="st-chip" data-prompt="Fais une première lecture de ce dataset et résume les tendances principales.">Première lecture</button>
               <button type="button" class="st-chip" data-prompt="Crée un graphique clair des principales tendances et explique ce qu’il montre.">Créer un graphique</button>
-              <button type="button" class="st-chip" data-prompt="Repère les anomalies et explique leur impact sur les indicateurs.">Vérifier les anomalies</button>
-              <button type="button" class="st-chip" data-prompt="Compare les résultats selon les principales catégories disponibles.">Comparer les catégories</button>
+              <button type="button" class="st-chip" data-prompt="Repère les anomalies et explique leur impact sur les indicateurs.">Anomalies</button>
+              <button type="button" class="st-chip" data-prompt="Compare les résultats selon les principales catégories disponibles.">Comparer</button>
             </div>
 
             <form id="home-form" class="st-composer">
@@ -820,6 +897,8 @@
                   <option value="pie">Camembert</option>
                   <option value="scatter">Nuage</option>
                 </select>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-edit-btn" title="Dire à l’agent quoi modifier sur ce graphique">✎ Modifier</button>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-code-btn" title="Afficher ou masquer le code Python">&lt;/&gt; Code</button>
                 <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-dl-svg" title="Télécharger en SVG">SVG ↓</button>
                 <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-expand-btn" title="Agrandir">Agrandir</button>
                 <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-agent-hide-proof-btn" title="Fermer le panneau et élargir le chat">✕</button>
@@ -829,6 +908,40 @@
             <div id="st-proof-chart-tabs" class="st-proof-tabs" hidden></div>
 
             <div id="st-proof-canvas" class="st-proof-canvas"></div>
+
+            <!-- Editable live Python code cell (open by default, runs locally in Pyodide) -->
+            <section id="st-agent-code-panel" class="st-code-cell" hidden aria-label="Cellule de code Python exécutable">
+              <div class="st-code-cell-head">
+                <div class="st-code-cell-title">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  <span id="st-agent-code-label">Code Python exécutable</span>
+                  <span id="st-agent-code-meta" class="st-badge st-badge-lime">—</span>
+                  <span id="st-agent-code-dirty" class="st-badge st-badge-warn" hidden>Modifié</span>
+                </div>
+                <div class="st-code-cell-actions">
+                  <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-agent-code-edit-btn" title="Modifier ce bloc par consigne IA">✎ IA</button>
+                  <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-agent-code-run" title="Exécuter localement dans Pyodide (Ctrl+Entrée)">▶ Exécuter</button>
+                  <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-agent-code-reset" title="Restaurer le code d’origine" hidden>Réinitialiser</button>
+                  <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-agent-code-copy">Copier</button>
+                  <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-agent-code-toggle" aria-expanded="true" title="Replier ou déplier la cellule">Replier</button>
+                </div>
+              </div>
+              <div class="st-code-cell-body" id="st-agent-code-body">
+                <div class="st-code-editor" id="st-agent-code-editor-wrap">
+                  <div class="st-code-gutter" id="st-agent-code-gutter" aria-hidden="true">1</div>
+                  <div class="st-code-surface">
+                    <pre class="st-code-highlight" id="st-agent-code-highlight" aria-hidden="true"><code id="st-agent-code-pre"></code></pre>
+                    <textarea id="st-agent-code-input" class="st-code-textarea" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="Éditeur Python exécutable localement"></textarea>
+                  </div>
+                </div>
+                <div id="st-agent-code-kpis" class="st-code-kpis" hidden></div>
+                <pre id="st-agent-code-output" class="st-code-output" hidden></pre>
+                <div class="st-code-cell-foot">
+                  <span id="st-agent-code-trace">Exécution locale · Pyodide</span>
+                  <span id="st-agent-code-saved" class="st-code-saved-badge" hidden>Enregistré · SQLite</span>
+                </div>
+              </div>
+            </section>
 
             <div class="st-proof-bottom">
               <div class="st-method-box">
@@ -840,26 +953,40 @@
                 <p id="st-proof-limits">Aucune exclusion active. Les valeurs manquantes et anomalies de profil sont signalées dans l’onglet Qualité.</p>
               </div>
             </div>
-
-            <!-- Compact collapsible Executed Code bar inside visualization panel -->
-            <details id="st-agent-code-panel" class="st-agent-code-bar" hidden>
-              <summary>
-                <span class="st-agent-code-summary-left">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-                  <span id="st-agent-code-label">Voir le code exécuté</span>
-                </span>
-                <span id="st-agent-code-meta" class="st-badge st-badge-lime">—</span>
-              </summary>
-              <div class="st-agent-code-body">
-                <pre id="st-agent-code-pre"></pre>
-                <div class="st-agent-code-foot">
-                  <span id="st-agent-code-trace">Exécution vérifiée localement</span>
-                  <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-agent-code-copy">Copier le code</button>
-                </div>
-              </div>
-            </details>
           </section>
         </div>
+      </section>
+
+      <!-- ================================================================
+           07b · CARNET D'ANALYSE MODULAIRE (BLOCS DYNAMIQUES · SQLITE)
+           ================================================================ -->
+      <section id="st-view-notebook" class="st-view" data-stitch-view="notebook" hidden>
+        <div class="st-page-head">
+          <div class="st-page-head-copy compact">
+            <span class="st-eyebrow st-eyebrow-primary">CARNET MODULAIRE · SQLITE</span>
+            <h1>Carnet d’analyse sur mesure</h1>
+            <p>Composez une mise en page unique propre à ce dataset avec des blocs Markdown, graphiques Python, KPI et tableaux.</p>
+          </div>
+          <div class="st-page-head-actions">
+            <span id="st-nb-dataset-badge" class="st-badge st-badge-neutral">Aucun dataset</span>
+            <span id="st-nb-save-status" class="st-badge st-badge-lime">Sauvegardé · SQLite</span>
+          </div>
+        </div>
+
+        <div class="st-nb-toolbar">
+          <div class="st-nb-toolbar-left">
+            <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="markdown">+ Markdown</button>
+            <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="python_chart">+ Graphique Python</button>
+            <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="kpi_card">+ KPI</button>
+            <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="table">+ Tableau</button>
+          </div>
+          <div class="st-nb-toolbar-right">
+            <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-nb-import-agent" title="Importer la réponse, les KPI et le graphique actifs de l’agent">Importer l’analyse active</button>
+            <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-nb-save-btn">Enregistrer</button>
+          </div>
+        </div>
+
+        <div id="st-nb-list" class="st-nb-list"></div>
       </section>
 
       <!-- ================================================================
@@ -1112,6 +1239,27 @@
       <small id="drawer-tips" style="font-size:10.5px;color:var(--muted)">Entrée pour envoyer · Maj + Entrée pour aller à la ligne</small>
     </form>
   </aside>
+
+  <!-- Floating contextual edit mini-chat -->
+  <div id="st-ctx-bar" class="st-ctx-bar" role="dialog" aria-label="Mini-chat de modification" hidden>
+    <div class="st-ctx-head">
+      <div class="st-ctx-title">
+        <span class="st-badge st-badge-primary" id="st-ctx-kind-badge">Graphique</span>
+        <strong id="st-ctx-target-label">Bloc ciblé</strong>
+      </div>
+      <div class="st-ctx-head-actions">
+        <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-ctx-undo" title="Revenir à la version précédente" hidden>↶ Annuler</button>
+        <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-ctx-close" aria-label="Fermer">✕</button>
+      </div>
+    </div>
+    <div id="st-ctx-thread" class="st-ctx-thread" hidden></div>
+    <form id="st-ctx-form" class="st-ctx-form">
+      <input id="st-ctx-input" class="st-input" maxlength="2000" placeholder="Demande n’importe quelle modification (couleurs, variables, filtres, type, KPI…)" autocomplete="off">
+      <button type="submit" class="st-btn st-btn-primary st-btn-sm" id="st-ctx-submit">Appliquer</button>
+    </form>
+    <div id="st-ctx-chips" class="st-ctx-chips"></div>
+    <div id="st-ctx-status" class="st-ctx-status" hidden></div>
+  </div>
 
   <!-- Dialogs -->
   <dialog id="project-dialog" class="dc-sheet">

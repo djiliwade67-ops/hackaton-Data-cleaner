@@ -17,13 +17,22 @@ import math
 import pandas as pd
 import numpy as np
 from scipy import stats
+import matplotlib
+matplotlib.use("svg")
+import matplotlib.pyplot as plt
+import seaborn as sns
 
 SAFE_NAMES = ${JSON.stringify(SAFE_BUILTINS)}
 SAFE_ATTRS = set("DataFrame Series columns index shape dtype dtypes name dt str year month day iloc loc copy to_string to_numeric drop_duplicates select_dtypes apply groupby agg aggregate mean median sum min max count std var quantile describe info value_counts sort_values sort_index reset_index rename drop dropna fillna astype nunique isna isnull notna notnull corr rank head tail pivot_table crosstab tolist to_dict to_frame round abs clip between isin contains duplicated unique first last size items keys values append extend update set_index to_datetime date_range concat merge assign replace strip lower upper cut qcut nan inf pi sqrt log exp array arange where corrcoef percentile isnan isfinite ttest_ind ttest_rel mannwhitneyu chi2_contingency pearsonr spearmanr kendalltau normaltest shapiro f_oneway kruskal sem".split())
 BLOCKED_ATTRS = {"read_csv", "read_table", "read_json", "read_parquet", "read_pickle", "read_excel",
                  "read_sql", "read_html", "read_fwf", "to_csv", "to_json", "to_parquet",
                  "to_pickle", "to_excel", "to_sql", "to_hdf", "to_feather", "to_stata",
-                 "eval", "query", "pipe"}
+                 "eval", "query", "pipe", "savefig", "show", "connect", "urlopen"}
+PLOT_MODULE_ATTRS = {
+    "plt": set("subplots subplot figure close clf cla gca gcf get_fignums title suptitle xlabel ylabel xlim ylim xticks yticks legend grid tight_layout subplots_adjust margins axhline axvline text annotate show rc_context".split()),
+    "sns": set("barplot countplot boxplot violinplot stripplot swarmplot histplot kdeplot ecdfplot scatterplot lineplot heatmap pairplot jointplot displot relplot catplot lmplot regplot set_theme set_style set_context color_palette cubehelix_palette diverging_palette despine".split()),
+}
+AXIS_ATTRS = set("plot plot_date scatter bar barh bar_label hist hist2d hexbin boxplot violinplot pie fill fill_between step stairs imshow matshow pcolormesh contour contourf errorbar annotate text set_title get_title set_xlabel get_xlabel set_ylabel get_ylabel set_xlim get_xlim set_ylim get_ylim set_xticks set_yticks set_xticklabels set_yticklabels get_xticks get_yticks get_xticklabels get_yticklabels invert_yaxis invert_xaxis tick_params legend get_legend grid axhline axvline margins twinx set set_facecolor set_axisbelow spines set_visible patches containers get_width get_height get_x get_y get_text set_text set_alpha set_color set_edgecolor set_linewidth set_fontsize set_rotation set_ha set_va".split())
 BLOCKED_NAMES = {"open", "eval", "exec", "compile", "__import__", "getattr", "setattr", "delattr", "globals", "locals", "vars", "dir", "input", "help", "breakpoint", "memoryview", "object", "type", "super", "classmethod", "staticmethod", "property"}
 
 class Guard(ast.NodeVisitor):
@@ -33,6 +42,7 @@ class Guard(ast.NodeVisitor):
                ast.IfExp, ast.Call, ast.Attribute, ast.keyword, ast.ListComp,
                ast.SetComp, ast.DictComp, ast.comprehension, ast.GeneratorExp,
                ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow,
+               ast.BitAnd, ast.BitOr, ast.Invert,
                ast.USub, ast.UAdd, ast.Not, ast.And, ast.Or, ast.Eq, ast.NotEq,
                ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.In, ast.NotIn, ast.Load,
                ast.If, ast.Pass, ast.Import, ast.ImportFrom, ast.alias,
@@ -52,13 +62,23 @@ class Guard(ast.NodeVisitor):
         if isinstance(node.value, ast.Name) and node.value.id in {"pd", "np", "stats"}:
             if node.attr not in SAFE_ATTRS:
                 raise ValueError("Fonction de bibliothèque non autorisée.")
+        if isinstance(node.value, ast.Name) and node.value.id in PLOT_MODULE_ATTRS:
+            if node.attr not in PLOT_MODULE_ATTRS[node.value.id]:
+                raise ValueError("Fonction de visualisation non autorisée : " + node.value.id + "." + node.attr)
+        if node.attr in {"savefig", "get_figure", "get_canvas", "canvas", "figure"}:
+            raise ValueError("Accès interne de visualisation non autorisé.")
+        if isinstance(node.value, ast.Name) and node.value.id not in {"pd", "np", "stats", "plt", "sns"}:
+            if node.attr not in AXIS_ATTRS and node.attr not in SAFE_ATTRS:
+                raise ValueError("Méthode Python non autorisée : " + node.attr)
         self.generic_visit(node)
     def visit_Import(self, node):
-        if any(alias.name not in {"pandas", "numpy"} for alias in node.names):
-            raise ValueError("Import refusé. Utilise pandas, numpy ou scipy.stats.")
+        if any(alias.name not in {"pandas", "numpy", "matplotlib.pyplot", "seaborn"} for alias in node.names):
+            raise ValueError("Import refusé. Utilise pandas, numpy, scipy.stats, matplotlib.pyplot ou seaborn.")
     def visit_ImportFrom(self, node):
-        if node.level != 0 or node.module != "scipy" or any(alias.name != "stats" for alias in node.names):
-            raise ValueError("Import refusé. Utilise pandas, numpy ou scipy.stats.")
+        valid = node.level == 0 and ((node.module == "scipy" and all(alias.name == "stats" for alias in node.names))
+                or (node.module == "matplotlib" and all(alias.name == "pyplot" for alias in node.names)))
+        if not valid:
+            raise ValueError("Import refusé. Utilise pandas, numpy, scipy.stats, matplotlib.pyplot ou seaborn.")
 
 def parse_csv(csv_text):
     return pd.read_csv(io.StringIO(csv_text))
@@ -132,11 +152,27 @@ def execute(code, csv_text, params, filters):
         ending = str(options.get("end", "\n"))
         printed.append(separator.join(str(value) for value in values) + ending)
     safe["print"] = capture_print
-    scope = {"__builtins__": safe, "pd": pd, "np": np, "stats": stats,
+    scope = {"__builtins__": safe, "pd": pd, "np": np, "stats": stats, "plt": plt, "sns": sns,
              "df": df, "params": params, "result": None, "charts": [], "kpis": []}
+    plt.close("all")
+    sns.set_theme(style="whitegrid", palette=["#3B6E7D", "#634EE0", "#4A6B38", "#7D5B1B", "#A64444", "#636368"])
     output_buffer = io.StringIO()
     with contextlib.redirect_stdout(output_buffer):
         exec(compile(tree, "<analysis>", "exec"), scope, scope)
+    figure_charts = []
+    warnings = []
+    for number in plt.get_fignums()[:8]:
+        figure = plt.figure(number)
+        buffer = io.BytesIO()
+        figure.savefig(buffer, format="svg", bbox_inches="tight")
+        svg = buffer.getvalue().decode("utf-8", errors="replace")
+        title = figure.axes[0].get_title() if figure.axes else "Graphique Python"
+        if len(svg) <= 1_200_000:
+            figure_charts.append({"chart_type": "matplotlib", "title": title or "Graphique Python",
+                                  "points": [], "figure_svg": svg})
+        else:
+            warnings.append(f"Graphique ignoré car trop volumineux ({len(svg)} octets) : {title or 'Graphique Python'}")
+    plt.close("all")
     raw_result = scope.get("result")
     printed_output = ("".join(printed) + output_buffer.getvalue())[:12_000]
     if raw_result is None and printed_output:
@@ -144,10 +180,11 @@ def execute(code, csv_text, params, filters):
     elif isinstance(raw_result, dict) and printed_output:
         raw_result = {**raw_result, "output": printed_output}
     result = json.loads(json.dumps(bounded(raw_result), default=json_default))
-    charts = json.loads(json.dumps(bounded(scope.get("charts", []))[:12], default=json_default))
+    charts = json.loads(json.dumps(bounded(scope.get("charts", []))[:8], default=json_default))
+    charts.extend(figure_charts)
     kpis = json.loads(json.dumps(bounded(scope.get("kpis", []))[:8], default=json_default))
     return {"status": "succeeded", "results": result, "charts": charts, "kpis": kpis,
-            "filters": applied, "exclusions": [exclusion], "warnings": []}
+            "filters": applied, "exclusions": [exclusion], "warnings": warnings}
 
 def execute_safely(code, csv_text, params, filters):
     try:
@@ -166,9 +203,11 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ type: "progress", stage: "import" });
       const { loadPyodide } = await import(base + "pyodide.mjs");
       self.postMessage({ type: "progress", stage: "runtime" });
-      pyodide = await loadPyodide({ indexURL: base, maxMemoryBytes: data.maxMemoryBytes });
+      pyodide = await loadPyodide({ indexURL: base,
+        lockFileURL: base + "pyodide-lock-datacoach.json?v=20261226-5",
+        maxMemoryBytes: data.maxMemoryBytes });
       self.postMessage({ type: "progress", stage: "packages" });
-      await pyodide.loadPackage(["numpy", "pandas", "scipy"]);
+      await pyodide.loadPackage(["numpy", "pandas", "scipy", "matplotlib", "seaborn"]);
       pyodide.runPython(POLICY);
       self.postMessage({ type: "progress", stage: "ready" });
       self.postMessage({ type: "ready" });

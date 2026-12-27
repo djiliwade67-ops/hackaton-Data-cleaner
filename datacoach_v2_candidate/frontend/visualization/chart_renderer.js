@@ -1,10 +1,11 @@
 const SVG_NS = "http://www.w3.org/2000/svg";
-const TYPES = new Set(["bar", "hbar", "line", "scatter", "histogram", "area", "pie", "donut"]);
+const TYPES = new Set(["bar", "hbar", "line", "scatter", "histogram", "area", "pie", "donut", "matplotlib"]);
 const CHART_TYPE_ALIASES = {
   bar_chart: "bar", column: "bar", column_chart: "bar", vertical_bar: "bar",
   horizontal_bar: "hbar", h_bar: "hbar", hbar_chart: "hbar",
   line_chart: "line", area_chart: "area", pie_chart: "pie", doughnut: "donut",
   histogram_chart: "histogram", scatter_plot: "scatter", scatter_chart: "scatter",
+  seaborn: "matplotlib", sns: "matplotlib", plt: "matplotlib", svg_figure: "matplotlib",
 };
 
 const fmt = (value) => new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 }).format(Number(value));
@@ -45,7 +46,71 @@ export function normalizeChartSpec(raw) {
     x_label: String(raw.x_label || raw.xlabel || ""),
     y_label: String(raw.y_label || raw.ylabel || ""),
     unit: String(raw.unit || ""),
+    figure_svg: typeof raw.figure_svg === "string" ? raw.figure_svg.slice(0, 1_200_000) : "",
   };
+}
+
+const SAFE_SVG_TAGS = new Set(["svg", "g", "defs", "clipPath", "path", "rect", "circle", "ellipse", "line",
+  "polyline", "polygon", "text", "tspan", "title", "desc", "use", "style", "linearGradient", "radialGradient", "stop"]);
+const SAFE_SVG_ATTRS = new Set(["xmlns", "width", "height", "viewBox", "preserveAspectRatio", "id", "class",
+  "transform", "d", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "points", "offset",
+  "fill", "fill-opacity", "fill-rule", "clip-rule", "stroke", "stroke-width", "stroke-linecap",
+  "stroke-linejoin", "stroke-dasharray", "stroke-opacity", "stroke-miterlimit", "opacity", "clip-path",
+  "font-family", "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline",
+  "shape-rendering", "stop-color", "stop-opacity", "style", "href", "type"]);
+
+function sanitizeSvgStyleText(cssText) {
+  const raw = String(cssText || "");
+  if (/url\s*\(|@import|@font-face|expression\s*\(|javascript\s*:|[<>]/i.test(raw)) return "";
+  return raw.slice(0, 8_000);
+}
+
+function safeMatplotlibSvg(source) {
+  if (typeof source !== "string" || !source || source.length > 1_200_000 || !globalThis.DOMParser) {
+    throw new TypeError("Figure Matplotlib invalide ou trop volumineuse.");
+  }
+  const parsed = new DOMParser().parseFromString(source, "image/svg+xml");
+  const root = parsed.documentElement;
+  if (root.localName !== "svg" || root.namespaceURI !== SVG_NS || parsed.querySelector("parsererror")) {
+    throw new TypeError("Figure SVG invalide.");
+  }
+  const clean = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent || "");
+    if (node.nodeType !== Node.ELEMENT_NODE || node.namespaceURI !== SVG_NS || !SAFE_SVG_TAGS.has(node.localName)) return null;
+    if (node.localName === "style") {
+      const safeCss = sanitizeSvgStyleText(node.textContent);
+      if (!safeCss) return null;
+      const styleEl = document.createElementNS(SVG_NS, "style");
+      styleEl.setAttribute("type", "text/css");
+      styleEl.textContent = safeCss;
+      return styleEl;
+    }
+    const copy = document.createElementNS(SVG_NS, node.localName);
+    for (const attribute of node.attributes) {
+      const name = attribute.localName;
+      const value = attribute.value;
+      if (!SAFE_SVG_ATTRS.has(name) || /[<>]|javascript\s*:/i.test(value)) continue;
+      if (name === "href" && !/^#[\w.-]+$/.test(value)) continue;
+      if (name === "clip-path" && !/^url\(#[\w.-]+\)$/.test(value)) continue;
+      if (name === "fill" && /^url\(/i.test(value) && !/^url\(#[\w.-]+\)$/.test(value)) continue;
+      if (name === "style" && /url\s*\(|@import|expression\s*\(/i.test(value)) continue;
+      copy.setAttribute(name, value);
+    }
+    for (const child of node.childNodes) {
+      const safeChild = clean(child);
+      if (safeChild) copy.append(safeChild);
+    }
+    return copy;
+  };
+  const svg = clean(root);
+  if (!svg) throw new TypeError("Figure SVG invalide.");
+  svg.setAttribute("width", "100%");
+  svg.setAttribute("height", "auto");
+  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Graphique Matplotlib ou Seaborn");
+  svg.classList.add("dc-chart", "dc-chart--matplotlib");
+  return svg;
 }
 
 function svgElement(name, attrs = {}) {
@@ -117,6 +182,13 @@ function attachTooltip(target, wrap, tooltip, label, valueText, extra = "", spec
 /** Render a validated chart spec as interactive local SVG with hover tooltips. No HTML from the model is parsed. */
 export function renderChart(container, spec) {
   if (!(container instanceof Element)) throw new TypeError("Conteneur SVG invalide.");
+  if (spec?.chart_type === "matplotlib" && spec.figure_svg) {
+    const wrap = document.createElement("div");
+    wrap.className = "dc-chart-wrap dc-chart-wrap--matplotlib";
+    wrap.append(safeMatplotlibSvg(spec.figure_svg));
+    container.replaceChildren(wrap);
+    return wrap.firstElementChild;
+  }
   if (!spec || !TYPES.has(spec.chart_type) || !Array.isArray(spec.points)
       || spec.points.length < 1 || spec.points.length > 200) {
     throw new TypeError("Spécification de graphique invalide.");

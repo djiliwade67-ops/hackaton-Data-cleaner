@@ -16,7 +16,7 @@ TOOL_SCHEMAS = [
             "additionalProperties": False}}},
     {"type": "function", "function": {
         "name": "execute_analysis",
-        "description": "Exécute une analyse sur le dataset actif. En Python, df est déjà un DataFrame contenant les données; pandas, numpy et scipy.stats sont disponibles. Utilise les colonnes de df, n’ouvre aucun fichier, affecte les tableaux de bord à result, ajoute les indicateurs calculés à kpis et les graphiques calculés à charts. Ces deux listes existent déjà dans le worker. Les filtres structurés sont appliqués avant le calcul. En SQL, interroge uniquement la table dataset par une seule requête SELECT ou WITH; aucun accès fichiers, tables système ou paramètres SQL nommés. Après une erreur, corrige le code selon son message.",
+        "description": "Exécute une analyse sur le dataset actif. En Python, df est déjà un DataFrame contenant les données; pandas, numpy, scipy.stats, matplotlib.pyplot (plt) et seaborn (sns) sont disponibles. Utilise les colonnes de df, n’ouvre aucun fichier, affecte les tableaux de bord à result et les indicateurs calculés à kpis. Pour les graphiques simples, ajoute des spécifications à charts; pour Matplotlib/Seaborn, crée une figure avec plt.subplots() et les graphiques seront capturés automatiquement. Les filtres structurés sont appliqués avant le calcul. En SQL, interroge uniquement la table dataset par une seule requête SELECT ou WITH; aucun accès fichiers, tables système ou paramètres SQL nommés. Après une erreur, corrige le code selon son message.",
         "parameters": {"type": "object", "properties": {
             "language": {"type": "string", "enum": ["python", "sql"]},
             "code": {"type": "string", "maxLength": 50000,
@@ -30,7 +30,7 @@ TOOL_SCHEMAS = [
                                             "items": {"type": ["string", "number", "boolean"]}}]}},
                 "required": ["column", "operator", "value"],
                 "additionalProperties": False}},
-            "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 60}},
+            "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 60, "default": 60}},
             "required": ["language", "code"], "additionalProperties": False}}},
 ]
 
@@ -56,4 +56,11 @@ class CapabilitySet:
     def tool_result(value: Any):
         if hasattr(value, "model_dump"):
             value = value.model_dump(mode="json")
+        if isinstance(value, dict) and isinstance(value.get("charts"), list):
+            value = dict(value)
+            value["charts"] = [
+                {key: item for key, item in chart.items() if key != "figure_svg"}
+                if isinstance(chart, dict) else chart
+                for chart in value["charts"]
+            ]
         return json.dumps(value, ensure_ascii=False, default=str, separators=(",", ":"))[:20_000]
