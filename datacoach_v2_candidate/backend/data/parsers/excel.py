@@ -88,6 +88,26 @@ def list_sheet_names(filename: str, raw: bytes) -> list[str]:
                 entries = archive.infolist()
                 if len(entries) > MAX_ZIP_MEMBERS or sum(entry.file_size for entry in entries) > MAX_EXPANDED_BYTES:
                     raise ValueError("Le classeur décompressé dépasse les limites autorisées.")
+                # Ne pas faire confiance uniquement à entry.file_size (header ZIP spoofable)
+                actual_expanded = 0
+                for entry in entries:
+                    if entry.is_dir():
+                        continue
+                    is_xml = entry.filename.casefold().endswith((".xml", ".rels"))
+                    xml_head = b""
+                    with archive.open(entry, "r") as member:
+                        while True:
+                            chunk = member.read(65536)
+                            if not chunk:
+                                break
+                            actual_expanded += len(chunk)
+                            if actual_expanded > MAX_EXPANDED_BYTES:
+                                raise ValueError("Le classeur décompressé dépasse les limites autorisées.")
+                            if is_xml:
+                                sample = (xml_head + chunk).lower()
+                                if b"<!doctype" in sample or b"<!entity" in sample:
+                                    raise ValueError("Le classeur XLSX contient une déclaration XML DTD/ENTITY interdite.")
+                                xml_head = chunk[-32:]
             from openpyxl import load_workbook
             workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
             try:

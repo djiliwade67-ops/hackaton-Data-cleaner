@@ -21,6 +21,7 @@ const state = {
   fixingCellId: null,
   fixProposals: new Map(),
   interpretingCellId: null,
+  interpretErrors: new Map(),
 };
 
 function el(tag, attrs = {}, children = []) {
@@ -819,17 +820,30 @@ async function refreshPipeline() {
 }
 
 async function importActiveChartsIntoCells() {
+  const btn = $("st-pipe-import-charts");
+  const origHtml = btn ? btn.innerHTML : "";
   const ctx = getContext();
-  if (!ctx) return setStatus("Chargez d’abord un dataset.", "error");
+  if (!ctx) {
+    setStatus("Chargez d’abord un dataset.", "error");
+    return;
+  }
   const ops = Array.isArray(ctx.state?.response?.operations) ? ctx.state.response.operations : [];
   const usable = ws()?.usableChartsFrom?.(ops) || [];
   const mplCharts = usable.filter((row) => row?.spec?.chart_type === "matplotlib" && row?.spec?.figure_svg);
-  const chosen = (mplCharts.length ? mplCharts : usable).slice(0, 8);
+  const chosen = (mplCharts.length ? mplCharts : usable).slice(0, 12);
   if (!chosen.length) {
-    return setStatus("Aucun graphique trouvé dans le Workspace actif. Ouvrez d’abord le Workspace pour générer les graphiques.", "error");
+    setStatus("Aucun graphique trouvé dans le Workspace actif. Ouvrez d’abord le Workspace pour générer les graphiques.", "error");
+    $("st-pipe-status")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    return;
   }
   const existingTitles = new Set(state.cells.map((c) => (c.title || "").trim().toLowerCase()));
   let added = 0;
+  let failed = 0;
+  let lastErr = "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Importation…";
+  }
   setStatus("Importation des graphiques et de leur code individuel…", "neutral");
   for (const row of chosen) {
     const spec = row.spec || {};
@@ -851,14 +865,24 @@ async function importActiveChartsIntoCells() {
       });
       existingTitles.add(title.toLowerCase());
       added += 1;
-    } catch { /* ignore duplicate or single failure */ }
+    } catch (err) {
+      failed += 1;
+      lastErr = err?.message || String(err);
+    }
   }
-  setStatus(
-    added
-      ? `${added} graphique(s) importé(s) avec leur code individuel.`
-      : "Tous les graphiques actifs sont déjà dans le Carnet.",
-    added ? "ok" : "neutral",
-  );
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = added ? `✓ ${added} importé(s)` : (failed ? "Erreur import" : "Déjà à jour");
+    setTimeout(() => { if (btn) btn.innerHTML = origHtml; }, 2400);
+  }
+  if (failed > 0 && added === 0) {
+    setStatus(`Échec de l’importation (${failed}) : ${lastErr || "erreur inconnue"}.`, "error");
+  } else if (added > 0) {
+    setStatus(`${added} graphique(s) importé(s) avec leur code individuel${failed ? ` (${failed} ignoré(s))` : ""}.`, "ok");
+  } else {
+    setStatus(`Tous les graphiques actifs (${chosen.length}) sont déjà dans le Carnet.`, "neutral");
+  }
+  $("st-pipe-status")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   await refreshPipeline();
 }
 
@@ -1050,9 +1074,19 @@ function compactTablesForPayload(tables) {
 
 async function interpretCellOutput(cell, cellIdx, existingInterpCellId = null) {
   const ctx = getContext();
-  if (!ctx) return setStatus("Chargez d’abord un dataset.", "error");
+  if (!ctx) {
+    const msg = "Chargez d’abord un dataset.";
+    state.interpretErrors.set(cell.cell_id, msg);
+    setStatus(msg, "error");
+    renderCellsSection();
+    return;
+  }
   if (!ctx.api?.interpretCell) {
-    return setStatus("API d’interprétation indisponible. Rechargez la page (Ctrl + F5).", "error");
+    const msg = "API d’interprétation indisponible. Rechargez la page (Ctrl + F5).";
+    state.interpretErrors.set(cell.cell_id, msg);
+    setStatus(msg, "error");
+    renderCellsSection();
+    return;
   }
   const savedOut = String(cell.metadata?.output || "").trim();
   const savedTables = summarizeTablesForPrompt(cell.metadata?.tables);
@@ -1063,12 +1097,14 @@ async function interpretCellOutput(cell, cellIdx, existingInterpCellId = null) {
   if (/warning|deprecated|futurewarning|userwarning|nan/i.test(savedOut)) {
     savedOut.split("\n").filter((l) => /warning|deprecated/i.test(l)).slice(0, 6).forEach((l) => warnings.push(l.trim().slice(0, 240)));
   }
-  const executedAt = cell.metadata?.executed_at || cell.updated_at || null;
-  const outline = state.cells.map((c) => ({
+  const rawExecutedAt = cell.metadata?.executed_at || cell.updated_at || null;
+  const executedAt = rawExecutedAt ? String(rawExecutedAt).slice(0, 64) : null;
+  const outline = state.cells.slice(0, 30).map((c) => ({
     title: String(c.title || (c.cell_type === "python" ? "Code" : c.cell_type)).slice(0, 80),
-    type: c.cell_type,
+    type: String(c.cell_type || "python").slice(0, 20),
   }));
 
+  state.interpretErrors.delete(cell.cell_id);
   state.interpretingCellId = cell.cell_id;
   setStatus(
     `${existingInterpCellId ? "Régénération" : "Interprétation analytique"} de « ${cell.title || "cellule"} » (dataset + sorties + vérification)…`,
@@ -1078,6 +1114,7 @@ async function interpretCellOutput(cell, cellIdx, existingInterpCellId = null) {
   try {
     const wsState = ws()?.getState?.() || {};
     const info = extractDatasetInfo(wsState);
+    const safeRowCount = Number.isInteger(info.rowCount) && info.rowCount >= 0 ? info.rowCount : null;
     const res = await ctx.api.interpretCell(ctx.ref, cell.cell_id, {
       title: String(cell.title || "Code").slice(0, 200),
       code: String(cell.source || "").slice(0, 50000),
@@ -1086,10 +1123,10 @@ async function interpretCellOutput(cell, cellIdx, existingInterpCellId = null) {
       tables: compactTables,
       has_chart: hasSvg,
       chart_summary: chartSummary,
-      warnings,
+      warnings: warnings.slice(0, 12),
       executed_at: executedAt,
       dataset_name: String(info.datasetName || "").slice(0, 240),
-      row_count: typeof info.rowCount === "number" ? info.rowCount : null,
+      row_count: safeRowCount,
       notebook_outline: outline,
     });
     const mdText = String(res?.markdown || "").trim();
@@ -1145,13 +1182,16 @@ async function interpretCellOutput(cell, cellIdx, existingInterpCellId = null) {
     }
     await refreshPipeline();
   } catch (err) {
-    const msg = String(err?.message || "Impossible d’interpréter la sortie.");
-    setStatus(
-      /404|not found/i.test(msg)
-        ? "Endpoint /interpret introuvable — redémarrez le serveur FastAPI pour activer la nouvelle interprétation."
-        : msg,
-      "error",
-    );
+    const rawMsg = String(err?.message || "Impossible d’interpréter la sortie.");
+    const msg = /404|not found/i.test(rawMsg)
+      ? "Endpoint /interpret introuvable — redémarrez le serveur FastAPI pour activer l’interprétation."
+      : rawMsg;
+    state.interpretErrors.set(cell.cell_id, msg);
+    setStatus(msg, "error");
+    const statusEl = $("st-pipe-status");
+    if (statusEl && typeof statusEl.scrollIntoView === "function") {
+      statusEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
   } finally {
     state.interpretingCellId = null;
     renderCellsSection();
@@ -1308,6 +1348,7 @@ function renderCellsSection() {
     }
     if (hasOutput && cell.cell_type === "python") {
       const isInterpreting = state.interpretingCellId === cell.cell_id;
+      const interpretErr = state.interpretErrors.get(cell.cell_id) || "";
       const interpretBtn = el("button", {
         type: "button",
         class: "st-btn st-btn-secondary st-btn-sm",
@@ -1316,7 +1357,16 @@ function renderCellsSection() {
         title: "Générer une cellule Markdown factuelle juste en dessous à partir de cette sortie réelle",
         onclick: () => void interpretCellOutput(cell, idx),
       });
-      outputHost.append(el("div", { class: "hex-output-actions" }, [interpretBtn]));
+      const actionChildren = [interpretBtn];
+      if (interpretErr) {
+        actionChildren.push(el("span", {
+          class: "hex-interpret-error",
+          role: "alert",
+          style: "color:#b91c1c;font-size:12px;line-height:1.35;margin-left:8px;max-width:460px;",
+          text: interpretErr,
+        }));
+      }
+      outputHost.append(el("div", { class: "hex-output-actions" }, actionChildren));
     }
     outputHost.hidden = !hasOutput;
 

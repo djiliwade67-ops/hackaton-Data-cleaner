@@ -485,6 +485,22 @@ class SQLiteStore:
     def delete_dataset_version(self, project_id: str, dataset_id: str, version_id: str) -> bool:
         with self._lock, self._db() as db:
             db.execute(
+                "DELETE FROM verified_claims WHERE project_id=? AND dataset_id=? AND version_id=?",
+                (project_id, dataset_id, version_id),
+            )
+            db.execute(
+                "DELETE FROM cell_dependencies WHERE project_id=? AND dataset_id=? AND version_id=?",
+                (project_id, dataset_id, version_id),
+            )
+            db.execute(
+                "DELETE FROM notebook_cells WHERE project_id=? AND dataset_id=? AND version_id=?",
+                (project_id, dataset_id, version_id),
+            )
+            db.execute(
+                "DELETE FROM notebook_blocks WHERE project_id=? AND dataset_id=? AND version_id=?",
+                (project_id, dataset_id, version_id),
+            )
+            db.execute(
                 "DELETE FROM semantic_overrides WHERE project_id=? AND dataset_id=? AND version_id=?",
                 (project_id, dataset_id, version_id),
             )
@@ -533,15 +549,31 @@ class SQLiteStore:
         ref = DatasetRef.model_validate(operation.get("ref"))
         enriched = dict(operation)
         enriched.setdefault("user_id", user_id)
+        op_id = enriched["operation_id"]
         with self._lock, self._db() as db:
+            existing = db.execute(
+                "SELECT project_id, dataset_id, version_id, user_id FROM operations WHERE operation_id=?",
+                (op_id,),
+            ).fetchone()
+            if existing is not None:
+                if (existing["project_id"], existing["dataset_id"], existing["version_id"]) != (
+                    ref.project_id, ref.dataset_id, ref.version_id
+                ) or existing["user_id"] != user_id:
+                    raise PermissionError("Conflit d’identifiant d’opération sur une autre ressource ou utilisateur.")
             db.execute(
-                "INSERT OR REPLACE INTO operations("
+                "INSERT INTO operations("
                 "operation_id,project_id,dataset_id,version_id,user_id,"
                 "thread_id,message_id,language,status,code_sha256,"
                 "dataset_sha256,input_fingerprint,executed_at,payload) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(operation_id) DO UPDATE SET "
+                "thread_id=excluded.thread_id, message_id=excluded.message_id, "
+                "language=excluded.language, status=excluded.status, "
+                "code_sha256=excluded.code_sha256, dataset_sha256=excluded.dataset_sha256, "
+                "input_fingerprint=excluded.input_fingerprint, executed_at=excluded.executed_at, "
+                "payload=excluded.payload",
                 (
-                    enriched["operation_id"], ref.project_id, ref.dataset_id, ref.version_id, user_id,
+                    op_id, ref.project_id, ref.dataset_id, ref.version_id, user_id,
                     enriched.get("thread_id"), enriched.get("message_id"),
                     enriched.get("language"), enriched.get("status"),
                     enriched.get("code_sha256"), enriched.get("dataset_sha256"),
@@ -624,6 +656,11 @@ class SQLiteStore:
                              blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
         allowed_types = {"markdown", "python_chart", "kpi_card", "table"}
         with self._lock, self._db() as db:
+            existing_rows = db.execute(
+                "SELECT block_id, project_id, dataset_id, version_id FROM notebook_blocks "
+                "WHERE project_id=? AND dataset_id=? AND version_id=?",
+                (project_id, dataset_id, version_id),
+            ).fetchall()
             db.execute(
                 "DELETE FROM notebook_blocks WHERE project_id=? AND dataset_id=? AND version_id=?",
                 (project_id, dataset_id, version_id),
@@ -635,6 +672,14 @@ class SQLiteStore:
                 block_id = str(item.get("block_id") or "").strip()[:128]
                 if not block_id:
                     raise ValueError("Identifiant de bloc requis.")
+                conflict = db.execute(
+                    "SELECT project_id, dataset_id, version_id FROM notebook_blocks WHERE block_id=?",
+                    (block_id,),
+                ).fetchone()
+                if conflict is not None and (
+                    conflict["project_id"], conflict["dataset_id"], conflict["version_id"]
+                ) != (project_id, dataset_id, version_id):
+                    raise PermissionError("Conflit d’identifiant de bloc avec une autre ressource.")
                 title = str(item.get("title") or "").strip()[:160]
                 payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
                 show_code = 1 if item.get("show_code", True) else 0
@@ -721,6 +766,26 @@ class SQLiteStore:
         clean_source = str(source or "")
         meta = metadata if isinstance(metadata, dict) else {}
         with self._lock, self._db() as db:
+            conflict = db.execute(
+                "SELECT project_id, dataset_id, version_id FROM notebook_cells WHERE cell_id=?",
+                (cid,),
+            ).fetchone()
+            if conflict is not None:
+                raise PermissionError("Identifiant de cellule déjà utilisé.")
+            if parent_cell_id:
+                parent_ok = db.execute(
+                    "SELECT 1 FROM notebook_cells WHERE cell_id=? AND project_id=? AND dataset_id=? AND version_id=?",
+                    (parent_cell_id, project_id, dataset_id, version_id),
+                ).fetchone()
+                if not parent_ok:
+                    raise ValueError("Cellule parente introuvable dans cette version de dataset.")
+            if source_operation_id:
+                op_ok = db.execute(
+                    "SELECT 1 FROM operations WHERE operation_id=? AND project_id=? AND dataset_id=? AND version_id=?",
+                    (source_operation_id, project_id, dataset_id, version_id),
+                ).fetchone()
+                if not op_ok:
+                    raise ValueError("Opération source introuvable dans cette version de dataset.")
             if position is None:
                 row = db.execute(
                     "SELECT COALESCE(MAX(position), -1) + 1 AS next_pos "
@@ -913,12 +978,27 @@ class SQLiteStore:
             "link_kind": link_kind,
         }
 
-    def remove_cell_dependency(self, upstream_cell_id: str, downstream_cell_id: str) -> bool:
+    def remove_cell_dependency(
+        self,
+        upstream_cell_id: str,
+        downstream_cell_id: str,
+        project_id: str | None = None,
+        dataset_id: str | None = None,
+        version_id: str | None = None,
+    ) -> bool:
         with self._lock, self._db() as db:
-            cursor = db.execute(
-                "DELETE FROM cell_dependencies WHERE upstream_cell_id=? AND downstream_cell_id=?",
-                (upstream_cell_id, downstream_cell_id),
-            )
+            if project_id is not None and dataset_id is not None and version_id is not None:
+                cursor = db.execute(
+                    "DELETE FROM cell_dependencies "
+                    "WHERE project_id=? AND dataset_id=? AND version_id=? "
+                    "AND upstream_cell_id=? AND downstream_cell_id=?",
+                    (project_id, dataset_id, version_id, upstream_cell_id, downstream_cell_id),
+                )
+            else:
+                cursor = db.execute(
+                    "DELETE FROM cell_dependencies WHERE upstream_cell_id=? AND downstream_cell_id=?",
+                    (upstream_cell_id, downstream_cell_id),
+                )
             return cursor.rowcount > 0
 
     def compute_reproducibility_plan(

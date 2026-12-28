@@ -1,7 +1,7 @@
 /** Exécute une analyse dans un Web Worker Pyodide éphémère. */
 export class PyodideRunner {
   constructor({
-    workerUrl = new URL("./pyodide_worker.js?v=20261228-py3", import.meta.url),
+    workerUrl = new URL("./pyodide_worker.js?v=20261228-py5", import.meta.url),
     pyodideBaseUrl = "/vendor/pyodide/314.0.8/full/",
     maxMemoryBytes = 512 * 1024 * 1024,
     timeoutMs = 60_000,

@@ -3,6 +3,8 @@
 import csv
 import hashlib
 import io
+import math
+import re
 import statistics
 from collections import Counter
 from datetime import datetime, timezone
@@ -18,13 +20,26 @@ def _is_missing(value: str) -> bool:
 
 
 def _parse_float(value: str):
-    cleaned = value.strip().replace(" ", "").replace(",", ".")
+    cleaned = value.strip().replace(" ", "").replace("\u00a0", "").replace("\u202f", "")
     if not cleaned:
         return None
+    if "," in cleaned and "." in cleaned:
+        if cleaned.rfind(",") > cleaned.rfind("."):
+            cleaned = cleaned.replace(".", "").replace(",", ".")
+        else:
+            cleaned = cleaned.replace(",", "")
+    elif "," in cleaned:
+        if re.fullmatch(r"[-+]?\d{1,3}(?:,\d{3})+", cleaned):
+            cleaned = cleaned.replace(",", "")
+        else:
+            cleaned = cleaned.replace(",", ".")
+    elif re.fullmatch(r"[-+]?\d{1,3}(?:\.\d{3}){2,}", cleaned):
+        cleaned = cleaned.replace(".", "")
     try:
-        return float(cleaned)
+        number = float(cleaned)
     except ValueError:
         return None
+    return number if math.isfinite(number) else None
 
 
 class DatasetPreparer:
@@ -104,26 +119,41 @@ class DatasetPreparer:
             elif action.kind == "fill_missing_values":
                 strategy = action.fill_strategy or "auto"
                 fill_map: dict[int, str] = {}
+                applied_strategies: set[str] = set()
+                invalid_numeric_skipped = 0
                 for index in positions:
                     present = [row[index] for row in rows if index < len(row) and not _is_missing(row[index])]
                     if not present:
                         continue
                     if strategy == "constant" and action.fill_value is not None:
                         fill_map[index] = action.fill_value
+                        applied_strategies.add("constant")
                         continue
-                    nums = [_parse_float(v) for v in present]
-                    is_numeric = all(n is not None for n in nums) and len(nums) > 0
-                    if strategy in {"median", "mean"} and is_numeric:
-                        val = statistics.median(nums) if strategy == "median" else statistics.mean(nums)
-                        fill_map[index] = str(round(val, 4)).rstrip("0").rstrip(".") if "." in str(round(val, 4)) else str(round(val, 4))
-                    elif strategy == "auto" and is_numeric:
-                        val = statistics.median(nums)
-                        rounded = round(val, 4)
-                        fill_map[index] = str(int(rounded)) if rounded == int(rounded) else str(rounded)
+                    parsed_nums = [_parse_float(v) for v in present]
+                    valid_nums = [n for n in parsed_nums if n is not None]
+                    strictly_numeric = len(valid_nums) == len(present) and len(valid_nums) > 0
+                    mostly_numeric = len(valid_nums) > 0 and (len(valid_nums) / len(present)) >= 0.8
+                    if strategy in {"median", "mean"}:
+                        if not valid_nums:
+                            raise ValueError(
+                                f"Impossible d’imputer « {header[index]} » par {strategy} : aucune valeur numérique valide."
+                            )
+                        invalid_numeric_skipped += len(present) - len(valid_nums)
+                        val = statistics.median(valid_nums) if strategy == "median" else statistics.mean(valid_nums)
+                        rounded = round(val, 6)
+                        fill_map[index] = str(int(rounded)) if rounded == int(rounded) else f"{rounded:g}"
+                        applied_strategies.add(strategy)
+                    elif strategy == "auto" and (strictly_numeric or mostly_numeric):
+                        invalid_numeric_skipped += len(present) - len(valid_nums)
+                        val = statistics.median(valid_nums)
+                        rounded = round(val, 6)
+                        fill_map[index] = str(int(rounded)) if rounded == int(rounded) else f"{rounded:g}"
+                        applied_strategies.add("median")
                     else:
                         counts = Counter(v.strip() for v in present if v.strip())
                         if counts:
                             fill_map[index] = counts.most_common(1)[0][0]
+                            applied_strategies.add("mode")
                 for row_number, row in enumerate(rows, start=2):
                     for index, replacement in fill_map.items():
                         if index >= len(row):
@@ -135,8 +165,10 @@ class DatasetPreparer:
                             if len(changes) < 100:
                                 changes.append({"row_number": row_number, "column": header[index],
                                                 "before": old_val or "(vide)", "after": replacement})
-                detail = f"{affected_cells} valeur(s) manquante(s) remplie(s) (stratégie : {strategy})."
-                reason = "Compléter les valeurs absentes (médiane pour les colonnes numériques, valeur la plus fréquente pour le texte)."
+                actual_label = ", ".join(sorted(applied_strategies)) or strategy
+                skipped_note = f" ({invalid_numeric_skipped} valeur(s) non numérique(s) ignorée(s) dans le calcul)" if invalid_numeric_skipped else ""
+                detail = f"{affected_cells} valeur(s) manquante(s) remplie(s) (stratégie appliquée : {actual_label}){skipped_note}."
+                reason = "Compléter les valeurs absentes selon la stratégie réellement appliquée et journalisée."
 
             elif action.kind == "drop_missing_rows":
                 kept = []

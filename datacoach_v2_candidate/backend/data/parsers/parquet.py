@@ -8,6 +8,7 @@ import json
 import math
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 250 * 1024 * 1024
 MAX_ROWS = 1_000_000
 MAX_COLUMNS = 500
 
@@ -48,8 +49,27 @@ def canonicalize_parquet(raw: bytes) -> tuple[list[str], bytes, int]:
         ) from exc
 
     try:
-        table = pq.read_table(io.BytesIO(raw))
-    except (pa.ArrowException, OSError, ValueError) as exc:
+        pf = pq.ParquetFile(io.BytesIO(raw))
+        metadata = pf.metadata
+        if metadata is None:
+            raise ValueError("Métadonnées Parquet absentes.")
+        if int(metadata.num_rows) == 0:
+            raise ValueError("Le fichier Parquet ne contient aucune ligne de données.")
+        if int(metadata.num_rows) > MAX_ROWS:
+            raise ValueError("Le fichier Parquet dépasse la limite d’un million de lignes.")
+        if int(metadata.num_columns) > MAX_COLUMNS:
+            raise ValueError("Le fichier Parquet dépasse la limite de 500 colonnes.")
+        total_uncompressed = 0
+        for rg_idx in range(metadata.num_row_groups):
+            rg = metadata.row_group(rg_idx)
+            for col_idx in range(rg.num_columns):
+                total_uncompressed += int(rg.column(col_idx).total_uncompressed_size or 0)
+            if total_uncompressed > MAX_UNCOMPRESSED_BYTES:
+                raise ValueError("Le fichier Parquet décompressé dépasse la limite mémoire autorisée (250 Mo).")
+        table = pf.read()
+    except ValueError:
+        raise
+    except (pa.ArrowException, OSError) as exc:
         raise ValueError("Fichier Parquet invalide ou corrompu.") from exc
 
     headers = [str(name) for name in table.column_names]

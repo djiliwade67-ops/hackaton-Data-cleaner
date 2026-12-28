@@ -23,7 +23,14 @@ export class WorkspaceApiClient {
       let message = `Erreur API HTTP ${response.status}.`;
       try {
         const body = await response.json();
-        if (typeof body.detail === "string") message = body.detail.slice(0, 300);
+        if (typeof body.detail === "string") {
+          message = body.detail.slice(0, 300);
+        } else if (Array.isArray(body.detail) && body.detail.length) {
+          const first = body.detail[0];
+          const loc = Array.isArray(first?.loc) ? first.loc.filter((p) => p !== "body").join(".") : "";
+          const msg = first?.msg || JSON.stringify(first);
+          message = `HTTP ${response.status}${loc ? ` (${loc})` : ""} : ${String(msg)}`.slice(0, 300);
+        }
       } catch { /* réponse non JSON */ }
       throw new Error(message);
     }

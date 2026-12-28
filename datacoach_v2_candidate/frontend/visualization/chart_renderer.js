@@ -65,7 +65,7 @@ function sanitizeSvgStyleText(cssText) {
   return raw.slice(0, 8_000);
 }
 
-function safeMatplotlibSvg(source) {
+export function safeMatplotlibSvg(source) {
   if (typeof source !== "string" || !source || source.length > 1_200_000 || !globalThis.DOMParser) {
     throw new TypeError("Figure Matplotlib invalide ou trop volumineuse.");
   }

@@ -21,7 +21,12 @@ _ID_NAME_RE = re.compile(
     re.IGNORECASE,
 )
 _MONEY_HINT_RE = re.compile(
-    r"amount|montant|revenue|sales|chiffre|turnover|cost|cout|profit|budget|depense|expense|income|revenu",
+    r"amount|montant|revenue|sales|chiffre|turnover|cost|cout|profit|budget|depense|expense|income|revenu|"
+    r"price|prix|loyer|rent|salary|salaire|valeur|valuation|worth|fare|tarif",
+    re.IGNORECASE,
+)
+_MEDIAN_HINT_RE = re.compile(
+    r"price|prix|loyer|rent|salary|salaire|valeur|valuation|worth|income|revenu|fare|tarif",
     re.IGNORECASE,
 )
 _ADDITIVE_HINT_RE = re.compile(
@@ -34,6 +39,10 @@ _INTENSIVE_HINT_RE = re.compile(
     r"size|taille|sepal|petal|age|score|rating|note|grade|temp|temperature|rate|taux|ratio|"
     r"pct|percent|pourcent|speed|vitesse|distance|duration|duree|unit_?price|prix_?unitaire|"
     r"lat(itude)?|lon(g|gitude)?|lng|bmi|imc|ph|density|densite",
+    re.IGNORECASE,
+)
+_GEO_CAT_HINT_RE = re.compile(
+    r"state|etat|état|ville|town|city|region|région|country|pays|district|quartier|neighborhood|zone|canal|channel",
     re.IGNORECASE,
 )
 _DATE_HINT_RE = re.compile(r"date|year|annee|année|month|mois|day|jour|timestamp|created_at|updated_at", re.IGNORECASE)
@@ -290,7 +299,14 @@ def build_chart_catalog(inspection: dict[str, Any] | None) -> dict[str, Any]:
     non_geo_numeric = [c for c in numeric_cols if c not in geo_pair]
     money_cols = [c for c in non_geo_numeric if _MONEY_HINT_RE.search(c)]
     primary_measure = money_cols[0] if money_cols else (non_geo_numeric[0] if non_geo_numeric else None)
-    primary_agg = ("sum" if _is_additive(primary_measure) else "mean") if primary_measure else "count"
+    if not primary_measure:
+        primary_agg = "count"
+    elif _MEDIAN_HINT_RE.search(primary_measure):
+        primary_agg = "median"
+    elif _is_additive(primary_measure):
+        primary_agg = "sum"
+    else:
+        primary_agg = "mean"
 
     # Priorité 3 : Série temporelle
     if time_cols and primary_measure:
@@ -302,10 +318,14 @@ def build_chart_catalog(inspection: dict[str, Any] | None) -> dict[str, Any]:
             f"Évolution de « {primary_measure} » ({primary_agg}) selon « {time_cols[0]} ».",
         )
 
-    # Priorité 4 : Catégorie + numérique
+    # Priorité 4 : Catégorie + numérique (priorise localisation/métier si présente)
     all_cats = cat_low_cols + cat_high_cols
-    if all_cats and primary_measure:
-        cat_col = all_cats[0]
+    prioritized_cats = sorted(
+        all_cats,
+        key=lambda name: (0 if _GEO_CAT_HINT_RE.search(name) else 1, 0 if name in cat_low_cols else 1),
+    )
+    if prioritized_cats and primary_measure:
+        cat_col = prioritized_cats[0]
         cat_distinct = int((profile.get(cat_col) or {}).get("distinct_count") or 0)
         if cat_distinct <= 6:
             chosen = "donut" if primary_agg == "sum" and cat_distinct >= 2 else "bar"
@@ -330,6 +350,16 @@ def build_chart_catalog(inspection: dict[str, Any] | None) -> dict[str, Any]:
                 [cat_col, primary_measure],
                 primary_agg,
                 f"Top 10 « {cat_col} » par « {primary_measure} » ({primary_agg}) pour éviter la surcharge visuelle.",
+            )
+        if len(prioritized_cats) >= 2:
+            cat_col2 = prioritized_cats[1]
+            cat_distinct2 = int((profile.get(cat_col2) or {}).get("distinct_count") or 0)
+            add_rec(
+                "hbar" if cat_distinct2 > 6 else "boxplot",
+                "category_plus_numeric",
+                [cat_col2, primary_measure],
+                primary_agg if cat_distinct2 > 6 else "none",
+                f"Vue complémentaire de « {primary_measure} » par « {cat_col2} » ({primary_agg if cat_distinct2 > 6 else 'distribution'}).",
             )
 
     # Priorité 5 : Catégorie seule (faible ou forte cardinalité)

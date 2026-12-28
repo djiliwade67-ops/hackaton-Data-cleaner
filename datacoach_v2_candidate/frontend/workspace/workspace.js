@@ -1,7 +1,7 @@
-import { WorkspaceApiClient } from "./api_client.js?v=20261228-int1";
-import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261228-py3";
-import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261227-7";
-import { buildDashboardChartCodes, buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261228-cat1";
+import { WorkspaceApiClient } from "./api_client.js?v=20261228-int2";
+import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261228-py5";
+import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261228-sec1";
+import { buildDashboardChartCodes, buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261228-chart4";
 import { renderMarkdown } from "./utils/markdown.js?v=20261225-st12";
 import { parseCsvText, formatReadingNumber, getDatasetType } from "./utils/csv_parse.js?v=20261228-formats1";
 import {
@@ -765,7 +765,8 @@ async function activateSession(token, { persist = true, user = null } = {}) {
   state.token = token; state.api = api;
   try {
     await refreshProjects();
-    if (persist && token) try { localStorage.setItem("dc-access-token", token); } catch { /* stockage facultatif */ }
+    // Ne jamais persister le jeton brut dans localStorage (cookie HttpOnly SameSite=Strict).
+    try { localStorage.removeItem("dc-access-token"); } catch { /* nettoyage facultatif */ }
     if (user) { state.user = user; updateAvatarForUser(user); }
     else {
       try {
@@ -1923,10 +1924,17 @@ function renderDashboard(response, inspection) {
     : `Réponse du modèle indisponible · indicateurs locaux de secours${viewNote}`);
   text("mode", modelNames.length ? modelNames.join(" · ") : "Modèle indisponible");
   const summary = $("dashboard-summary"); summary.replaceChildren();
-  const h = document.createElement("h2"); h.textContent = "Résumé du dataset";
+  const h = document.createElement("h2"); h.textContent = "Insights clés & recommandations business";
   const modelTag = document.createElement("span"); modelTag.className = "dashboard-model-tag";
-  modelTag.textContent = "Synthèse automatique · profil vérifié";
+  modelTag.textContent = modelNames.length ? `Analyse ${modelNames.join(" · ")}` : "Synthèse automatique · profil vérifié";
   summary.append(h, modelTag);
+  const answerText = String(response.answer || "").trim();
+  if (answerText) {
+    const insightBody = document.createElement("div");
+    insightBody.className = "v5-message-text dc-dashboard-insights";
+    renderMarkdown(insightBody, answerText);
+    summary.append(insightBody);
+  }
   $("dashboard-kpis").replaceChildren();
   const rawModelKpis = modelOperations
     .flatMap((op) => Array.isArray(op.kpis) ? op.kpis : [])
@@ -2171,11 +2179,45 @@ async function runAnalysis(question, file = null) {
     const contextualAsk = activeFilters.length
       ? `${ask}\n\nFiltres actifs du tableau de bord : ${formatFilterContext(activeFilters)}. Interprète la question dans ce périmètre.`
       : ask;
+    // Sur une première lecture, on lance l’agent en parallèle et on ouvre le Dashboard
+    // dès que les KPI & graphiques locaux sont prêts (sans bloquer sur l’écran blanc).
+    let earlyLocalOp = null;
+    let agentPromise = null;
+    if (!isFollowup) {
+      agentPromise = state.api.ask(state.ref, contextualAsk, state.threadId).catch((failure) => ({
+        answer: `L’agent n’a pas pu répondre : ${failure.message || "erreur inconnue"}. Les indicateurs et graphiques locaux restent disponibles.`,
+        status: "needs_review",
+        operations: [],
+        warnings: [failure.message || "Réponse de l’agent indisponible."],
+        models_used: [],
+      }));
+      try {
+        earlyLocalOp = await executeDashboardView(state.dashboardConfig);
+      } catch {
+        earlyLocalOp = null;
+      }
+      if (!contextIsCurrent()) return;
+      if (earlyLocalOp) {
+        const interimResponse = {
+          answer: "_Synthèse et recommandations business en cours de génération par l’agent…_",
+          status: "needs_review",
+          operations: [earlyLocalOp],
+          warnings: [],
+          models_used: [],
+        };
+        renderDashboard(interimResponse, state.inspection);
+        showView("dashboard");
+      }
+    }
     let response;
-    try { response = await state.api.ask(state.ref, contextualAsk, state.threadId); }
-    catch (failure) {
-      response = { answer: `L’agent n’a pas pu répondre : ${failure.message || "erreur inconnue"}. Les indicateurs et graphiques locaux restent disponibles.`,
-        status: "needs_review", operations: [], warnings: [failure.message || "Réponse de l’agent indisponible."], models_used: [] };
+    if (agentPromise) {
+      response = await agentPromise;
+    } else {
+      try { response = await state.api.ask(state.ref, contextualAsk, state.threadId); }
+      catch (failure) {
+        response = { answer: `L’agent n’a pas pu répondre : ${failure.message || "erreur inconnue"}. Les indicateurs et graphiques locaux restent disponibles.`,
+          status: "needs_review", operations: [], warnings: [failure.message || "Réponse de l’agent indisponible."], models_used: [] };
+      }
     }
     if (!contextIsCurrent()) return;
     if (response.thread_id) {
@@ -2221,6 +2263,7 @@ async function runAnalysis(question, file = null) {
       }
       return;
     }
+    let filtersAddedByAgent = false;
     if (!(state.dashboardConfig.filters || []).length) {
       const agentFilters = (response.operations || []).filter((operation) => operation.status === "succeeded")
         .flatMap((operation) => Array.isArray(operation.filters) ? operation.filters : [])
@@ -2228,7 +2271,10 @@ async function runAnalysis(question, file = null) {
           && ["eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in", "contains"].includes(filter.operator)
           && Object.hasOwn(filter, "value"));
       const uniqueFilters = [...new Map(agentFilters.map((filter) => [JSON.stringify(filter), filter])).values()].slice(0, 8);
-      if (uniqueFilters.length) state.dashboardConfig = { ...state.dashboardConfig, filters: uniqueFilters, forceLocalView: true };
+      if (uniqueFilters.length) {
+        state.dashboardConfig = { ...state.dashboardConfig, filters: uniqueFilters, forceLocalView: true };
+        filtersAddedByAgent = true;
+      }
     }
     const modelOperations = (response.operations || []).filter((operation) => operation.status === "succeeded");
     const modelKpiCount = new Set(modelOperations.flatMap((operation) => operation.kpis || [])
@@ -2238,13 +2284,18 @@ async function runAnalysis(question, file = null) {
     const modelChartCount = usableChartCount(modelOperations);
     if (state.dashboardConfig.filters?.length || state.dashboardConfig.excludeSuspects
         || modelKpiCount < 4 || modelChartCount < 4) {
-      try {
-        const localOperation = await executeDashboardView(state.dashboardConfig);
-        if (!contextIsCurrent()) return;
+      if (earlyLocalOp && !filtersAddedByAgent) {
         response = { ...response, status: response.status === "failed" ? "needs_review" : response.status,
-          operations: [...(response.operations || []).filter((operation) => !operation.local_dashboard), localOperation] };
-      } catch (failure) {
-        response = { ...response, warnings: [...(response.warnings || []), `Complément local indisponible : ${failure.message || "erreur de calcul"}`] };
+          operations: [...(response.operations || []).filter((operation) => !operation.local_dashboard), earlyLocalOp] };
+      } else {
+        try {
+          const localOperation = await executeDashboardView(state.dashboardConfig);
+          if (!contextIsCurrent()) return;
+          response = { ...response, status: response.status === "failed" ? "needs_review" : response.status,
+            operations: [...(response.operations || []).filter((operation) => !operation.local_dashboard), localOperation] };
+        } catch (failure) {
+          response = { ...response, warnings: [...(response.warnings || []), `Complément local indisponible : ${failure.message || "erreur de calcul"}`] };
+        }
       }
     }
     const recordedSteps = Array.isArray(state.pendingSteps) ? state.pendingSteps.map((s) => ({ ...s })) : [];

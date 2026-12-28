@@ -106,7 +106,7 @@ test("dashboard_analysis infers columns and generates executable Python code", (
   assert.equal(config.metricColumn, "montant");
   const code = buildDashboardCode(inspection, config);
   assert.ok(code.includes("kpis.append"));
-  assert.ok(code.includes("charts.append"));
+  assert.ok(code.includes("plt.subplots") || code.includes("charts.append"));
   assert.ok(code.includes("montant"));
 });
 

@@ -80,9 +80,11 @@ if ([string]::IsNullOrWhiteSpace($env:DATACOACH_MODEL)) {
 }
 $providerKeyNames = @{
     gemini = "GEMINI_API_KEY"
+    claude = "ANTHROPIC_API_KEY"
     anthropic = "ANTHROPIC_API_KEY"
     groq = "GROQ_API_KEY"
     deepseek = "DEEPSEEK_API_KEY"
+    qwen = "DASHSCOPE_API_KEY"
     dashscope = "DASHSCOPE_API_KEY"
 }
 $requiredProviderKey = $providerKeyNames[$env:DATACOACH_PROVIDER]

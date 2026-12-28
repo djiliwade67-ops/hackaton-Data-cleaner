@@ -20,9 +20,17 @@ def _numbers(value: Any):
             is_percent = token.strip().endswith("%")
             cleaned = token.strip().rstrip("%").replace(" ", "").replace("\u00a0", "").replace("\u202f", "")
             if "," in cleaned and "." in cleaned:
-                cleaned = cleaned.replace(",", "")
-            else:
-                cleaned = cleaned.replace(",", ".")
+                if cleaned.rfind(",") > cleaned.rfind("."):
+                    cleaned = cleaned.replace(".", "").replace(",", ".")
+                else:
+                    cleaned = cleaned.replace(",", "")
+            elif "," in cleaned:
+                if re.fullmatch(r"[-+]?\d{1,3}(?:,\d{3})+", cleaned):
+                    cleaned = cleaned.replace(",", "")
+                else:
+                    cleaned = cleaned.replace(",", ".")
+            elif re.fullmatch(r"[-+]?\d{1,3}(?:\.\d{3}){2,}", cleaned):
+                cleaned = cleaned.replace(".", "")
             try:
                 number = float(cleaned)
                 result.append((number, is_percent))

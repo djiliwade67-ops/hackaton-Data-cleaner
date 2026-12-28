@@ -144,7 +144,7 @@ export class SqlRunner {
         await session.query("DROP TABLE _source");
         // Réduit les capacités SQL après l’import fiable du fichier local.
         await session.query("SET enable_external_access=false");
-        const table = await session.query(`SELECT * FROM (${query}) AS _dc_result LIMIT ${this.maxRows + 1}`);
+        const table = await session.query(`SELECT * FROM (\n${query}\n) AS _dc_result LIMIT ${this.maxRows + 1}`);
         const result = toJsonRows(table, this.maxRows);
         const output = JSON.stringify(result);
         if (new TextEncoder().encode(output).byteLength > this.maxOutputBytes) {

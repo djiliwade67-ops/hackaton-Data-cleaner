@@ -1,5 +1,6 @@
 """API du parcours projets, import CSV et inspection des datasets."""
 
+import asyncio
 import csv
 import hashlib
 import io
@@ -36,6 +37,7 @@ from ..security.auth import (
     session_expiry_iso,
     verify_password,
 )
+from ..security.rate_limit import LoginFailureTracker, SlidingWindowRateLimiter
 from ..storage.sqlite_store import SQLiteStore
 
 
@@ -239,6 +241,23 @@ class ProjectMemberInput(BaseModel):
 def create_app(*, store=None, identity: IdentityProvider | None = None,
                inspector: DatasetInspector | None = None, gateway_factory=None):
     app = FastAPI(title="DataCoach V2", version="2.0")
+
+    @app.middleware("http")
+    async def security_headers_middleware(request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+        )
+        if os.getenv("DATACOACH_COOKIE_SECURE", "true").casefold() == "true":
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        return response
     root = Path(__file__).resolve().parents[2]
     store = store or SQLiteStore(os.getenv("DATACOACH_DATABASE_PATH", str(root / "data" / "datacoach-local.sqlite3")))
     base_identity = identity or TokenIdentityProvider.from_env()
@@ -251,6 +270,22 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
     connection_lock = __import__("asyncio").Lock()
     inspections = {}
     inspection_lock = __import__("asyncio").Lock()
+    auth_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
+    llm_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
+    upload_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
+    login_failures = LoginFailureTracker(max_failures=5, window_seconds=300, lockout_seconds=300)
+
+    def _client_ip(request: Request) -> str:
+        return request.client.host if request.client else "unknown"
+
+    def _enforce_rate_limit(limiter: SlidingWindowRateLimiter, key: str, message: str):
+        allowed, retry_after = limiter.allow(key)
+        if not allowed:
+            raise HTTPException(
+                status_code=429,
+                detail=message,
+                headers={"Retry-After": str(retry_after)},
+            )
 
     async def cached_inspection(payload: InspectRequest, user_id: str):
         ref = payload.ref
@@ -324,7 +359,9 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             store.revoke_auth_session(hash_session_token(token))
 
     @app.post("/api/auth/register", status_code=201)
-    def register_user(payload: RegisterInput, response: Response):
+    def register_user(payload: RegisterInput, request: Request, response: Response):
+        _enforce_rate_limit(auth_limiter, f"register:{_client_ip(request)}",
+                            "Trop de tentatives d’inscription; réessaie dans un instant.")
         existing = store.get_user_by_email(payload.email)
         if existing is not None:
             raise HTTPException(status_code=409, detail="Un compte existe déjà avec cette adresse e-mail.")
@@ -341,10 +378,23 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         return {"user": user, "token": token, "expires_at": expires_at}
 
     @app.post("/api/auth/login")
-    def login_user(payload: LoginInput, response: Response):
+    def login_user(payload: LoginInput, request: Request, response: Response):
+        ip = _client_ip(request)
+        _enforce_rate_limit(auth_limiter, f"login:{ip}",
+                            "Trop de tentatives de connexion; réessaie dans un instant.")
+        lock_key = f"{ip}:{payload.email}"
+        locked, retry_after = login_failures.is_locked(lock_key)
+        if locked:
+            raise HTTPException(
+                status_code=429,
+                detail="Compte temporairement verrouillé après plusieurs échecs de connexion.",
+                headers={"Retry-After": str(retry_after)},
+            )
         record = store.get_user_by_email(payload.email)
         if not record or not record.get("is_active") or not verify_password(payload.password, record["password_hash"]):
+            login_failures.record_failure(lock_key)
             raise HTTPException(status_code=401, detail="Identifiants invalides.")
+        login_failures.reset(lock_key)
         token = generate_session_token()
         expires_at = session_expiry_iso()
         store.create_auth_session(hash_session_token(token), record["user_id"], expires_at)
@@ -497,7 +547,7 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             "fallback_configured": bool(fallback and provider_configured),
             "local_auth": os.getenv("DATACOACH_LOCAL_AUTH", "false").casefold() == "true",
             "max_upload_mb": 50,
-            "supported_formats": ["CSV", "TSV", "XLSX", "XLS", "JSON", "PDF", "TXT", "PNG", "JPEG", "WEBP"],
+            "supported_formats": ["CSV", "TSV", "XLSX", "XLS", "JSON", "JSONL", "NDJSON", "PARQUET", "SQLITE", "PDF", "TXT", "PNG", "JPEG", "WEBP"],
             "user_id": user_id,
         }
 
@@ -587,6 +637,8 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
     async def import_dataset(project_id: str, request: Request,
                              user_id: str = Depends(current_user)):
         require_project(user_id, project_id, write=True)
+        _enforce_rate_limit(upload_limiter, f"upload:{user_id}",
+                            "Trop d’imports simultanés; patiente quelques secondes.")
         name = request.headers.get("x-file-name", "").strip()
         if not name:
             raise HTTPException(status_code=400, detail="Nom de fichier manquant.")
@@ -601,10 +653,19 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
                 raise HTTPException(status_code=413, detail="Le fichier dépasse la limite de 50 Mo.")
             chunks.append(chunk)
         raw = b"".join(chunks)
+        raw_header_row = request.headers.get("x-header-row", "1").strip() or "1"
         try:
-            result = inspector.import_file(project_id, name, raw,
-                                           sheet_name=request.headers.get("x-sheet-name"),
-                                           header_row=int(request.headers.get("x-header-row", "1")))
+            header_row = int(raw_header_row)
+            if not 1 <= header_row <= 10_000:
+                raise ValueError("La ligne d’en-tête doit être comprise entre 1 et 10 000.")
+            result = await asyncio.to_thread(
+                inspector.import_file,
+                project_id,
+                name,
+                raw,
+                sheet_name=request.headers.get("x-sheet-name"),
+                header_row=header_row,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return result
@@ -942,7 +1003,7 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         whitespace_cols: dict[str, int] = {}
         col_values: dict[str, list[str]] = {}
         try:
-            text = (dataset.get("content") or b"").decode("utf-8")
+            text = (dataset.get("content") or b"").decode("utf-8-sig")
             reader = _csv.reader(_io.StringIO(text, newline=""))
             header = next(reader, [])
             for h in header:
@@ -1220,7 +1281,10 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             "executed_at": executed_at,
             "source": payload.source,
         }
-        store.save_operation(user_id, operation)
+        try:
+            store.save_operation(user_id, operation)
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         return {
             "saved": True,
             "operation_id": operation["operation_id"],
@@ -1268,6 +1332,8 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
         if not store.authorize(user_id, ref, write=True):
             raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        _enforce_rate_limit(llm_limiter, f"llm:{user_id}",
+                            "Trop de requêtes IA en peu de temps; patiente quelques secondes.")
         try:
             gateway = (gateway_factory() if gateway_factory else
                        ProviderGateway(GatewayConfig.from_env()))
@@ -1359,8 +1425,10 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
                        cell_id: str, payload: CellInterpretInput,
                        user_id: str = Depends(current_user)):
         ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
-        if not store.authorize(user_id, ref):
-            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        _enforce_rate_limit(llm_limiter, f"llm:{user_id}",
+                            "Trop de requêtes IA en peu de temps; patiente quelques secondes.")
         try:
             gateway = (gateway_factory() if gateway_factory else
                        ProviderGateway(GatewayConfig.from_env()))
@@ -1412,6 +1480,8 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
                 project_id, dataset_id, version_id,
                 [block.model_dump() for block in payload.blocks],
             )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"saved": True, "blocks": saved}
@@ -1448,6 +1518,8 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
                 input_fingerprint=payload.input_fingerprint,
                 summary=payload.summary,
             )
+        except PermissionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"cell": cell}
@@ -1484,7 +1556,15 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
         if not store.authorize(user_id, ref, write=True):
             raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
-        return {"deleted": store.remove_cell_dependency(payload.upstream_cell_id, payload.downstream_cell_id)}
+        return {
+            "deleted": store.remove_cell_dependency(
+                payload.upstream_cell_id,
+                payload.downstream_cell_id,
+                project_id=project_id,
+                dataset_id=dataset_id,
+                version_id=version_id,
+            )
+        }
 
     @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/cells/reproducibility-plan")
     def get_reproducibility_plan(project_id: str, dataset_id: str, version_id: str,
@@ -1630,9 +1710,9 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             op = store.get_operation(payload.source_operation_id)
             if op and op.get("ref") == ref.model_dump():
                 has_valid_op = op.get("status") == "succeeded"
-        # Enforce evidence grounding: never accept "verified" with zero verified sources
-        if computed_status == "verified" and not (has_valid_cell or has_valid_op):
-            computed_status = "needs_review" if payload.evidence else "unsupported"
+        # Enforce evidence grounding: "verified" requires a succeeded execution in this exact version
+        if computed_status == "verified" and not has_valid_op:
+            computed_status = "needs_review" if (has_valid_cell or payload.evidence) else "unsupported"
         claim = store.create_claim(
             project_id, dataset_id, version_id,
             statement=payload.statement,
@@ -1654,6 +1734,14 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         existing = store.get_claim(claim_id)
         if not existing or existing["project_id"] != project_id or existing["dataset_id"] != dataset_id or existing["version_id"] != version_id:
             raise HTTPException(status_code=404, detail="Conclusion introuvable pour cette version de dataset.")
+        if payload.status == "verified":
+            op_id = existing.get("source_operation_id")
+            op = store.get_operation(op_id) if op_id else None
+            if not op or op.get("ref") != ref.model_dump() or op.get("status") != "succeeded":
+                raise HTTPException(
+                    status_code=400,
+                    detail="Impossible de marquer cette conclusion comme vérifiée sans exécution réussie liée.",
+                )
         updated = store.update_claim_status(claim_id, payload.status)
         return {"claim": updated}
 
@@ -1809,6 +1897,8 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         ref = payload.ref
         if not store.authorize(user_id, ref, write=True):
             raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        _enforce_rate_limit(llm_limiter, f"llm:{user_id}",
+                            "Trop de requêtes IA en peu de temps; patiente quelques secondes.")
         key = (user_id, ref.project_id, ref.dataset_id, ref.version_id)
         async with connection_lock:
             connection = connections.get(key)
@@ -1844,7 +1934,10 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             return await connection["broker"].execute(request)
 
         async def inspect_cached(request):
-            if request.ref == ref:
+            allow_samples = os.getenv("DATACOACH_ALLOW_LLM_SAMPLES", "false").casefold() == "true"
+            if not allow_samples and (request.include_samples or request.sample_limit):
+                request = InspectRequest(ref=request.ref, include_samples=False, sample_limit=0)
+            if request.ref == ref and not request.include_samples:
                 return inspection
             return await cached_inspection(request, user_id)
 
@@ -1854,7 +1947,18 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             except Exception:
                 pass
 
-        capabilities = CapabilitySet(ref, inspect_cached, execute)
+        async def plan_charts_tool(arguments):
+            from ..agent.chart_advisor import advise_charts_for_dataset
+            return await asyncio.to_thread(
+                advise_charts_for_dataset,
+                store,
+                ref,
+                target_column=arguments.get("target_column") or None,
+                question=arguments.get("question") or payload.question,
+                max_charts=int(arguments.get("max_charts") or 5),
+            )
+
+        capabilities = CapabilitySet(ref, inspect_cached, execute, plan_charts=plan_charts_tool)
         response = await Orchestrator(gateway, capabilities, memory).run(
             payload.question, inspection, on_event=emit_agent_step)
         store.save(memory)

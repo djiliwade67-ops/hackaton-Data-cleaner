@@ -91,15 +91,16 @@ class TestJsonlParser(unittest.TestCase):
             json.dumps({"produit": "Clavier", "quantite": 3}),
             json.dumps({"produit": "Souris", "quantite": 5}),
         ]).encode("utf-8")
-        result = canonicalize_jsonl(raw, max_rows=100)
-        self.assertEqual(result.row_count, 2)
-        self.assertIn("produit", result.columns)
-        self.assertIn("quantite", result.columns)
+        columns, canonical, row_count = canonicalize_jsonl(raw)
+        self.assertEqual(row_count, 2)
+        self.assertIn("produit", columns)
+        self.assertIn("quantite", columns)
+        self.assertIn(b"Clavier", canonical)
 
     def test_invalid_jsonl_line_raises_french_error(self) -> None:
         raw = b'{"ok": 1}\n{not valid json}\n'
         with self.assertRaises(ValueError) as ctx:
-            canonicalize_jsonl(raw, max_rows=100)
+            canonicalize_jsonl(raw)
         self.assertIn("ligne 2", str(ctx.exception).lower())
 
 

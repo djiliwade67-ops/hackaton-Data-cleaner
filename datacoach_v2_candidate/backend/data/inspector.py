@@ -29,10 +29,15 @@ NULLS = {"", "na", "n/a", "null", "none", "nan"}
 def canonicalize_csv(raw: bytes, delimiter_hint: str | None = None):
     if not raw or len(raw) > MAX_UPLOAD_BYTES:
         raise ValueError("Le CSV est vide ou dépasse 50 Mo.")
-    try:
-        text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError("Le fichier doit être encodé en UTF-8.") from exc
+    text = None
+    for encoding in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
+        try:
+            text = raw.decode(encoding)
+            break
+        except UnicodeDecodeError:
+            continue
+    if text is None:
+        raise ValueError("Le fichier n’a pas pu être décodé (encodage non reconnu).")
     if "\x00" in text:
         raise ValueError("Le fichier contient un octet NUL interdit.")
     if delimiter_hint == "\t":
@@ -102,10 +107,27 @@ def inferred_type(values: list[str]):
 
 
 def parse_number(value: str):
-    normalized = value.strip().replace(" ", "").replace(",", ".")
+    normalized = value.strip().replace(" ", "").replace("\u00a0", "").replace("\u202f", "")
     if not normalized:
         raise ValueError("empty number")
-    return float(normalized)
+    if "," in normalized and "." in normalized:
+        if normalized.rfind(",") > normalized.rfind("."):
+            # Format européen/FR : 1.234,56
+            normalized = normalized.replace(".", "").replace(",", ".")
+        else:
+            # Format US/UK : 1,234.56
+            normalized = normalized.replace(",", "")
+    elif "," in normalized:
+        if re.fullmatch(r"[-+]?\d{1,3}(?:,\d{3})+", normalized):
+            normalized = normalized.replace(",", "")
+        else:
+            normalized = normalized.replace(",", ".")
+    elif re.fullmatch(r"[-+]?\d{1,3}(?:\.\d{3}){2,}", normalized):
+        normalized = normalized.replace(".", "")
+    number = float(normalized)
+    if not math.isfinite(number):
+        raise ValueError("non-finite number")
+    return number
 
 
 def quantile(sorted_values: list[float], fraction: float):
@@ -230,7 +252,12 @@ class DatasetInspector:
             for key in headers:
                 type_probe[key].append(row.get(key) or "")
         types = {name: inferred_type(cells) for name, cells in type_probe.items()}
-        date_candidates = {name for name in headers if is_date_column(name) or types[name] == "datetime"}
+        date_candidates = set()
+        for name in headers:
+            if types[name] == "datetime":
+                date_candidates.add(name)
+            elif is_date_column(name) and types[name] not in {"integer", "number", "boolean"}:
+                date_candidates.add(name)
         numeric_candidates = {name for name in headers if types[name] in {"integer", "number"}
                               and semantic_role(name, types[name]) != "identifier"
                               and name not in date_candidates}

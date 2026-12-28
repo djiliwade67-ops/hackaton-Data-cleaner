@@ -3,7 +3,8 @@
  * Relie les 11 écrans du design Stitch au backend réel via workspace.js / api_client.js.
  * Aucune donnée fictive : tout provient de SQLite, du profilage et des exécutions locales.
  */
-import { buildStandaloneReportHtml } from "./utils/report_export.js?v=20261225-st13";
+import { buildStandaloneReportHtml } from "./utils/report_export.js?v=20261228-sec1";
+import { safeMatplotlibSvg } from "../visualization/chart_renderer.js?v=20261228-sec1";
 
 const $ = (id) => document.getElementById(id);
 const root = $("dc-v3");
@@ -2906,7 +2907,11 @@ function renderNotebookView() {
     } else if (block.block_type === "python_chart") {
       const canvas = el("div", { class: "st-nb-chart-canvas" });
       if (block.payload?.svg) {
-        canvas.innerHTML = block.payload.svg;
+        try {
+          canvas.append(safeMatplotlibSvg(block.payload.svg));
+        } catch {
+          canvas.textContent = "Graphique SVG invalide ou bloqué par la politique de sécurité.";
+        }
       } else {
         canvas.textContent = "Cliquez sur ▶ Exécuter pour générer le graphique localement.";
       }

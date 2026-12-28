@@ -37,6 +37,8 @@ class AgentResponse:
 def _describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
     if name == "inspect_dataset":
         return "Inspection du schéma et du profil du dataset"
+    if name == "plan_charts":
+        return "Diagnostic statistique et sélection des graphiques pertinents"
     if name == "execute_analysis":
         lang = str(arguments.get("language") or "python").lower()
         code = str(arguments.get("code") or "")

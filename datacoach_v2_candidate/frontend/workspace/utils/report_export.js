@@ -9,6 +9,77 @@ function esc(value) {
   ));
 }
 
+const CLEANING_KIND_LABELS = {
+  trim_text: "Retrait espaces",
+  remove_exact_duplicates: "Suppression doublons",
+  remove_column_duplicates: "Dédoublonnage par colonnes",
+  fill_missing_values: "Imputation valeurs manquantes",
+  drop_missing_rows: "Suppression lignes incomplètes",
+  normalize_case: "Normalisation de casse",
+  drop_columns: "Suppression colonnes",
+  clip_outliers_iqr: "Écrêtage valeurs aberrantes (IQR)",
+};
+
+const SAFE_EXPORT_SVG_TAGS = new Set([
+  "svg", "g", "defs", "clippath", "path", "rect", "circle", "ellipse", "line",
+  "polyline", "polygon", "text", "tspan", "title", "desc", "use", "style",
+  "lineargradient", "radialgradient", "stop",
+]);
+const SAFE_EXPORT_SVG_ATTRS = new Set([
+  "xmlns", "width", "height", "viewbox", "preserveaspectratio", "id", "class",
+  "transform", "d", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry",
+  "points", "offset", "fill", "fill-opacity", "fill-rule", "clip-rule", "stroke",
+  "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray",
+  "stroke-opacity", "stroke-miterlimit", "opacity", "clip-path", "font-family",
+  "font-size", "font-weight", "font-style", "text-anchor", "dominant-baseline",
+  "shape-rendering", "stop-color", "stop-opacity", "style", "href", "type",
+]);
+
+function sanitizeExportSvg(raw) {
+  const source = String(raw ?? "").trim();
+  if (!source || source.length > 1_200_000) return "";
+  if (typeof globalThis.DOMParser === "function") {
+    try {
+      const parsed = new globalThis.DOMParser().parseFromString(source, "image/svg+xml");
+      const root = parsed.documentElement;
+      if (!root || root.localName !== "svg" || parsed.querySelector("parsererror")) return "";
+      const walk = (node) => {
+        if (node.nodeType === 3) return esc(node.textContent || "");
+        if (node.nodeType !== 1) return "";
+        const tag = String(node.localName || "").toLowerCase();
+        if (!SAFE_EXPORT_SVG_TAGS.has(tag)) return "";
+        if (tag === "style") {
+          const css = String(node.textContent || "");
+          if (/url\s*\(|@import|@font-face|expression\s*\(|javascript\s*:|[<>]/i.test(css)) return "";
+          return `<style type="text/css">${css.slice(0, 8000)}</style>`;
+        }
+        const attrs = [];
+        for (const attr of node.attributes || []) {
+          const name = String(attr.localName || "").toLowerCase();
+          const val = String(attr.value || "");
+          if (!SAFE_EXPORT_SVG_ATTRS.has(name) || name.startsWith("on")) continue;
+          if (/[<>]|javascript\s*:|vbscript\s*:|data\s*:/i.test(val)) continue;
+          if (name === "href" && !/^#[\w.-]+$/.test(val)) continue;
+          if (name === "clip-path" && !/^url\(#[\w.-]+\)$/.test(val)) continue;
+          if (name === "fill" && /^url\(/i.test(val) && !/^url\(#[\w.-]+\)$/.test(val)) continue;
+          if (name === "style" && /url\s*\(|@import|expression\s*\(/i.test(val)) continue;
+          attrs.push(`${attr.localName}="${esc(val)}"`);
+        }
+        const inner = Array.from(node.childNodes || []).map(walk).join("");
+        return `<${node.localName}${attrs.length ? ` ${attrs.join(" ")}` : ""}>${inner}</${node.localName}>`;
+      };
+      return walk(root);
+    } catch {
+      return "";
+    }
+  }
+  // Environnement sans DOMParser (ex. Node) : vérification conservatrice stricte
+  if (!/^<svg[\s>]/i.test(source) || !/<\/svg>\s*$/i.test(source)) return "";
+  if (/<\s*(script|foreignobject|iframe|object|embed|link|meta|animate|set)\b/i.test(source)) return "";
+  if (/\son[a-z]+\s*=|javascript\s*:|vbscript\s*:|data\s*:/i.test(source)) return "";
+  return source;
+}
+
 export function buildStandaloneReportHtml({
   title = "Rapport d’analyse DataCoach",
   projectName = "",
@@ -32,11 +103,15 @@ export function buildStandaloneReportHtml({
       <strong>${esc(k.value)}</strong>
     </div>`).join("");
 
-  const chartsHtml = chartSvgs.map((item) => `
+  const chartsHtml = chartSvgs.map((item) => {
+    const safeSvg = sanitizeExportSvg(item.svg);
+    if (!safeSvg) return "";
+    return `
     <figure class="chart">
-      ${item.svg}
+      ${safeSvg}
       ${item.caption ? `<figcaption>${esc(item.caption)}</figcaption>` : ""}
-    </figure>`).join("");
+    </figure>`;
+  }).join("");
 
   const warningsHtml = warnings.length
     ? `<ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`
@@ -50,7 +125,7 @@ export function buildStandaloneReportHtml({
           <tbody>
             ${cleaningOperations.map((op) => `
               <tr>
-                <td><strong>${esc(op.kind === "trim_text" ? "Retrait espaces" : "Suppression doublons")}</strong></td>
+                <td><strong>${esc(CLEANING_KIND_LABELS[op.kind] || op.kind || "Opération")}</strong></td>
                 <td class="mono">${esc(op.rows_before ?? "—")} lignes</td>
                 <td class="mono">${esc(op.rows_after ?? "—")} lignes</td>
                 <td>${esc(op.detail || op.reason || "—")}</td>

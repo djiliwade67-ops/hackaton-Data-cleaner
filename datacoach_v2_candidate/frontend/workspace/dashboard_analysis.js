@@ -1,4 +1,6 @@
-const MONEY_HINT = /amount|montant|revenue|sales|chiffre|turnover|cost|cout|profit|budget|depense|expense|income|revenu/i;
+const MONEY_HINT = /amount|montant|revenue|sales|chiffre|turnover|cost|cout|profit|budget|depense|expense|income|revenu|price|prix|loyer|rent|salary|salaire|valeur|valuation|worth|fare|tarif/i;
+const MEDIAN_HINT = /price|prix|loyer|rent|salary|salaire|valeur|valuation|worth|income|revenu|fare|tarif/i;
+const GEO_CAT_HINT = /state|etat|état|ville|town|city|region|région|country|pays|district|quartier|neighborhood|zone|canal|channel/i;
 const ID_HINT = /^(id|uuid|code|reference|ref|index|row_?id|pk)(_|$)/i;
 const ADDITIVE_HINT = /amount|montant|revenue|sales|chiffre|turnover|qty|quantit|count|nombre|nb_|volume|units|unites|cost|cout|profit|budget|depense|expense|income|revenu|total|sum|somme|population|pop/i;
 const INTENSIVE_HINT = /length|longueur|width|largeur|height|hauteur|depth|profondeur|weight|poids|mass|masse|size|taille|sepal|petal|age|score|rating|note|grade|temp|temperature|rate|taux|ratio|pct|percent|pourcent|speed|vitesse|distance|duration|duree|unit_?price|prix_?unitaire|lat(itude)?|lon(g|gitude)?|lng|bmi|imc|ph|density|densite/i;
@@ -13,6 +15,16 @@ function isAdditiveMeasure(name) {
   const s = String(name || "");
   if (INTENSIVE_HINT.test(s)) return false;
   return ADDITIVE_HINT.test(s);
+}
+
+function isMedianMeasure(name) {
+  return MEDIAN_HINT.test(String(name || ""));
+}
+
+function defaultAggForMeasure(name) {
+  if (!name) return "count";
+  if (isMedianMeasure(name)) return "median";
+  return isAdditiveMeasure(name) ? "sum" : "mean";
 }
 
 export function inferDashboardColumns(inspection) {
@@ -144,18 +156,20 @@ export function createDashboardConfig(inspection) {
   }
 
   const preferred = columns.groups.find((column) => /canal|channel/i.test(column.name))
-    || columns.groups.find((column) => /region|région|country|pays/i.test(column.name))
+    || columns.groups.find((column) => /region|région|country|pays|state|etat|état|ville|town|city/i.test(column.name))
     || columns.groups.find((column) => !columns.time.includes(column))
     || columns.time[0] || null;
   const group = preferred;
   const distinct = group ? Number(columns.profile[group.name]?.distinct_count ?? 0) : 0;
   const isTime = Boolean(group && columns.time.includes(group));
-  const additive = columns.measure ? isAdditiveMeasure(columns.measure.name) : false;
+  const measureName = columns.measure?.name || "";
+  const defaultAgg = defaultAggForMeasure(measureName);
+  const additive = defaultAgg === "sum";
 
   if (isTime) {
     return {
-      metricKey: columns.measure ? `${additive ? "sum" : "mean"}:${columns.measure.name}` : "count:__rows__",
-      metricColumn: columns.measure?.name || "",
+      metricKey: columns.measure ? `${defaultAgg}:${measureName}` : "count:__rows__",
+      metricColumn: measureName,
       groupColumn: group?.name || "",
       chartType: "line",
       filters: [],
@@ -164,7 +178,7 @@ export function createDashboardConfig(inspection) {
   }
 
   // Mesures intensives / physiques (ex. Iris) : nuage de points coloré par catégorie
-  if (!additive && columns.meaningfulNumeric.length >= 2 && group && distinct >= 2 && distinct <= 6) {
+  if (!additive && !isMedianMeasure(measureName) && columns.meaningfulNumeric.length >= 2 && group && distinct >= 2 && distinct <= 6) {
     const pair = pickScatterPair(columns.meaningfulNumeric, columns.measure?.name);
     if (pair.x && pair.y) {
       return {
@@ -183,8 +197,8 @@ export function createDashboardConfig(inspection) {
   const chartType = (additive && distinct >= 2 && distinct <= 5) ? "donut"
     : (distinct >= 6 ? "hbar" : "bar");
   return {
-    metricKey: columns.measure ? `${additive ? "sum" : "mean"}:${columns.measure.name}` : "count:__rows__",
-    metricColumn: columns.measure?.name || "",
+    metricKey: columns.measure ? `${defaultAgg}:${measureName}` : "count:__rows__",
+    metricColumn: measureName,
     groupColumn: group?.name || "",
     chartType,
     filters: [],
@@ -197,15 +211,37 @@ function metricLabel(column, aggregation = "sum") {
   if (!column) return "Nombre de lignes";
   if (aggregation === "count") return "Nombre de lignes";
   if (aggregation === "distinct") return `Valeurs distinctes · ${column.name}`;
+  if (aggregation === "median") return `Médiane · ${column.name}`;
   if (aggregation === "mean") return `Moyenne · ${column.name}`;
   return MONEY_HINT.test(column.name) ? "Chiffre d’affaires" : `Total · ${column.name}`;
 }
 function unitFor() { return ""; }
 
+function pyFmtHelper(index) {
+  return [
+    `def dc_fmt_${index}(v, pos=None):`,
+    `    if pd.isna(v):`,
+    `        return ""`,
+    `    val = float(v)`,
+    `    if not np.isfinite(val):`,
+    `        return ""`,
+    `    av = abs(val)`,
+    `    if av >= 1_000_000_000:`,
+    `        return f"{val / 1_000_000_000:.2f} Md".replace(".00 ", " ")`,
+    `    if av >= 1_000_000:`,
+    `        return f"{val / 1_000_000:.1f} M".replace(".0 ", " ")`,
+    `    if av >= 10_000:`,
+    `        return f"{val / 1_000:.0f} k"`,
+    `    if av >= 100:`,
+    `        return f"{val:,.0f}".replace(",", " ")`,
+    `    return f"{val:,.2f}".replace(".00", "")`,
+  ].join("\n");
+}
+
 function chartBlock(config, metricColumn, index, metricKey) {
   const group = config.groupColumn;
   const type = config.chartType || "bar";
-  const aggregation = String(metricKey || "").split(":", 1)[0] || (metricColumn && !isAdditiveMeasure(metricColumn) ? "mean" : "sum");
+  const aggregation = String(metricKey || "").split(":", 1)[0] || defaultAggForMeasure(metricColumn);
   const yLabel = type === "scatter" ? (metricColumn || "Y") : (metricColumn ? metricLabel({ name: metricColumn }, aggregation) : "Nombre de lignes");
   const xLabel = type === "scatter" ? (config.xColumn || metricColumn || "X") : (group || metricColumn || "Catégorie");
   const title = config.title || (type === "histogram" ? `Distribution · ${metricColumn || "lignes"}` :
@@ -268,23 +304,27 @@ function chartBlock(config, metricColumn, index, metricKey) {
     ].join("\n");
   }
 
-  // 1. Distribution enrichie : Histogramme + KDE + Moyenne + Médiane + stats
+  // 1. Distribution enrichie : Histogramme + KDE + Moyenne + Médiane + détection de plafonnement
   if (type === "histogram" && metricColumn) {
     return [
       `# Graphique ${index + 1} : Distribution statistique (Seaborn / Matplotlib)`,
+      pyFmtHelper(index),
       `values_${index} = pd.to_numeric(df[${py(metricColumn)}], errors="coerce").dropna()`,
-      `fig_${index}, ax_${index} = plt.subplots(figsize=(7.6, 4.1))`,
+      `fig_${index}, ax_${index} = plt.subplots(figsize=(7.6, 4.3))`,
       `if len(values_${index}):`,
       `    mean_v_${index} = float(values_${index}.mean())`,
       `    med_v_${index} = float(values_${index}.median())`,
-      `    std_v_${index} = float(values_${index}.std()) if len(values_${index}) > 1 else 0.0`,
+      `    max_v_${index} = float(values_${index}.max())`,
+      `    clip_pct_${index} = float((values_${index} == max_v_${index}).mean() * 100.0)`,
+      `    clip_note_${index} = f" · ⚠ {clip_pct_${index}:.1f}% plafonnées au max" if (len(values_${index}) >= 50 and clip_pct_${index} >= 1.5) else ""`,
       `    sns.histplot(values_${index}, bins=min(22, max(6, int(values_${index}.nunique()))), kde=bool(values_${index}.nunique() > 2), color="#5b46e8", alpha=0.45, edgecolor="white", ax=ax_${index})`,
-      `    ax_${index}.axvline(mean_v_${index}, color="#dc2626", linestyle="--", linewidth=1.9, label=f"Moyenne : {mean_v_${index}:,.2f}")`,
-      `    ax_${index}.axvline(med_v_${index}, color="#0ea5e9", linestyle="-", linewidth=1.9, label=f"Médiane : {med_v_${index}:,.2f}")`,
-      `    ax_${index}.legend(frameon=False, fontsize=9)`,
+      `    ax_${index}.axvline(mean_v_${index}, color="#dc2626", linestyle="--", linewidth=1.9, label=f"Moyenne : {dc_fmt_${index}(mean_v_${index})}")`,
+      `    ax_${index}.axvline(med_v_${index}, color="#0ea5e9", linestyle="-", linewidth=1.9, label=f"Médiane : {dc_fmt_${index}(med_v_${index})}")`,
+      `    ax_${index}.xaxis.set_major_formatter(dc_fmt_${index})`,
+      `    ax_${index}.legend(frameon=False, fontsize=9, loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2)`,
       `    ax_${index}.set_xlabel(${py(metricColumn)}, fontsize=10)`,
       `    ax_${index}.set_ylabel("Fréquence", fontsize=10)`,
-      `    ax_${index}.set_title(${py(title)} + f"  (n={len(values_${index}):,}, σ={std_v_${index}:,.2f})", fontweight="bold", fontsize=11.5, pad=12)`,
+      `    ax_${index}.set_title(${py(title)} + f"  (n={len(values_${index}):,}{clip_note_${index}})", fontweight="bold", fontsize=11, pad=26)`,
       `else:`,
       `    ax_${index}.text(0.5, 0.5, "Aucune valeur numérique exploitable", ha="center", va="center")`,
       `    ax_${index}.set_title(${py(title)}, fontweight="bold", pad=10)`,
@@ -343,14 +383,17 @@ function chartBlock(config, metricColumn, index, metricKey) {
   if (type === "boxplot" && metricColumn && group) {
     return [
       `# Graphique ${index + 1} : Dispersion par catégorie (Boxplot Seaborn)`,
+      pyFmtHelper(index),
       `box_df_${index} = df[[${py(group)}, ${py(metricColumn)}]].copy()`,
       `box_df_${index}[${py(metricColumn)}] = pd.to_numeric(box_df_${index}[${py(metricColumn)}], errors="coerce")`,
       `box_df_${index} = box_df_${index}.dropna()`,
       `top_cats_${index} = box_df_${index}[${py(group)}].astype(str).value_counts().head(8).index.tolist()`,
       `box_df_${index} = box_df_${index}[box_df_${index}[${py(group)}].astype(str).isin(top_cats_${index})]`,
+      `order_${index} = box_df_${index}.groupby(${py(group)})[${py(metricColumn)}].median().sort_values(ascending=False).index.tolist()`,
       `fig_${index}, ax_${index} = plt.subplots(figsize=(7.6, 4.2))`,
       `if len(box_df_${index}):`,
-      `    sns.boxplot(data=box_df_${index}, x=${py(group)}, y=${py(metricColumn)}, palette=${PALETTE_EXPR}, showfliers=True, ax=ax_${index})`,
+      `    sns.boxplot(data=box_df_${index}, x=${py(group)}, y=${py(metricColumn)}, order=order_${index}, palette=${PALETTE_EXPR}, showfliers=True, ax=ax_${index})`,
+      `    ax_${index}.yaxis.set_major_formatter(dc_fmt_${index})`,
       `    ax_${index}.tick_params(axis="x", rotation=22)`,
       `    ax_${index}.set_xlabel(${py(group)}, fontsize=10)`,
       `    ax_${index}.set_ylabel(${py(metricColumn)}, fontsize=10)`,
@@ -389,14 +432,17 @@ function chartBlock(config, metricColumn, index, metricKey) {
   if (type === "violin" && metricColumn && group) {
     return [
       `# Graphique ${index + 1} : Densité par catégorie (Violinplot Seaborn)`,
+      pyFmtHelper(index),
       `vio_df_${index} = df[[${py(group)}, ${py(metricColumn)}]].copy()`,
       `vio_df_${index}[${py(metricColumn)}] = pd.to_numeric(vio_df_${index}[${py(metricColumn)}], errors="coerce")`,
       `vio_df_${index} = vio_df_${index}.dropna()`,
       `top_v_${index} = vio_df_${index}[${py(group)}].astype(str).value_counts().head(6).index.tolist()`,
       `vio_df_${index} = vio_df_${index}[vio_df_${index}[${py(group)}].astype(str).isin(top_v_${index})]`,
+      `order_v_${index} = vio_df_${index}.groupby(${py(group)})[${py(metricColumn)}].median().sort_values(ascending=False).index.tolist()`,
       `fig_${index}, ax_${index} = plt.subplots(figsize=(7.6, 4.2))`,
       `if len(vio_df_${index}) >= 6 and vio_df_${index}[${py(group)}].nunique() >= 2:`,
-      `    sns.violinplot(data=vio_df_${index}, x=${py(group)}, y=${py(metricColumn)}, palette=${PALETTE_EXPR}, inner="quartile", cut=0, ax=ax_${index})`,
+      `    sns.violinplot(data=vio_df_${index}, x=${py(group)}, y=${py(metricColumn)}, order=order_v_${index}, palette=${PALETTE_EXPR}, inner="quartile", cut=0, ax=ax_${index})`,
+      `    ax_${index}.yaxis.set_major_formatter(dc_fmt_${index})`,
       `    ax_${index}.tick_params(axis="x", rotation=18)`,
       `    ax_${index}.set_xlabel(${py(group)}, fontsize=10)`,
       `    ax_${index}.set_ylabel(${py(metricColumn)}, fontsize=10)`,
@@ -465,6 +511,7 @@ function chartBlock(config, metricColumn, index, metricKey) {
   let grouped;
   if (aggregation === "count" || !metricColumn) grouped = `${grouping}.size().reset_index(name="value")`;
   else if (aggregation === "distinct") grouped = `${grouping}[${py(metricColumn)}].nunique().reset_index(name="value")`;
+  else if (aggregation === "median") grouped = `${grouping}[${py(metricColumn)}].median().reset_index(name="value")`;
   else if (aggregation === "mean") grouped = `${grouping}[${py(metricColumn)}].mean().reset_index(name="value")`;
   else grouped = `${grouping}[${py(metricColumn)}].sum().reset_index(name="value")`;
 
@@ -472,14 +519,20 @@ function chartBlock(config, metricColumn, index, metricKey) {
     ? `grouped_${index} = grouped_${index}.sort_values(${py(group)}).tail(28)`
     : `grouped_${index} = grouped_${index}.sort_values("value", ascending=False).head(10)`;
 
+  const refLabel = aggregation === "median" ? "Médiane globale" : (aggregation === "mean" ? "Moyenne globale" : "Moyenne");
+  const refCalcLine = (metricColumn && (aggregation === "median" || aggregation === "mean"))
+    ? `ref_src_${index} = pd.to_numeric(df[${py(metricColumn)}], errors="coerce").dropna()\nref_val_${index} = float(ref_src_${index}.${aggregation === "median" ? "median" : "mean"}()) if len(ref_src_${index}) else 0.0`
+    : `ref_val_${index} = float(grouped_${index}["value"].mean()) if len(grouped_${index}) else 0.0`;
+
   const base = [
     `# Graphique ${index + 1} : ${type} enrichi (Seaborn / Matplotlib)`,
+    pyFmtHelper(index),
     `grouped_${index} = ${grouped}`,
     `grouped_${index}[${py(group)}] = grouped_${index}[${py(group)}].fillna("(vide)").astype(str)`,
     `grouped_${index}["value"] = pd.to_numeric(grouped_${index}["value"], errors="coerce").fillna(0.0)`,
     sort,
     `total_v_${index} = float(grouped_${index}["value"].sum()) or 1.0`,
-    `mean_grp_${index} = float(grouped_${index}["value"].mean()) if len(grouped_${index}) else 0.0`,
+    refCalcLine,
     `fig_${index}, ax_${index} = plt.subplots(figsize=(7.6, 4.2))`,
   ];
 
@@ -496,7 +549,8 @@ function chartBlock(config, metricColumn, index, metricKey) {
       `        ax_${index}.plot(seq_x_${index}, ma_${index}, linestyle="--", linewidth=1.8, color="#0ea5e9", label="Tendance (MM3)")`,
       `    peak_i_${index} = max(range(len(seq_y_${index})), key=lambda k: seq_y_${index}[k])`,
       `    ax_${index}.scatter([peak_i_${index}], [seq_y_${index}[peak_i_${index}]], color="#dc2626", s=60, zorder=5)`,
-      `    ax_${index}.text(peak_i_${index}, seq_y_${index}[peak_i_${index}], f"  Pic : {seq_y_${index}[peak_i_${index}]:,.0f}", fontsize=8.5, fontweight="bold", color="#dc2626", va="bottom")`,
+      `    ax_${index}.text(peak_i_${index}, seq_y_${index}[peak_i_${index}], f"  Pic : {dc_fmt_${index}(seq_y_${index}[peak_i_${index}])}", fontsize=8.5, fontweight="bold", color="#dc2626", va="bottom")`,
+      `    ax_${index}.yaxis.set_major_formatter(dc_fmt_${index})`,
       `    step_${index} = max(1, len(seq_x_${index}) // 8)`,
       `    ax_${index}.set_xticks(seq_x_${index}[::step_${index}])`,
       `    ax_${index}.set_xticklabels([seq_lbl_${index}[k] for k in seq_x_${index}[::step_${index}]], rotation=28, ha="right", fontsize=9)`,
@@ -521,37 +575,39 @@ function chartBlock(config, metricColumn, index, metricKey) {
       `    ax_${index}.text(0.5, 0.5, "Aucune valeur positive", ha="center", va="center")`,
     );
   } else if (type === "hbar") {
-    const fmt = aggregation === "mean" ? `,.2f` : `,.0f`;
-    const labelExpr = aggregation === "mean"
-      ? `f" {val_${index}:${fmt}}"`
-      : `f" {val_${index}:${fmt}} ({pct_${index}:.1f}%)"`;
+    const isCentral = aggregation === "mean" || aggregation === "median";
+    const labelExpr = isCentral
+      ? `f" {dc_fmt_${index}(val_${index})}"`
+      : `f" {dc_fmt_${index}(val_${index})} ({pct_${index}:.1f}%)"`;
     base.push(
       `if len(grouped_${index}):`,
       `    sns.barplot(data=grouped_${index}, y=${py(group)}, x="value", palette=${PALETTE_EXPR}, ax=ax_${index})`,
-      `    ax_${index}.axvline(mean_grp_${index}, color="#dc2626", linestyle="--", linewidth=1.4, label=f"Moyenne : {mean_grp_${index}:${fmt}}")`,
+      `    ax_${index}.axvline(ref_val_${index}, color="#dc2626", linestyle="--", linewidth=1.5, label=f"${refLabel} : {dc_fmt_${index}(ref_val_${index})}")`,
+      `    ax_${index}.xaxis.set_major_formatter(dc_fmt_${index})`,
       `    for pos_${index}, val_${index} in enumerate(grouped_${index}["value"].tolist()):`,
       `        pct_${index} = 100.0 * val_${index} / total_v_${index}`,
       `        ax_${index}.text(val_${index}, pos_${index}, ${labelExpr}, va="center", fontsize=8.5, color="#334155")`,
-      `    ax_${index}.legend(frameon=False, fontsize=8.5)`,
+      `    ax_${index}.legend(frameon=False, fontsize=8.5, loc="lower right")`,
       `    ax_${index}.set_xlabel(${py(yLabel)}, fontsize=10)`,
       `    ax_${index}.set_ylabel(${py(xLabel)}, fontsize=10)`,
       `else:`,
       `    ax_${index}.text(0.5, 0.5, "Aucune donnée", ha="center", va="center")`,
     );
   } else {
-    const fmt = aggregation === "mean" ? `,.2f` : `,.0f`;
-    const hLabelExpr = aggregation === "mean"
-      ? `f" {val_${index}:${fmt}}"`
-      : `f" {val_${index}:${fmt}} ({pct_${index}:.1f}%)"`;
-    const vLabelExpr = aggregation === "mean"
-      ? `f"{val_${index}:${fmt}}"`
-      : `f"{val_${index}:${fmt}} ({pct_${index}:.1f}%)"`;
+    const isCentral = aggregation === "mean" || aggregation === "median";
+    const hLabelExpr = isCentral
+      ? `f" {dc_fmt_${index}(val_${index})}"`
+      : `f" {dc_fmt_${index}(val_${index})} ({pct_${index}:.1f}%)"`;
+    const vLabelExpr = isCentral
+      ? `f"{dc_fmt_${index}(val_${index})}"`
+      : `f"{dc_fmt_${index}(val_${index})} ({pct_${index}:.1f}%)"`;
     base.push(
       `if len(grouped_${index}):`,
       `    use_h_${index} = len(grouped_${index}) > 5`,
       `    if use_h_${index}:`,
       `        sns.barplot(data=grouped_${index}, y=${py(group)}, x="value", palette=${PALETTE_EXPR}, ax=ax_${index})`,
-      `        ax_${index}.axvline(mean_grp_${index}, color="#dc2626", linestyle="--", linewidth=1.4, label=f"Moyenne : {mean_grp_${index}:${fmt}}")`,
+      `        ax_${index}.axvline(ref_val_${index}, color="#dc2626", linestyle="--", linewidth=1.5, label=f"${refLabel} : {dc_fmt_${index}(ref_val_${index})}")`,
+      `        ax_${index}.xaxis.set_major_formatter(dc_fmt_${index})`,
       `        for pos_${index}, val_${index} in enumerate(grouped_${index}["value"].tolist()):`,
       `            pct_${index} = 100.0 * val_${index} / total_v_${index}`,
       `            ax_${index}.text(val_${index}, pos_${index}, ${hLabelExpr}, va="center", fontsize=8.5, color="#334155")`,
@@ -559,7 +615,8 @@ function chartBlock(config, metricColumn, index, metricKey) {
       `        ax_${index}.set_ylabel(${py(xLabel)}, fontsize=10)`,
       `    else:`,
       `        sns.barplot(data=grouped_${index}, x=${py(group)}, y="value", palette=${PALETTE_EXPR}, ax=ax_${index})`,
-      `        ax_${index}.axhline(mean_grp_${index}, color="#dc2626", linestyle="--", linewidth=1.4, label=f"Moyenne : {mean_grp_${index}:${fmt}}")`,
+      `        ax_${index}.axhline(ref_val_${index}, color="#dc2626", linestyle="--", linewidth=1.5, label=f"${refLabel} : {dc_fmt_${index}(ref_val_${index})}")`,
+      `        ax_${index}.yaxis.set_major_formatter(dc_fmt_${index})`,
       `        for pos_${index}, val_${index} in enumerate(grouped_${index}["value"].tolist()):`,
       `            pct_${index} = 100.0 * val_${index} / total_v_${index}`,
       `            ax_${index}.text(pos_${index}, val_${index}, ${vLabelExpr}, ha="center", va="bottom", fontsize=9, fontweight="bold")`,
@@ -607,9 +664,30 @@ function selectAdaptiveExtraCharts(columns, group, metric, primaryType = "bar") 
     });
   }
 
-  // 3. Densité par catégorie (violinplot) ou distribution (histogram + KDE)
+  // 3. Dimension géographique / métier complémentaire (ex. state, town, city, title) pour les mesures de prix
+  const altGeoCat = metric && isMedianMeasure(metric)
+    ? columns.groups.find((c) => !columns.time.includes(c)
+      && c.name !== group
+      && !GEO_CAT_HINT.test(group || "")
+      && GEO_CAT_HINT.test(c.name))
+      || columns.groups.find((c) => !columns.time.includes(c)
+        && c.name !== group
+        && (columns.profile[c.name]?.distinct_count ?? 0) >= 2
+        && (columns.profile[c.name]?.distinct_count ?? 0) <= 12)
+    : null;
+  if (extras.length < 3 && metric && altGeoCat) {
+    extras.push({
+      groupColumn: altGeoCat.name,
+      chartType: "hbar",
+      title: `Top ${Math.min(10, Number(columns.profile[altGeoCat.name]?.distinct_count ?? 10))} · Médiane ${metric} par ${altGeoCat.name}`,
+    });
+    usedKeys.add(`${altGeoCat.name}:${metric}`);
+  }
+
+  // 4. Densité par catégorie (violinplot) ou distribution (histogram + KDE)
   const lowCardCat = columns.groups.find((c) => !columns.time.includes(c)
     && c.name !== group
+    && !usedKeys.has(`${c.name}:${metric}`)
     && (columns.profile[c.name]?.distinct_count ?? 99) >= 2
     && (columns.profile[c.name]?.distinct_count ?? 99) <= 6)
     || (primaryType === "scatter" && group

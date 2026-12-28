@@ -6,6 +6,7 @@ import math
 import os
 import sqlite3
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -52,8 +53,11 @@ def _open_readonly_sqlite(raw: bytes):
     try:
         with os.fdopen(fd, "wb") as handle:
             handle.write(raw)
-        uri = f"{Path(tmp_path).resolve().as_uri()}?mode=ro"
+        uri = f"{Path(tmp_path).resolve().as_uri()}?mode=ro&immutable=1"
         conn = sqlite3.connect(uri, uri=True, timeout=10.0)
+        conn.execute("PRAGMA trusted_schema=OFF")
+        deadline = time.monotonic() + 10.0
+        conn.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 10_000)
         yield conn
     except sqlite3.Error as exc:
         raise ValueError("Impossible d’ouvrir la base SQLite (fichier corrompu ou chiffré).") from exc
@@ -74,8 +78,8 @@ def list_sqlite_tables(raw: bytes) -> list[str]:
         try:
             cursor = conn.execute(
                 "SELECT name FROM sqlite_master "
-                "WHERE type IN ('table', 'view') AND name NOT LIKE 'sqlite_%' "
-                "ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name COLLATE NOCASE"
+                "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
+                "ORDER BY name COLLATE NOCASE"
             )
             return [str(row[0]) for row in cursor.fetchall()]
         except sqlite3.Error as exc:
