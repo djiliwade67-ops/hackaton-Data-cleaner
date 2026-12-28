@@ -1,0 +1,163 @@
+{"commande_id": "CMD-0000", "date": "06-04-2026", "produit": "Écran", "quantite": "2", "prix_unitaire": "35,00 EUR", "montant": 36.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0001", "date": "06-04-2026", "produit": " clavier ", "region": null, "quantite": 5, "prix_unitaire": 35.0, "montant": 175.0}
+{"commande_id": "CMD-0002", "date": null, "produit": "Casque", "region": "Nord", "quantite": 10000, "prix_unitaire": 18.0, "montant": 180000.0}
+{"commande_id": "CMD-0003", "date": "01/06/2026", "produit": "Souris", "quantite": 1, "prix_unitaire": 18.0, "montant": 18.0}
+{"commande_id": "CMD-0004", "date": "01/06/2026", "produit": "Casque", "region": " nord", "quantite": 1, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0005", "date": "2026/06/02", "produit": "Clavier", "region": "Ouest", "quantite": null, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0006", "date": "31/02/2026", "produit": null, "quantite": 3, "prix_unitaire": -5.0, "montant": -15.0}
+{"commande_id": "CMD-0007", "date": "2026-06-07", "produit": null, "region": "Nord", "quantite": 3, "prix_unitaire": 35.0, "montant": 105.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0008", "date": "2026-06-01", "produit": null, "region": "Ouest", "quantite": 2, "prix_unitaire": 180.0, "montant": 360.0}
+{"commande_id": "CMD-0009", "date": "2026/06/02", "produit": "Clavier", "quantite": 0, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0010", "date": "2026-06-01", "produit": "Casque", "region": "Nord", "quantite": null, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0011", "date": "2026-06-07", "produit": null, "region": "", "quantite": 10000, "prix_unitaire": "35,00 EUR", "montant": 650000.0}
+{"commande_id": "CMD-0012", "date": "2026-06-01", "produit": "Clavier", "quantite": 5, "prix_unitaire": -5.0, "montant": -25.0}
+{"commande_id": "CMD-0013", "date": "2026/06/02", "produit": " clavier ", "region": "Ouest", "quantite": 5, "prix_unitaire": 9999.0, "montant": 49995.0}
+{"commande_id": "CMD-0014", "date": "2026-06-01", "produit": "Casque", "region": "SUD", "quantite": 5, "prix_unitaire": 9999.0, "montant": 49995.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0015", "date": "2026-06-07", "produit": null, "quantite": null, "prix_unitaire": -5.0, "montant": null}
+{"commande_id": "CMD-0016", "date": "01/06/2026", "produit": "Écran", "region": null, "quantite": 0, "prix_unitaire": 65.0, "montant": 0.0}
+{"commande_id": "CMD-0017", "date": "06-04-2026", "produit": "CLAVIER", "region": "", "quantite": 2, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0018", "date": "31/02/2026", "produit": "Casque", "quantite": 5, "prix_unitaire": 35.0, "montant": 175.0}
+{"commande_id": "CMD-0019", "date": "06-04-2026", "produit": null, "region": "Ouest", "quantite": 10000, "prix_unitaire": 35.0, "montant": 350000.0}
+{"commande_id": "CMD-0020", "date": "2026-06-07", "produit": "Clavier", "region": "Ouest", "quantite": "1", "prix_unitaire": 35.0, "montant": 35.0}
+{"commande_id": "CMD-0021", "date": "2026/06/02", "produit": " clavier ", "quantite": 0, "prix_unitaire": 180.0, "montant": 0.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0022", "date": "06-04-2026", "produit": "SOURIS", "region": "Est", "quantite": 0, "prix_unitaire": "35,00 EUR", "montant": 0.0}
+{"commande_id": "CMD-0023", "date": "2026/06/02", "produit": "CLAVIER", "region": " nord", "quantite": null, "prix_unitaire": 35.0, "montant": null}
+{"commande_id": "CMD-0024", "date": "2026/06/02", "produit": "Casque", "quantite": 10000, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0025", "date": "01/06/2026", "produit": "CLAVIER", "region": "", "quantite": "-2", "prix_unitaire": 65.0, "montant": -130.0}
+{"commande_id": "CMD-0026", "date": "2026-06-07", "produit": "Clavier", "region": "Ouest", "quantite": null, "prix_unitaire": 18.0, "montant": null}
+{"commande_id": "CMD-0027", "date": "06-04-2026", "produit": "CLAVIER", "quantite": 2, "prix_unitaire": 35.0, "montant": 70.0}
+{"commande_id": "CMD-0028", "date": "2026-06-01", "produit": "Casque", "region": "Est", "quantite": -2, "prix_unitaire": null, "montant": null, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0029", "date": "2026/06/02", "produit": "Clavier", "region": null, "quantite": null, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0030", "date": null, "produit": "Écran", "quantite": "2", "prix_unitaire": -5.0, "montant": -10.0}
+{"commande_id": "CMD-0031", "date": "2026/06/02", "produit": "Casque", "region": " nord", "quantite": 0, "prix_unitaire": 18.0, "montant": 0.0}
+{"commande_id": "CMD-0032", "date": "06-04-2026", "produit": "Écran", "region": "", "quantite": null, "prix_unitaire": 18.0, "montant": null}
+{"commande_id": "CMD-0033", "date": "2026-06-01", "produit": "Écran", "quantite": 3, "prix_unitaire": "35,00 EUR", "montant": null}
+{"commande_id": "CMD-0034", "date": "01/06/2026", "produit": "CLAVIER", "region": "SUD", "quantite": 10000, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0035", "date": "2026-06-07", "produit": "Clavier", "region": "", "quantite": "3", "prix_unitaire": null, "montant": null, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0036", "date": "2026-06-01", "produit": " clavier ", "quantite": 0, "prix_unitaire": 180.0, "montant": 0.0}
+{"commande_id": "CMD-0037", "date": "2026-06-01", "produit": "Souris", "region": "", "quantite": 8, "prix_unitaire": 35.0, "montant": 280.0}
+{"commande_id": "CMD-0038", "date": "06-04-2026", "produit": "SOURIS", "region": "Ouest", "quantite": 2, "prix_unitaire": 18.0, "montant": 36.0}
+{"commande_id": "CMD-0039", "date": null, "produit": "CLAVIER", "quantite": 2, "prix_unitaire": 9999.0, "montant": 19998.0}
+{"commande_id": "CMD-0040", "date": "01/06/2026", "produit": "Écran", "region": "", "quantite": null, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0041", "date": null, "produit": "Souris", "region": null, "quantite": -2, "prix_unitaire": 35.0, "montant": -70.0}
+{"commande_id": "CMD-0042", "date": "06-04-2026", "produit": null, "quantite": 8, "prix_unitaire": 180.0, "montant": 1440.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0043", "date": "2026-06-01", "produit": "Souris", "region": " nord", "quantite": 10000, "prix_unitaire": 180.0, "montant": 1800000.0}
+{"commande_id": "CMD-0044", "date": "2026-06-01", "produit": "Souris", "region": "", "quantite": 2, "prix_unitaire": "35,00 EUR", "montant": 130.0}
+{"commande_id": "CMD-0045", "date": "2026-06-01", "produit": "Clavier", "quantite": "5", "prix_unitaire": 18.0, "montant": 90.0}
+{"commande_id": "CMD-0046", "date": "2026-06-07", "produit": null, "region": "Nord", "quantite": 2, "prix_unitaire": 18.0, "montant": 36.0}
+{"commande_id": "CMD-0047", "date": "2026/06/02", "produit": "SOURIS", "region": " nord", "quantite": 10000, "prix_unitaire": 35.0, "montant": 350000.0}
+{"commande_id": "CMD-0048", "date": "06-04-2026", "produit": "SOURIS", "quantite": 10000, "prix_unitaire": 35.0, "montant": 350000.0}
+{"commande_id": "CMD-0049", "date": "31/02/2026", "produit": "Souris", "region": "Nord", "quantite": null, "prix_unitaire": 9999.0, "montant": null, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0050", "date": "31/02/2026", "produit": null, "region": "Est", "quantite": "2", "prix_unitaire": -5.0, "montant": -10.0}
+{"commande_id": "CMD-0051", "date": "2026-06-07", "produit": "Clavier", "quantite": -2, "prix_unitaire": 180.0, "montant": -360.0}
+{"commande_id": "CMD-0052", "date": "31/02/2026", "produit": null, "region": "Ouest", "quantite": 2, "prix_unitaire": 18.0, "montant": 36.0}
+{"commande_id": "CMD-0053", "date": "01/06/2026", "produit": "Souris", "region": "", "quantite": 2, "prix_unitaire": 35.0, "montant": 70.0}
+{"commande_id": "CMD-0054", "date": "31/02/2026", "produit": "CLAVIER", "quantite": null, "prix_unitaire": 35.0, "montant": null}
+{"commande_id": "CMD-0055", "date": "2026-06-07", "produit": " clavier ", "region": "Est", "quantite": null, "prix_unitaire": "35,00 EUR", "montant": null}
+{"commande_id": "CMD-0056", "date": "2026-06-01", "produit": "Clavier", "region": "Nord", "quantite": 10000, "prix_unitaire": 18.0, "montant": 180000.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0057", "date": "31/02/2026", "produit": "SOURIS", "quantite": 5, "prix_unitaire": 35.0, "montant": 175.0}
+{"commande_id": "CMD-0058", "date": "31/02/2026", "produit": "Clavier", "region": " nord", "quantite": 5, "prix_unitaire": 9999.0, "montant": 49995.0}
+{"commande_id": "CMD-0059", "date": "31/02/2026", "produit": "Écran", "region": "Ouest", "quantite": -2, "prix_unitaire": 18.0, "montant": -36.0}
+{"commande_id": "CMD-0060", "date": "31/02/2026", "produit": "SOURIS", "quantite": null, "prix_unitaire": 65.0, "montant": null}
+{"commande_id": "CMD-0061", "date": "01/06/2026", "produit": "Clavier", "region": "", "quantite": 5, "prix_unitaire": 65.0, "montant": 325.0}
+{"commande_id": "CMD-0062", "date": "06-04-2026", "produit": null, "region": "Nord", "quantite": 10000, "prix_unitaire": 18.0, "montant": 180000.0}
+{"commande_id": "CMD-0063", "date": "31/02/2026", "produit": "CLAVIER", "quantite": 1, "prix_unitaire": null, "montant": null, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0064", "date": "2026-06-07", "produit": "CLAVIER", "region": "Nord", "quantite": 10000, "prix_unitaire": 18.0, "montant": 180000.0}
+{"commande_id": "CMD-0065", "date": "2026-06-07", "produit": "Souris", "region": "Est", "quantite": "2", "prix_unitaire": -5.0, "montant": -10.0}
+{"commande_id": "CMD-0066", "date": "01/06/2026", "produit": "Clavier", "quantite": 2, "prix_unitaire": "35,00 EUR", "montant": null}
+{"commande_id": "CMD-0067", "date": "06-04-2026", "produit": null, "region": "SUD", "quantite": 2, "prix_unitaire": 180.0, "montant": 360.0}
+{"commande_id": "CMD-0068", "date": "06-04-2026", "produit": null, "region": " nord", "quantite": 5, "prix_unitaire": -5.0, "montant": -25.0}
+{"commande_id": "CMD-0069", "date": "01/06/2026", "produit": "Écran", "quantite": 8, "prix_unitaire": 180.0, "montant": 1440.0}
+{"commande_id": "CMD-0070", "date": "2026-06-01", "produit": "Clavier", "region": "Est", "quantite": "0", "prix_unitaire": 9999.0, "montant": 0.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0071", "date": null, "produit": "Souris", "region": "", "quantite": 2, "prix_unitaire": 18.0, "montant": 36.0}
+{"commande_id": "CMD-0072", "date": "2026/06/02", "produit": " clavier ", "quantite": 8, "prix_unitaire": 35.0, "montant": 280.0}
+{"commande_id": "CMD-0073", "date": "01/06/2026", "produit": "SOURIS", "region": "Ouest", "quantite": 0, "prix_unitaire": 65.0, "montant": 0.0}
+{"commande_id": "CMD-0074", "date": "2026/06/02", "produit": "Clavier", "region": null, "quantite": 10000, "prix_unitaire": -5.0, "montant": -50000.0}
+{"commande_id": "CMD-0075", "date": "06-04-2026", "produit": " clavier ", "quantite": "10000", "prix_unitaire": 65.0, "montant": 650000.0}
+{"commande_id": "CMD-0076", "date": "2026-06-01", "produit": "CLAVIER", "region": "SUD", "quantite": 8, "prix_unitaire": 18.0, "montant": 144.0}
+{"commande_id": "CMD-0077", "date": "01/06/2026", "produit": null, "region": " nord", "quantite": 8, "prix_unitaire": "35,00 EUR", "montant": null, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0078", "date": "31/02/2026", "produit": "Écran", "quantite": 8, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0079", "date": "06-04-2026", "produit": "Casque", "region": "Ouest", "quantite": 1, "prix_unitaire": 18.0, "montant": 18.0}
+{"commande_id": "CMD-0080", "date": "2026-06-01", "produit": null, "region": "Ouest", "quantite": "8", "prix_unitaire": 18.0, "montant": 144.0}
+{"commande_id": "CMD-0081", "date": "2026/06/02", "produit": "CLAVIER", "quantite": 3, "prix_unitaire": -5.0, "montant": -15.0}
+{"commande_id": "CMD-0082", "date": "06-04-2026", "produit": "Casque", "region": "", "quantite": null, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0083", "date": "2026-06-01", "produit": "CLAVIER", "region": "", "quantite": 1, "prix_unitaire": 18.0, "montant": 18.0}
+{"commande_id": "CMD-0084", "date": "2026/06/02", "produit": "CLAVIER", "quantite": 1, "prix_unitaire": 9999.0, "montant": 9999.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0085", "date": "2026/06/02", "produit": null, "region": "Ouest", "quantite": "3", "prix_unitaire": 18.0, "montant": 54.0}
+{"commande_id": "CMD-0086", "date": "01/06/2026", "produit": "Souris", "region": null, "quantite": 1, "prix_unitaire": 65.0, "montant": 65.0}
+{"commande_id": "CMD-0087", "date": "2026-06-07", "produit": "Casque", "quantite": 2, "prix_unitaire": 65.0, "montant": 130.0}
+{"commande_id": "CMD-0088", "date": "2026-06-07", "produit": "CLAVIER", "region": "Ouest", "quantite": 3, "prix_unitaire": "35,00 EUR", "montant": 105.0}
+{"commande_id": "CMD-0089", "date": "2026-06-01", "produit": "CLAVIER", "region": null, "quantite": 3, "prix_unitaire": 180.0, "montant": 540.0}
+{"commande_id": "CMD-0090", "date": "31/02/2026", "produit": "Souris", "quantite": "0", "prix_unitaire": 9999.0, "montant": 0.0}
+{"commande_id": "CMD-0091", "date": "06-04-2026", "produit": " clavier ", "region": "Est", "quantite": 3, "prix_unitaire": 9999.0, "montant": 29997.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0092", "date": "31/02/2026", "produit": "Souris", "region": " nord", "quantite": 1, "prix_unitaire": 9999.0, "montant": 9999.0}
+{"commande_id": "CMD-0093", "date": "2026/06/02", "produit": "Souris", "quantite": null, "prix_unitaire": 65.0, "montant": null}
+{"commande_id": "CMD-0094", "date": "01/06/2026", "produit": "Casque", "region": "SUD", "quantite": 1, "prix_unitaire": -5.0, "montant": -5.0}
+{"commande_id": "CMD-0095", "date": "2026-06-01", "produit": "Écran", "region": "SUD", "quantite": "8", "prix_unitaire": 9999.0, "montant": 79992.0}
+{"commande_id": "CMD-0096", "date": "06-04-2026", "produit": null, "quantite": 10000, "prix_unitaire": 180.0, "montant": 1800000.0}
+{"commande_id": "CMD-0097", "date": "01/06/2026", "produit": "Écran", "region": "Nord", "quantite": 2, "prix_unitaire": 65.0, "montant": 130.0}
+{"commande_id": "CMD-0098", "date": "31/02/2026", "produit": null, "region": null, "quantite": 2, "prix_unitaire": null, "montant": null, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0099", "date": null, "produit": " clavier ", "quantite": 0, "prix_unitaire": "35,00 EUR", "montant": 0.0}
+{"commande_id": "CMD-0100", "date": "2026-06-01", "produit": "Casque", "region": "Nord", "quantite": "5", "prix_unitaire": 65.0, "montant": 325.0}
+{"commande_id": "CMD-0101", "date": null, "produit": "Souris", "region": "SUD", "quantite": 10000, "prix_unitaire": 9999.0, "montant": 99990000.0}
+{"commande_id": "CMD-0102", "date": "06-04-2026", "produit": null, "quantite": -2, "prix_unitaire": 18.0, "montant": -36.0}
+{"commande_id": "CMD-0103", "date": "2026-06-07", "produit": " clavier ", "region": null, "quantite": 0, "prix_unitaire": -5.0, "montant": -0.0}
+{"commande_id": "CMD-0104", "date": "2026/06/02", "produit": "Casque", "region": "SUD", "quantite": 8, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0105", "date": "2026/06/02", "produit": "CLAVIER", "quantite": "-2", "prix_unitaire": -5.0, "montant": 10.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0106", "date": "31/02/2026", "produit": "CLAVIER", "region": "", "quantite": -2, "prix_unitaire": -5.0, "montant": 10.0}
+{"commande_id": "CMD-0107", "date": null, "produit": "Clavier", "region": "SUD", "quantite": 8, "prix_unitaire": 180.0, "montant": 1440.0}
+{"commande_id": "CMD-0108", "date": "31/02/2026", "produit": null, "quantite": 8, "prix_unitaire": 35.0, "montant": 280.0}
+{"commande_id": "CMD-0109", "date": "06-04-2026", "produit": "Souris", "region": "", "quantite": null, "prix_unitaire": 180.0, "montant": null}
+{"commande_id": "CMD-0110", "date": "2026-06-07", "produit": "CLAVIER", "region": null, "quantite": null, "prix_unitaire": "35,00 EUR", "montant": null}
+{"commande_id": "CMD-0111", "date": null, "produit": null, "quantite": 2, "prix_unitaire": 65.0, "montant": 130.0}
+{"commande_id": "CMD-0112", "date": "2026/06/02", "produit": "Souris", "region": "Ouest", "quantite": 5, "prix_unitaire": -5.0, "montant": -25.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0113", "date": "2026-06-01", "produit": "Clavier", "region": " nord", "quantite": 5, "prix_unitaire": 35.0, "montant": 175.0}
+{"commande_id": "CMD-0114", "date": "2026-06-07", "produit": " clavier ", "quantite": null, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0115", "date": null, "produit": "Souris", "region": null, "quantite": "-2", "prix_unitaire": -5.0, "montant": 10.0}
+{"commande_id": "CMD-0116", "date": "31/02/2026", "produit": "Souris", "region": " nord", "quantite": -2, "prix_unitaire": 180.0, "montant": -360.0}
+{"commande_id": "CMD-0117", "date": "2026-06-07", "produit": " clavier ", "quantite": 1, "prix_unitaire": 9999.0, "montant": 9999.0}
+{"commande_id": "CMD-0118", "date": "01/06/2026", "produit": "SOURIS", "region": "Nord", "quantite": -2, "prix_unitaire": 35.0, "montant": -70.0}
+{"commande_id": "CMD-0119", "date": "2026-06-07", "produit": " clavier ", "region": "Est", "quantite": 10000, "prix_unitaire": 35.0, "montant": 350000.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0120", "date": "31/02/2026", "produit": null, "quantite": "3", "prix_unitaire": 9999.0, "montant": 29997.0}
+{"commande_id": "CMD-0121", "date": "2026-06-07", "produit": "Casque", "region": "Ouest", "quantite": null, "prix_unitaire": "35,00 EUR", "montant": null}
+{"commande_id": "CMD-0122", "date": "01/06/2026", "produit": "SOURIS", "region": "Est", "quantite": 10000, "prix_unitaire": 180.0, "montant": 1800000.0}
+{"commande_id": "CMD-0123", "date": "01/06/2026", "produit": "Écran", "quantite": 8, "prix_unitaire": 9999.0, "montant": 79992.0}
+{"commande_id": "CMD-0124", "date": "06-04-2026", "produit": "Souris", "region": "SUD", "quantite": 10000, "prix_unitaire": 180.0, "montant": 1800000.0}
+{"commande_id": "CMD-0125", "date": "06-04-2026", "produit": "Écran", "region": " nord", "quantite": null, "prix_unitaire": 18.0, "montant": null}
+{"commande_id": "CMD-0126", "date": "2026/06/02", "produit": " clavier ", "quantite": 8, "prix_unitaire": 65.0, "montant": 520.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0127", "date": "31/02/2026", "produit": "CLAVIER", "region": null, "quantite": 3, "prix_unitaire": 35.0, "montant": 105.0}
+{"commande_id": "CMD-0128", "date": "31/02/2026", "produit": "Casque", "region": "SUD", "quantite": 5, "prix_unitaire": 18.0, "montant": 90.0}
+{"commande_id": "CMD-0129", "date": "31/02/2026", "produit": "Clavier", "quantite": 10000, "prix_unitaire": 180.0, "montant": 1800000.0}
+{"commande_id": "CMD-0130", "date": "2026-06-07", "produit": "Clavier", "region": "Ouest", "quantite": "-2", "prix_unitaire": 180.0, "montant": -360.0}
+{"commande_id": "CMD-0131", "date": "2026-06-01", "produit": null, "region": "SUD", "quantite": -2, "prix_unitaire": 180.0, "montant": -360.0}
+{"commande_id": "CMD-0132", "date": "2026-06-07", "produit": "Casque", "quantite": -2, "prix_unitaire": "35,00 EUR", "montant": -19998.0}
+{"commande_id": "CMD-0133", "date": null, "produit": "Souris", "region": "Est", "quantite": 10000, "prix_unitaire": 9999.0, "montant": 99990000.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0134", "date": "31/02/2026", "produit": "SOURIS", "region": "Nord", "quantite": 5, "prix_unitaire": 65.0, "montant": 325.0}
+{"commande_id": "CMD-0135", "date": "06-04-2026", "produit": "Casque", "quantite": "-2", "prix_unitaire": 65.0, "montant": -130.0}
+{"commande_id": "CMD-0136", "date": "31/02/2026", "produit": "CLAVIER", "region": "", "quantite": 3, "prix_unitaire": 9999.0, "montant": 29997.0}
+{"commande_id": "CMD-0137", "date": "31/02/2026", "produit": "Clavier", "region": "Nord", "quantite": 10000, "prix_unitaire": 18.0, "montant": 180000.0}
+{"commande_id": "CMD-0138", "date": "2026-06-07", "produit": "SOURIS", "quantite": -2, "prix_unitaire": 35.0, "montant": -70.0}
+{"commande_id": "CMD-0139", "date": "31/02/2026", "produit": null, "region": " nord", "quantite": 1, "prix_unitaire": 65.0, "montant": 65.0}
+{"commande_id": "CMD-0140", "date": "2026/06/02", "produit": "Casque", "region": "SUD", "quantite": null, "prix_unitaire": 65.0, "montant": null, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0141", "date": "2026-06-07", "produit": " clavier ", "quantite": -2, "prix_unitaire": 65.0, "montant": -130.0}
+{"commande_id": "CMD-0142", "date": null, "produit": "Clavier", "region": "SUD", "quantite": 1, "prix_unitaire": -5.0, "montant": -5.0}
+{"commande_id": "CMD-0143", "date": "2026-06-01", "produit": "Clavier", "region": "Ouest", "quantite": 5, "prix_unitaire": "35,00 EUR", "montant": -25.0}
+{"commande_id": "CMD-0144", "date": "01/06/2026", "produit": "Clavier", "quantite": 1, "prix_unitaire": 35.0, "montant": 35.0}
+{"commande_id": "CMD-0145", "date": "01/06/2026", "produit": "SOURIS", "region": null, "quantite": "3", "prix_unitaire": 35.0, "montant": 105.0}
+{"commande_id": "CMD-0146", "date": "01/06/2026", "produit": "SOURIS", "region": null, "quantite": 2, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0147", "date": "2026/06/02", "produit": "CLAVIER", "quantite": 8, "prix_unitaire": 9999.0, "montant": 79992.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0148", "date": "2026-06-07", "produit": "CLAVIER", "region": "SUD", "quantite": 2, "prix_unitaire": 9999.0, "montant": 19998.0}
+{"commande_id": "CMD-0149", "date": "2026-06-01", "produit": "Écran", "region": "", "quantite": 2, "prix_unitaire": null, "montant": null}
+{"commande_id": "CMD-0150", "date": "06-04-2026", "produit": "Souris", "quantite": "-2", "prix_unitaire": 180.0, "montant": -360.0}
+{"commande_id": "CMD-0151", "date": "06-04-2026", "produit": "Écran", "region": "Ouest", "quantite": 5, "prix_unitaire": 18.0, "montant": 90.0}
+{"commande_id": "CMD-0152", "date": null, "produit": "Clavier", "region": "SUD", "quantite": 2, "prix_unitaire": 9999.0, "montant": 19998.0}
+{"commande_id": "CMD-0153", "date": "06-04-2026", "produit": null, "quantite": 10000, "prix_unitaire": 180.0, "montant": 1800000.0}
+{"commande_id": "CMD-0154", "date": "2026/06/02", "produit": "Clavier", "region": "Ouest", "quantite": 10000, "prix_unitaire": "35,00 EUR", "montant": -50000.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0155", "date": "31/02/2026", "produit": " clavier ", "region": "Est", "quantite": "-2", "prix_unitaire": 9999.0, "montant": -19998.0}
+{"commande_id": "CMD-0156", "date": "2026-06-07", "produit": "SOURIS", "quantite": 0, "prix_unitaire": -5.0, "montant": -0.0}
+{"commande_id": "CMD-0157", "date": "01/06/2026", "produit": "Écran", "region": "", "quantite": 3, "prix_unitaire": 180.0, "montant": 540.0}
+{"commande_id": "CMD-0158", "date": "31/02/2026", "produit": "SOURIS", "region": "Est", "quantite": 10000, "prix_unitaire": 9999.0, "montant": 99990000.0}
+{"commande_id": "CMD-0159", "date": "2026-06-07", "produit": "Souris", "quantite": 8, "prix_unitaire": 65.0, "montant": 520.0}
+{"commande_id": "CMD-0003", "date": "01/06/2026", "produit": "Souris", "region": "", "quantite": "1", "prix_unitaire": 18.0, "montant": 18.0}
+{"commande_id": "CMD-0008", "date": "2026-06-01", "produit": null, "region": "Ouest", "quantite": 2, "prix_unitaire": 180.0, "montant": 360.0, "details": {"canal": "web", "remises": [5, 10]}}
+{"commande_id": "CMD-0008", "date": "2026-06-01", "produit": null, "quantite": 2, "prix_unitaire": 180.0, "montant": 360.0}

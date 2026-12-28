@@ -164,6 +164,39 @@ class NotebookCellUpdateInput(BaseModel):
     summary: str = Field(default="Mise à jour", max_length=240)
 
 
+class CellInterpretInput(BaseModel):
+    title: str = Field(default="", max_length=200)
+    code: str = Field(default="", max_length=50000)
+    output_text: str = Field(default="", max_length=12000)
+    tables_summary: str = Field(default="", max_length=12000)
+    tables: list[dict] = Field(default_factory=list, max_length=6)
+    has_chart: bool = False
+    chart_summary: dict | None = None
+    warnings: list[str] = Field(default_factory=list, max_length=12)
+    executed_at: str | None = Field(default=None, max_length=64)
+    dataset_name: str = Field(default="", max_length=240)
+    row_count: int | None = Field(default=None, ge=0)
+    notebook_outline: list[dict] = Field(default_factory=list, max_length=30)
+
+
+class CellDependencyInput(BaseModel):
+    upstream_cell_id: str = Field(min_length=1, max_length=128)
+    downstream_cell_id: str = Field(min_length=1, max_length=128)
+    link_kind: str = Field(default="data", pattern="^(data|parameter|chart|conclusion)$")
+
+
+class ClaimCreateInput(BaseModel):
+    statement: str = Field(min_length=3, max_length=2000)
+    evidence: list[dict] = Field(default_factory=list, max_length=20)
+    source_cell_id: str | None = Field(default=None, max_length=128)
+    source_operation_id: str | None = Field(default=None, max_length=128)
+    status: str = Field(default="verified", pattern="^(verified|needs_review|unsupported)$")
+
+
+class ClaimStatusUpdateInput(BaseModel):
+    status: str = Field(pattern="^(verified|needs_review|unsupported)$")
+
+
 class NotebookSaveInput(BaseModel):
     blocks: list[NotebookBlockInput] = Field(default_factory=list, max_length=100)
 
@@ -464,7 +497,7 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             "fallback_configured": bool(fallback and provider_configured),
             "local_auth": os.getenv("DATACOACH_LOCAL_AUTH", "false").casefold() == "true",
             "max_upload_mb": 50,
-            "supported_formats": ["CSV", "TSV", "XLSX", "XLS", "JSON", "PDF"],
+            "supported_formats": ["CSV", "TSV", "XLSX", "XLS", "JSON", "PDF", "TXT", "PNG", "JPEG", "WEBP"],
             "user_id": user_id,
         }
 
@@ -536,10 +569,20 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
                   "text/tab-separated-values": {"schema": {"type": "string"}},
                   "application/json": {"schema": {"type": "string", "format": "binary"}},
                   "application/pdf": {"schema": {"type": "string", "format": "binary"}},
+                  "text/plain": {"schema": {"type": "string"}},
+                  "image/png": {"schema": {"type": "string", "format": "binary"}},
+                  "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+                  "image/webp": {"schema": {"type": "string", "format": "binary"}},
                   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
                       "schema": {"type": "string", "format": "binary"}},
                   "application/vnd.ms-excel": {
-                      "schema": {"type": "string", "format": "binary"}}
+                      "schema": {"type": "string", "format": "binary"}},
+                  "application/x-ndjson": {"schema": {"type": "string"}},
+                  "application/jsonl": {"schema": {"type": "string"}},
+                  "application/vnd.apache.parquet": {"schema": {"type": "string", "format": "binary"}},
+                  "application/x-sqlite3": {"schema": {"type": "string", "format": "binary"}},
+                  "application/vnd.sqlite3": {"schema": {"type": "string", "format": "binary"}},
+                  "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
               }}})
     async def import_dataset(project_id: str, request: Request,
                              user_id: str = Depends(current_user)):
@@ -870,6 +913,262 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/cleaning-plan")
+    async def get_cleaning_plan(project_id: str, dataset_id: str, version_id: str,
+                                user_id: str = Depends(current_user)):
+        import csv as _csv
+        import io as _io
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        try:
+            inspection = await cached_inspection(
+                InspectRequest(ref=ref, include_samples=False, sample_limit=0), user_id
+            )
+            dataset = store.get_dataset(ref)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+
+        profile = inspection.get("profile") or {}
+        schema = inspection.get("schema") or []
+        issues = inspection.get("quality_issues") or []
+        total_rows = 0
+        for info in profile.values():
+            if isinstance(info, dict):
+                total_rows = max(total_rows, int(info.get("row_count") or 0))
+
+        duplicate_rows = 0
+        whitespace_cells = 0
+        whitespace_cols: dict[str, int] = {}
+        col_values: dict[str, list[str]] = {}
+        try:
+            text = (dataset.get("content") or b"").decode("utf-8")
+            reader = _csv.reader(_io.StringIO(text, newline=""))
+            header = next(reader, [])
+            for h in header:
+                col_values[h] = []
+            seen = set()
+            csv_rows = 0
+            for row in reader:
+                csv_rows += 1
+                key = tuple(row)
+                if key in seen:
+                    duplicate_rows += 1
+                else:
+                    seen.add(key)
+                for idx, h in enumerate(header):
+                    val = row[idx] if idx < len(row) else ""
+                    if val != val.strip():
+                        whitespace_cells += 1
+                        whitespace_cols[h] = whitespace_cols.get(h, 0) + 1
+                    col_values[h].append(val)
+            if csv_rows > total_rows:
+                total_rows = csv_rows
+        except Exception:
+            pass
+
+        missing_tokens = {"", "na", "n/a", "null", "none", "nan"}
+
+        def _fmt_num(val: float) -> str:
+            rounded = round(val, 4)
+            return str(int(rounded)) if rounded == int(rounded) else str(rounded)
+
+        def _parse_num(raw: str):
+            cleaned = raw.strip().replace(" ", "").replace(",", ".")
+            if not cleaned:
+                return None
+            try:
+                return float(cleaned)
+            except ValueError:
+                return None
+
+        missing_by_col: dict[str, int] = {}
+        outliers_by_col: dict[str, int] = {}
+        invalid_num_by_col: dict[str, int] = {}
+        invalid_date_by_col: dict[str, int] = {}
+        for issue in issues:
+            cat = issue.get("category")
+            col = issue.get("column") or ""
+            cnt = int(issue.get("observed_count") or 0)
+            if cat == "missing_values" and col:
+                missing_by_col[col] = max(missing_by_col.get(col, 0), cnt)
+            elif cat == "numeric_outliers" and col:
+                outliers_by_col[col] = max(outliers_by_col.get(col, 0), cnt)
+            elif cat == "invalid_numeric_values" and col:
+                invalid_num_by_col[col] = max(invalid_num_by_col.get(col, 0), cnt)
+            elif cat == "invalid_dates" and col:
+                invalid_date_by_col[col] = max(invalid_date_by_col.get(col, 0), cnt)
+
+        semantic_map = inspection.get("semantic_map") or {}
+        columns_to_review = []
+        recommended_actions = []
+        total_missing = 0
+        total_outliers = 0
+        total_invalid_num = 0
+        total_invalid_dates = 0
+
+        if whitespace_cells > 0:
+            ws_cols_list = sorted(whitespace_cols.keys(), key=lambda k: -whitespace_cols[k])
+            ws_breakdown = ", ".join(f"{k} ({whitespace_cols[k]})" for k in ws_cols_list[:6])
+            recommended_actions.append({
+                "kind": "trim_text",
+                "columns": ws_cols_list,
+                "label": "Retirer les espaces inutiles",
+                "detail": f"{whitespace_cells} cellule(s) répartie(s) dans {len(ws_cols_list)} colonne(s) : {ws_breakdown}.",
+                "reason": "Évite que « Dakar » et « Dakar » soient comptés comme deux catégories différentes lors des regroupements et graphiques.",
+                "impact": whitespace_cells,
+            })
+
+        if duplicate_rows > 0:
+            dup_pct = round((duplicate_rows / total_rows) * 100, 1) if total_rows > 0 else 0.0
+            recommended_actions.append({
+                "kind": "remove_exact_duplicates",
+                "columns": [],
+                "label": "Supprimer les doublons stricts",
+                "detail": f"{duplicate_rows} ligne(s) entièrement identique(s) ({dup_pct} % du dataset).",
+                "reason": "Empêche le double comptage dans les totaux, moyennes, pourcentages et graphiques.",
+                "impact": duplicate_rows,
+            })
+
+        from collections import Counter as _Counter
+        import statistics as _statistics
+
+        for col_info in schema:
+            col_name = col_info.get("name") or ""
+            phys = str(col_info.get("physical_type") or "")
+            sem = semantic_map.get(col_name) or {}
+            col_prof = profile.get(col_name) or {}
+            miss = missing_by_col.get(col_name, int(col_prof.get("null_count") or 0))
+            out = outliers_by_col.get(col_name, 0)
+            inv_num = invalid_num_by_col.get(col_name, 0)
+            inv_date = invalid_date_by_col.get(col_name, 0)
+            ws_col = whitespace_cols.get(col_name, 0)
+
+            phys_up = phys.upper()
+            sem_type = str(sem.get("semantic_type") or sem.get("role") or "").lower()
+            is_numeric = (
+                out > 0
+                or inv_num > 0
+                or any(t in phys_up for t in ("INT", "DOUBLE", "FLOAT", "DECIMAL", "NUMERIC", "BIGINT", "REAL", "NUMBER"))
+                or sem_type in ("numeric", "measure", "metric", "currency", "integer", "float")
+            )
+
+            total_missing += miss
+            total_outliers += out
+            total_invalid_num += inv_num
+            total_invalid_dates += inv_date
+
+            if miss <= 0 and out <= 0 and inv_num <= 0 and inv_date <= 0 and ws_col <= 0:
+                continue
+
+            raw_vals = col_values.get(col_name) or []
+            present = [v for v in raw_vals if v.strip().casefold() not in missing_tokens]
+            valid_count = max(0, total_rows - miss)
+
+            fill_preview_value = None
+            if miss > 0 and present:
+                if is_numeric:
+                    nums_fill = [n for n in (_parse_num(v) for v in present) if n is not None]
+                    if nums_fill:
+                        fill_preview_value = _fmt_num(_statistics.median(nums_fill))
+                if fill_preview_value is None:
+                    counts = _Counter(v.strip() for v in present if v.strip())
+                    if counts:
+                        fill_preview_value = counts.most_common(1)[0][0]
+
+            outlier_stats = None
+            if out > 0 and is_numeric and present:
+                nums = sorted(n for n in (_parse_num(v) for v in present) if n is not None)
+                if len(nums) >= 4:
+                    q1 = nums[len(nums) // 4]
+                    q3 = nums[(len(nums) * 3) // 4]
+                    iqr = q3 - q1
+                    low = q1 - 1.5 * iqr
+                    high = q3 + 1.5 * iqr
+                    below = [n for n in nums if n < low]
+                    above = [n for n in nums if n > high]
+                    sample_extremes = []
+                    for n in (below[:2] + list(reversed(above[-3:]))):
+                        sample_extremes.append(_fmt_num(n))
+                    outlier_stats = {
+                        "min": _fmt_num(nums[0]),
+                        "max": _fmt_num(nums[-1]),
+                        "q1": _fmt_num(q1),
+                        "q3": _fmt_num(q3),
+                        "low": _fmt_num(low),
+                        "high": _fmt_num(high),
+                        "below_count": len(below),
+                        "above_count": len(above),
+                        "samples": sample_extremes,
+                    }
+
+            pct = round((miss / total_rows) * 100, 1) if total_rows > 0 else 0.0
+            out_pct = round((out / total_rows) * 100, 1) if total_rows > 0 else 0.0
+            suggested_fill = "median" if is_numeric else "mode"
+            risk_warning = None
+            if pct >= 50:
+                risk_warning = f"{pct}% de valeurs manquantes : imputer risque de biaiser l’analyse, envisagez de laisser vide ou de supprimer la colonne."
+            elif pct >= 30:
+                risk_warning = f"{pct}% de valeurs manquantes : taux élevé, vérifiez avant d’imputer."
+            columns_to_review.append({
+                "column": col_name,
+                "physical_type": phys or ("numeric" if is_numeric else "text"),
+                "is_numeric": is_numeric,
+                "valid_count": valid_count,
+                "missing_count": miss,
+                "missing_pct": pct,
+                "fill_preview_value": fill_preview_value,
+                "outlier_count": out,
+                "outlier_pct": out_pct,
+                "outlier_stats": outlier_stats,
+                "invalid_numeric_count": inv_num,
+                "invalid_date_count": inv_date,
+                "whitespace_count": ws_col,
+                "suggested_fill": suggested_fill,
+                "risk_warning": risk_warning,
+            })
+            if 0 < miss and pct < 30:
+                replacement_note = f" (valeur de remplacement : « {fill_preview_value} »)" if fill_preview_value is not None else ""
+                recommended_actions.append({
+                    "kind": "fill_missing_values",
+                    "columns": [col_name],
+                    "fill_strategy": "auto",
+                    "label": f"Imputer « {col_name} » ({'médiane' if is_numeric else 'mode'})",
+                    "detail": f"{miss} vide(s) ({pct} %) · {valid_count} valide(s){replacement_note}.",
+                    "reason": (
+                        "La médiane résiste aux valeurs extrêmes et évite de perdre des lignes utiles dans les calculs."
+                        if is_numeric
+                        else "La valeur la plus fréquente préserve la distribution principale sans supprimer de lignes."
+                    ),
+                    "impact": miss,
+                })
+
+        total_anomalies = (
+            total_missing + duplicate_rows + whitespace_cells
+            + total_outliers + total_invalid_num + total_invalid_dates
+        )
+
+        return {
+            "ref": ref.model_dump(),
+            "is_clean": total_anomalies == 0,
+            "summary": {
+                "rows": total_rows,
+                "cols": len(schema),
+                "total_missing": total_missing,
+                "duplicate_rows": duplicate_rows,
+                "whitespace_cells": whitespace_cells,
+                "whitespace_columns": len(whitespace_cols),
+                "outlier_count": total_outliers,
+                "invalid_numeric_count": total_invalid_num,
+                "invalid_date_count": total_invalid_dates,
+                "anomaly_column_count": len(columns_to_review),
+                "issue_count": len(issues) + (1 if duplicate_rows > 0 else 0) + (1 if whitespace_cells > 0 else 0),
+                "total_anomalies": total_anomalies,
+            },
+            "recommended_actions": recommended_actions,
+            "columns_to_review": columns_to_review,
+        }
+
     @app.post("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/executions",
               status_code=201)
     def save_local_execution(project_id: str, dataset_id: str, version_id: str,
@@ -978,24 +1277,22 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         import json as _json
         import re as _re
         system_prompt = (
-            "Tu es un assistant Python d'édition ciblée pour DataCoach V2 (exécution locale Pyodide). "
-            "L'utilisateur peut demander N'IMPORTE QUELLE modification : changer le type de graphique "
-            "(barres, hbar, ligne, aire, histogramme+KDE, boxplot, violinplot, heatmap croisée, scatter+regplot, camembert/donut), "
-            "changer les variables/colonnes (en te basant sur `schema_context`), ajouter ou modifier un KPI, filtrer, "
-            "trier, changer le top-N, ajuster les couleurs/palettes/titres/annotations/graduations, ou réécrire le calcul. "
-            "Garde toujours la structure d'entrée/sortie existante : `df` (DataFrame pandas déjà filtré), "
-            "`result`, `charts`, `kpis`. Les figures matplotlib ouvertes sont exportées automatiquement en SVG. "
-            "RÈGLES STRICTES DU SANDBOX AST PYODIDE (obligatoires sous peine de rejet) :\n"
-            "- Imports autorisés : pandas (`pd`), numpy (`np`), scipy.stats (`stats`), matplotlib.pyplot (`plt`), seaborn (`sns`).\n"
-            "- INTERDIT : `try`/`except`/`finally`, tout nom ou attribut commençant par `_`, `open`, `eval`, `exec`, "
-            "`hasattr`, `getattr`, `setattr`, `savefig`, `get_figure`, `fig.tight_layout()` (utilise `plt.tight_layout()`), "
-            "`to_numpy`, `rolling`, `argmax`, `axis`, `set_aspect`.\n"
-            "- Pour le formatage de nombres ou les tendances, utilise des boucles Python simples, `.tolist()`, `max(range(...))`, "
-            "`pd.to_numeric(..., errors='coerce')`, et des chaînes concaténées ou f-strings sans guillemets imbriqués.\n"
-            "- Tiens compte de l'historique `history` pour enchaîner les retouches précédentes sur le dernier `current_code`.\n"
-            "- Si `previous_error` est renseigné, corrige d'abord cette erreur exacte tout en conservant l'intention demandée.\n"
+            "Tu es un ingénieur data Python senior spécialisé dans l'exécution locale Pyodide (pandas, numpy, scipy.stats, matplotlib.pyplot, seaborn).\n"
+            "Ta tâche est de générer ou corriger le code Python complet d'une cellule de notebook ou d'un graphique en respectant EXACTEMENT la consigne et le schéma du dataset.\n"
+            "Garde toujours les variables déjà chargées : `df` (DataFrame pandas), `pd`, `np`, `stats`, `plt`, `sns` (et `result`, `charts`, `kpis` si le bloc les utilise). Les figures matplotlib ouvertes sont exportées automatiquement en SVG.\n"
+            "RÈGLES STRICTES DU SANDBOX AST PYODIDE :\n"
+            "1. Utilise UNIQUEMENT les noms de colonnes présents dans `schema_context.columns` (ne devine et n'invente jamais une colonne).\n"
+            "2. Imports autorisés uniquement : `pandas`, `numpy`, `scipy.stats`, `matplotlib.pyplot`, `seaborn`. Ne fais jamais `pd.read_csv(...)` ni d'accès fichier.\n"
+            "3. INTERDITS : `try`/`except`/`finally`, tout nom ou attribut commençant par `_`, `open`, `eval`, `exec`, `compile`, `hasattr`, `getattr`, `setattr`, `delattr`, `globals`, `locals`, `vars`, `dir`, `input`, "
+            "`savefig`, `get_figure`, `canvas`, `ax.figure`, `to_csv`, `to_json`, `to_parquet`, `to_sql`, `read_*`, `query`, `pipe`, `plt.show()`, `fig.tight_layout()` (utilise `plt.tight_layout()`).\n"
+            "4. AUTORISÉS et recommandés : `plt.figure(figsize=(...))`, `plt.subplots(...)`, `plt.subplots_adjust(...)`, `plt.legend(...)`, `plt.tight_layout()`, "
+            "méthodes texte/liste (`split`, `strip`, `replace`, `lower`, `upper`, `startswith`, `endswith`, `join`, `get`, `pop`), "
+            "pandas/numpy (`apply`, `explode`, `melt`, `dropna`, `fillna`, `groupby`, `value_counts`, `isin`, `nlargest`, `nsmallest`, `to_numpy`, `rolling`, `argmax`, `argmin`, `astype`, `numeric_only=True`, `set_aspect`, `axis`).\n"
+            "5. Pour les graphiques, mets toujours des labels lisibles en français (titre, axes, légende) et évite les libellés qui se chevauchent.\n"
+            "6. Si `previous_error` est renseigné, identifie la cause exacte (nom de colonne, type mixte, NaN, règle AST Pyodide, dimension) et corrige-la proprement tout en conservant l'intention demandée.\n"
+            "7. Tiens compte de l'historique `history` pour enchaîner les retouches précédentes sur le dernier `current_code`.\n"
             "Réponds UNIQUEMENT par un objet JSON valide de la forme :\n"
-            '{"patched_code": "<code Python complet modifié>", "summary": "<1 phrase courte en français expliquant le changement>"}\n'
+            '{"patched_code": "<code Python complet propre>", "summary": "<1 phrase courte en français expliquant le changement>"}\n'
             "Sans texte ni markdown autour."
         )
         safe_history = []
@@ -1057,6 +1354,44 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             "model": turn.model,
         }
 
+    @app.post("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/cells/{cell_id}/interpret")
+    def interpret_cell(project_id: str, dataset_id: str, version_id: str,
+                       cell_id: str, payload: CellInterpretInput,
+                       user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        try:
+            gateway = (gateway_factory() if gateway_factory else
+                       ProviderGateway(GatewayConfig.from_env()))
+        except ModelGatewayError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        from ..agent.interpret import interpret_cell_with_grounding
+        try:
+            result = interpret_cell_with_grounding(
+                gateway,
+                store,
+                ref,
+                cell_id=cell_id,
+                title=payload.title,
+                code=payload.code,
+                output_text=payload.output_text,
+                tables_summary=payload.tables_summary,
+                tables=payload.tables,
+                has_chart=payload.has_chart,
+                chart_summary=payload.chart_summary,
+                warnings=payload.warnings,
+                executed_at=payload.executed_at,
+                dataset_name=payload.dataset_name,
+                notebook_outline=payload.notebook_outline,
+            )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+        except ModelGatewayError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return result
+
     @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/notebook")
     def get_notebook(project_id: str, dataset_id: str, version_id: str,
                      user_id: str = Depends(current_user)):
@@ -1116,6 +1451,222 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"cell": cell}
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/cells/dependencies")
+    def list_cell_deps(project_id: str, dataset_id: str, version_id: str,
+                       user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        return {"dependencies": store.list_cell_dependencies(project_id, dataset_id, version_id)}
+
+    @app.post("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/cells/dependencies")
+    def add_cell_dep(project_id: str, dataset_id: str, version_id: str,
+                     payload: CellDependencyInput,
+                     user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        try:
+            dep = store.add_cell_dependency(
+                project_id, dataset_id, version_id,
+                payload.upstream_cell_id, payload.downstream_cell_id,
+                link_kind=payload.link_kind,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"dependency": dep}
+
+    @app.delete("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/cells/dependencies")
+    def remove_cell_dep(project_id: str, dataset_id: str, version_id: str,
+                        payload: CellDependencyInput,
+                        user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        return {"deleted": store.remove_cell_dependency(payload.upstream_cell_id, payload.downstream_cell_id)}
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/cells/reproducibility-plan")
+    def get_reproducibility_plan(project_id: str, dataset_id: str, version_id: str,
+                                 start_cell_id: str | None = None,
+                                 user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        try:
+            plan = store.compute_reproducibility_plan(
+                project_id, dataset_id, version_id, start_cell_id=start_cell_id,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return plan
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/report-draft")
+    def get_report_draft(project_id: str, dataset_id: str, version_id: str,
+                         format: str = "json",
+                         include_code: bool = True,
+                         user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        cells = store.list_notebook_cells(project_id, dataset_id, version_id)
+        plan = store.compute_reproducibility_plan(project_id, dataset_id, version_id)
+        ops = store.list_operations(project_id, dataset_id, version_id, limit=100)
+        op_by_id = {op.get("operation_id"): op for op in ops if isinstance(op, dict) and op.get("operation_id")}
+        cell_by_id = {c["cell_id"]: c for c in cells}
+        stale_set = set(plan.get("stale_cell_ids") or [])
+
+        ordered_ids = plan.get("execution_order") or [c["cell_id"] for c in cells]
+        sections: list[dict] = []
+        md_lines = [
+            f"# Rapport d’analyse — {dataset_id} ({version_id[:8]})",
+            "",
+            f"- **Généré le** : {datetime.now(timezone.utc).isoformat()}",
+            f"- **Cellules incluses** : {len(ordered_ids)}",
+            f"- **Cellules obsolètes à ré-exécuter** : {len(stale_set)}",
+            "",
+        ]
+        for idx, cid in enumerate(ordered_ids, start=1):
+            cell = cell_by_id.get(cid)
+            if not cell:
+                continue
+            linked_op = op_by_id.get(cell.get("source_operation_id"))
+            kpis = linked_op.get("kpis", []) if isinstance(linked_op, dict) else []
+            charts = linked_op.get("charts", []) if isinstance(linked_op, dict) else []
+            is_stale = cid in stale_set
+            section = {
+                "order": idx,
+                "cell_id": cid,
+                "cell_type": cell["cell_type"],
+                "title": cell["title"] or f"Section {idx}",
+                "source": cell["source"],
+                "stale": is_stale,
+                "operation_id": cell.get("source_operation_id"),
+                "status": linked_op.get("status") if isinstance(linked_op, dict) else "unexecuted",
+                "code_sha256": linked_op.get("code_sha256") if isinstance(linked_op, dict) else None,
+                "input_fingerprint": linked_op.get("input_fingerprint") if isinstance(linked_op, dict) else None,
+                "executed_at": linked_op.get("executed_at") if isinstance(linked_op, dict) else None,
+                "kpis": kpis,
+                "charts": [
+                    {
+                        "title": ch.get("title", "Graphique"),
+                        "chart_type": ch.get("chart_type", ""),
+                        "has_svg": bool(ch.get("figure_svg")),
+                    }
+                    for ch in charts if isinstance(ch, dict)
+                ],
+            }
+            sections.append(section)
+            md_lines.append(f"## {idx}. {section['title']}")
+            if is_stale:
+                md_lines.append("> **À vérifier** : une cellule en amont a été modifiée depuis la dernière mise à jour de cette section.")
+            if cell["cell_type"] == "text":
+                if cell["source"].strip():
+                    md_lines.append("")
+                    md_lines.append(cell["source"].strip())
+            elif include_code and cell["source"].strip():
+                lang = "sql" if cell["cell_type"] == "sql" else "python"
+                md_lines.extend(["", f"```{lang}", cell["source"].strip(), "```"])
+            if kpis:
+                md_lines.append("")
+                for kpi in kpis:
+                    if isinstance(kpi, dict) and kpi.get("label"):
+                        unit = f" {kpi['unit']}" if kpi.get("unit") else ""
+                        md_lines.append(f"- **{kpi['label']}** : {kpi.get('value')}{unit}")
+            if section["charts"]:
+                md_lines.append("")
+                for ch in section["charts"]:
+                    md_lines.append(f"- Graphique : *{ch['title']}* ({ch['chart_type'] or 'figure'})")
+            if section["code_sha256"]:
+                md_lines.append(f"\n*Traçabilité* : `sha256:{section['code_sha256'][:12]}`")
+            md_lines.append("")
+
+        markdown = "\n".join(md_lines).strip() + "\n"
+        if format.lower() == "markdown":
+            return Response(
+                content=markdown,
+                media_type="text/markdown; charset=utf-8",
+                headers={"Content-Disposition": f'attachment; filename="rapport-{dataset_id}.md"'},
+            )
+        return {
+            "title": f"Rapport d’analyse — {dataset_id}",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "ref": ref.model_dump(),
+            "reproducibility": {
+                "total_cells": len(ordered_ids),
+                "stale_cell_ids": list(stale_set),
+                "execution_order": ordered_ids,
+                "dependencies_count": len(plan.get("dependencies") or []),
+            },
+            "sections": sections,
+            "markdown": markdown,
+        }
+
+    # ---------- Verifiable claims linked to evidence (Étape 6) ----------
+
+    @app.get("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/claims")
+    def list_claims(project_id: str, dataset_id: str, version_id: str,
+                    user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        return {"claims": store.list_claims(project_id, dataset_id, version_id)}
+
+    @app.post("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/claims")
+    def create_claim(project_id: str, dataset_id: str, version_id: str,
+                     payload: ClaimCreateInput,
+                     user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        computed_status = payload.status
+        has_valid_cell = False
+        has_valid_op = False
+        if payload.source_cell_id:
+            cell = store.get_notebook_cell(payload.source_cell_id)
+            if cell and cell["project_id"] == project_id and cell["dataset_id"] == dataset_id and cell["version_id"] == version_id:
+                has_valid_cell = True
+        if payload.source_operation_id:
+            op = store.get_operation(payload.source_operation_id)
+            if op and op.get("ref") == ref.model_dump():
+                has_valid_op = op.get("status") == "succeeded"
+        # Enforce evidence grounding: never accept "verified" with zero verified sources
+        if computed_status == "verified" and not (has_valid_cell or has_valid_op):
+            computed_status = "needs_review" if payload.evidence else "unsupported"
+        claim = store.create_claim(
+            project_id, dataset_id, version_id,
+            statement=payload.statement,
+            status=computed_status,
+            evidence=payload.evidence,
+            source_cell_id=payload.source_cell_id if has_valid_cell else None,
+            source_operation_id=payload.source_operation_id if has_valid_op else None,
+            created_by=user_id,
+        )
+        return {"claim": claim}
+
+    @app.patch("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/claims/{claim_id}")
+    def update_claim_status(project_id: str, dataset_id: str, version_id: str,
+                            claim_id: str, payload: ClaimStatusUpdateInput,
+                            user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        existing = store.get_claim(claim_id)
+        if not existing or existing["project_id"] != project_id or existing["dataset_id"] != dataset_id or existing["version_id"] != version_id:
+            raise HTTPException(status_code=404, detail="Conclusion introuvable pour cette version de dataset.")
+        updated = store.update_claim_status(claim_id, payload.status)
+        return {"claim": updated}
+
+    @app.delete("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/claims/{claim_id}")
+    def delete_claim(project_id: str, dataset_id: str, version_id: str,
+                     claim_id: str, user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref, write=True):
+            raise HTTPException(status_code=403, detail="Droits d’écriture sur le dataset requis.")
+        existing = store.get_claim(claim_id)
+        if not existing or existing["project_id"] != project_id or existing["dataset_id"] != dataset_id or existing["version_id"] != version_id:
+            raise HTTPException(status_code=404, detail="Conclusion introuvable pour cette version de dataset.")
+        return {"deleted": store.delete_claim(claim_id)}
 
     @app.patch("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/cells/{cell_id}")
     def update_cell(project_id: str, dataset_id: str, version_id: str,
@@ -1297,9 +1848,15 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
                 return inspection
             return await cached_inspection(request, user_id)
 
+        async def emit_agent_step(step):
+            try:
+                await connection["socket"].send_json({"type": "agent.step", "step": step})
+            except Exception:
+                pass
+
         capabilities = CapabilitySet(ref, inspect_cached, execute)
         response = await Orchestrator(gateway, capabilities, memory).run(
-            payload.question, inspection)
+            payload.question, inspection, on_event=emit_agent_step)
         store.save(memory)
         try:
             active_dataset_sha = (store.get_dataset(ref).get("sha256") or "").strip().lower()

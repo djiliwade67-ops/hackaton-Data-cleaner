@@ -221,6 +221,12 @@ export class WorkspaceApiClient {
     })).json();
   }
 
+  async getCleaningPlan(ref) {
+    const path = `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}/cleaning-plan`;
+    return (await this.request(path)).json();
+  }
+
   async ask(ref, question, threadId = null) {
     const body = { ref, question };
     if (threadId) body.thread_id = threadId;
@@ -267,6 +273,99 @@ export class WorkspaceApiClient {
     return (await this.request(path, {
       method: "PUT", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ blocks }),
+    })).json();
+  }
+
+  _cellsBase(ref) {
+    return `/api/projects/${encodeURIComponent(ref.project_id)}/datasets/` +
+      `${encodeURIComponent(ref.dataset_id)}/versions/${encodeURIComponent(ref.version_id)}`;
+  }
+
+  async listCells(ref) {
+    return (await (await this.request(`${this._cellsBase(ref)}/cells`)).json()).cells || [];
+  }
+
+  async createCell(ref, payload) {
+    return (await (await this.request(`${this._cellsBase(ref)}/cells`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json()).cell;
+  }
+
+  async updateCell(ref, cellId, payload) {
+    return (await (await this.request(`${this._cellsBase(ref)}/cells/${encodeURIComponent(cellId)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json()).cell;
+  }
+
+  async deleteCell(ref, cellId) {
+    return (await this.request(`${this._cellsBase(ref)}/cells/${encodeURIComponent(cellId)}`, {
+      method: "DELETE",
+    })).json();
+  }
+
+  async listCellRevisions(ref, cellId) {
+    return (await (await this.request(`${this._cellsBase(ref)}/cells/${encodeURIComponent(cellId)}/revisions`)).json()).revisions || [];
+  }
+
+  async interpretCell(ref, cellId, payload) {
+    return (await this.request(`${this._cellsBase(ref)}/cells/${encodeURIComponent(cellId)}/interpret`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json();
+  }
+
+  async listCellDependencies(ref) {
+    return (await (await this.request(`${this._cellsBase(ref)}/cells/dependencies`)).json()).dependencies || [];
+  }
+
+  async addCellDependency(ref, payload) {
+    return (await (await this.request(`${this._cellsBase(ref)}/cells/dependencies`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json()).dependency;
+  }
+
+  async removeCellDependency(ref, payload) {
+    return (await (await this.request(`${this._cellsBase(ref)}/cells/dependencies`, {
+      method: "DELETE", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json());
+  }
+
+  async getReproducibilityPlan(ref, startCellId = null) {
+    const qs = startCellId ? `?start_cell_id=${encodeURIComponent(startCellId)}` : "";
+    return (await this.request(`${this._cellsBase(ref)}/cells/reproducibility-plan${qs}`)).json();
+  }
+
+  async getReportDraft(ref, format = "json") {
+    const qs = `?format=${encodeURIComponent(format)}`;
+    const res = await this.request(`${this._cellsBase(ref)}/report-draft${qs}`);
+    return format === "markdown" ? res.text() : res.json();
+  }
+
+  async listClaims(ref) {
+    return (await (await this.request(`${this._cellsBase(ref)}/claims`)).json()).claims || [];
+  }
+
+  async createClaim(ref, payload) {
+    return (await (await this.request(`${this._cellsBase(ref)}/claims`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json()).claim;
+  }
+
+  async updateClaimStatus(ref, claimId, status) {
+    return (await (await this.request(`${this._cellsBase(ref)}/claims/${encodeURIComponent(claimId)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    })).json()).claim;
+  }
+
+  async deleteClaim(ref, claimId) {
+    return (await this.request(`${this._cellsBase(ref)}/claims/${encodeURIComponent(claimId)}`, {
+      method: "DELETE",
     })).json();
   }
 

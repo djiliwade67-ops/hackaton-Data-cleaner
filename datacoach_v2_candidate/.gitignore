@@ -1,0 +1,27 @@
+# Secrets et jetons locaux
+.env
+.env.*
+!.env.example
+.local-token
+
+# Environnements virtuels & caches Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Bases locales, artefacts et fichiers de test générés
+*.sqlite
+*.sqlite3
+*.db
+test-artifacts/
+data/uploads/
+.test-smoke-*.sqlite3
+
+# OS / éditeurs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,44 +1,57 @@
-# DATA CLEANER AI V2
+# DATA CLEANER AI V2 (DataCoach Studio v2)
 
-Workspace web pour importer un CSV, inspecter son profil et demander des
-analyses à l’agent. Les calculs Python et SQL s’exécutent dans les runtimes
-WebAssembly locaux du navigateur.
+Workspace web local pour importer des données multi-formats, inspecter leur profil
+et leur qualité, explorer un carnet Python/SQL/Texte interactif et dialoguer avec
+l’agent d’analyse. Les calculs Python et SQL s’exécutent localement dans le
+navigateur via WebAssembly (Pyodide et DuckDB-WASM).
+
+## Formats pris en charge
+
+- **Tabulaires** : CSV, TSV, Excel (`.xlsx`, `.xls`), JSON, JSONL / NDJSON, Parquet (`.parquet`), SQLite lecture seule (`.sqlite`, `.sqlite3`, `.db`).
+- **Documents & OCR** : PDF natif (`pdfplumber`), PDF scanné et images PNG / JPEG / WebP (OCR local Tesseract `fra+eng`), fichiers texte (`.txt`).
 
 ## Démarrage local
 
 1. Copie `config/.env.example` vers `.env`, puis renseigne `GEMINI_API_KEY`.
-   Les clés fournisseur restent dans `.env`, ignoré par Git.
-2. Dans PowerShell, depuis ce dossier, lance `deployment\run_local.ps1`.
-3. Ouvre `http://127.0.0.1:8000/`. Le workspace ouvre automatiquement une
-   session locale; aucun jeton n’est demandé à l’utilisateur.
+   Les clés fournisseur et `.local-token` restent locaux et sont ignorés par Git (`.gitignore`).
+2. Installe les dépendances **dans le bon `.venv`** du projet :
 
-Gemini `gemini-3.5-flash-lite` est le modèle local par défaut. Au premier
-démarrage, le lanceur crée et conserve dans `.env` un secret de session local.
-La page web principale est servie à `/workspace`; la documentation de l’API
-reste accessible à `/docs`.
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
-Les imports PDF texte utilisent pdfplumber. Les PDF scannés utilisent Tesseract
-local pour l’OCR, avec les langues française et anglaise installées.
+> **Note Windows / Python 3.14** : `pyarrow>=22` est requis pour disposer d’un wheel précompilé (les versions `<21` échouent sans `cmake`).
+> Pour l’OCR local sur les images et PDF scannés, vérifie que Tesseract et les modèles `fra` / `eng` (`data/tessdata/fra.traineddata`, `eng.traineddata`) sont présents.
 
-Les projets, datasets, profils et conversations sont conservés dans la base
-SQLite locale configurée par le lanceur. Le navigateur mémorise aussi le projet
-et le dataset actifs et restaure leur conversation et leur tableau de bord au
-retour; un dataset déjà importé n’a pas besoin d’être téléversé de nouveau.
+3. Lance le serveur FastAPI en PowerShell depuis ce dossier :
+
+```powershell
+deployment\run_local.ps1
+```
+
+4. Ouvre la page `/workspace` sur le port local affiché par le lanceur (ex. port `8002`). La documentation API est servie à `/docs`.
+
+Gemini `gemini-3.5-flash-lite` est le modèle local par défaut. Les projets, datasets,
+profils, conversations et cellules du carnet sont conservés dans SQLite.
 
 ## Runtimes du navigateur
 
-Pyodide et DuckDB-WASM sont servis depuis `frontend/vendor/`. Pour vérifier les
-deux moteurs sur une fixture synthétique, ouvre
-`/frontend/workspace/runtime_smoke.html`. Pour réinstaller les dépendances
-locales, lance `deployment\install_browser_runtimes.ps1` avec l’accès réseau.
+Pyodide et DuckDB-WASM sont servis depuis `frontend/vendor/`. Pour vérifier les deux
+moteurs sur une fixture synthétique, ouvre `/frontend/workspace/runtime_smoke.html`.
+Pour réinstaller les dépendances navigateur locales, lance `deployment\install_browser_runtimes.ps1`.
 
-## Tests API
+## Tests
 
 ```powershell
-..\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Les limites d’isolation et les dépendances à l’identité applicative sont
-décrites dans `backend/execution/README.md` et `backend/security/README.md`.
-Le suivi des fonctionnalités et les consignes de reprise figurent dans
-`docs/CODEX_HANDOFF.md`.
+Pour lancer uniquement les tests des ajouts récents (catalogue de graphiques, libellés
+temps réel de l’agent et parseur JSONL/NDJSON) :
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest tests.test_new_features -v
+```
+
+Les limites d’isolation et les dépendances à l’identité applicative sont décrites dans
+`backend/execution/README.md` et `backend/security/README.md`.

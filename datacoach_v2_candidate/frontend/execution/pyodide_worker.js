@@ -2,7 +2,7 @@
 let pyodide;
 
 const SAFE_BUILTINS = [
-  "abs", "all", "any", "bool", "dict", "enumerate", "float", "int", "len",
+  "abs", "all", "any", "bool", "dict", "enumerate", "float", "int", "isinstance", "len",
   "list", "max", "min", "range", "round", "set", "sorted", "str", "sum",
   "tuple", "zip", "print", "map", "filter", "Exception", "ValueError", "TypeError", "__import__",
 ];
@@ -23,16 +23,16 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 SAFE_NAMES = ${JSON.stringify(SAFE_BUILTINS)}
-SAFE_ATTRS = set("DataFrame Series columns index shape dtype dtypes name dt str year month day iloc loc copy to_string to_numeric drop_duplicates select_dtypes apply groupby agg aggregate mean median sum min max count std var quantile describe info value_counts sort_values sort_index reset_index rename drop dropna fillna astype nunique isna isnull notna notnull corr rank head tail pivot_table crosstab tolist to_dict to_frame round abs clip between isin contains duplicated unique first last size items keys values append extend update set_index to_datetime date_range concat merge assign replace strip lower upper cut qcut nan inf pi sqrt log exp array arange where corrcoef percentile isnan isfinite ttest_ind ttest_rel mannwhitneyu chi2_contingency pearsonr spearmanr kendalltau normaltest shapiro f_oneway kruskal sem".split())
+SAFE_ATTRS = set("DataFrame Series NA NaT Categorical Index Timestamp Timedelta get_dummies factorize api types is_numeric_dtype is_string_dtype is_datetime64_any_dtype is_bool_dtype is_categorical_dtype empty T ndim size columns index shape dtype dtypes name names dt str year month day hour minute second weekday dayofweek dayofyear quarter isocalendar date time strftime tz_localize tz_convert iloc loc at iat copy to_string to_numeric to_datetime to_timedelta to_numpy to_list tolist to_dict to_frame to_records to_period to_timestamp drop_duplicates select_dtypes apply map applymap transform filter groupby agg aggregate mean median mode sum prod min max count std var sem skew kurt kurtosis quantile describe info value_counts sort_values sort_index sort_level reset_index set_index rename rename_axis droplevel swaplevel drop dropna fillna ffill bfill interpolate astype infer_objects nunique isna isnull notna notnull corr corrwith cov rank head tail sample nlargest nsmallest idxmax idxmin pct_change cumsum cumprod cummax cummin rolling expanding ewm shift diff pivot pivot_table crosstab melt explode stack unstack transpose squeeze reindex align compare equals clip between isin contains duplicated unique first last size items keys values get setdefault pop append extend insert remove clear reverse sort update concat merge join assign cut qcut split rsplit splitlines lstrip rstrip strip casefold capitalize title swapcase lower upper replace startswith endswith find rfind format zfill center ljust rjust encode decode isnumeric isdigit isdecimal isalpha isalnum isspace islower isupper istitle extract extractall findall match fullmatch slice len cat pad wrap normalize nan inf pi e sqrt log log1p log10 log2 exp expm1 sin cos tan abs sign floor ceil round array asarray arange linspace logspace zeros ones full where select argmax argmin argsort flatten ravel reshape concatenate vstack hstack bincount histogram digitize corrcoef percentile polyfit polyval interp isnan isinf isfinite isclose allclose nanmean nanmedian nanstd nansum nanmin nanmax any all add sub mul div floordiv mod pow power dot tril triu float64 int64 bool_ number datetime64 le lt ge gt eq ne ttest_ind ttest_rel mannwhitneyu chi2_contingency pearsonr spearmanr kendalltau normaltest shapiro f_oneway kruskal zscore linregress ranksums wilcoxon levene bartlett kstest anderson iqr date_range".split())
 BLOCKED_ATTRS = {"read_csv", "read_table", "read_json", "read_parquet", "read_pickle", "read_excel",
                  "read_sql", "read_html", "read_fwf", "to_csv", "to_json", "to_parquet",
                  "to_pickle", "to_excel", "to_sql", "to_hdf", "to_feather", "to_stata",
                  "eval", "query", "pipe", "savefig", "show", "connect", "urlopen"}
 PLOT_MODULE_ATTRS = {
-    "plt": set("subplots subplot figure close clf cla gca gcf get_fignums title suptitle xlabel ylabel xlim ylim xticks yticks legend grid tight_layout subplots_adjust margins axhline axvline text annotate show rc_context".split()),
+    "plt": set("subplots subplot figure close clf cla gca gcf get_fignums title suptitle xlabel ylabel xlim ylim xticks yticks legend grid tight_layout subplots_adjust margins axhline axvline axhspan axvspan text annotate show rc_context bar barh scatter hist boxplot violinplot pie plot fill_between step errorbar imshow matshow colorbar axis tick_params style".split()),
     "sns": set("barplot countplot boxplot violinplot stripplot swarmplot histplot kdeplot ecdfplot scatterplot lineplot heatmap pairplot jointplot displot relplot catplot lmplot regplot set_theme set_style set_context color_palette cubehelix_palette diverging_palette despine".split()),
 }
-AXIS_ATTRS = set("plot plot_date scatter bar barh bar_label hist hist2d hexbin boxplot violinplot pie fill fill_between step stairs imshow matshow pcolormesh contour contourf errorbar annotate text set_title get_title set_xlabel get_xlabel set_ylabel get_ylabel set_xlim get_xlim set_ylim get_ylim set_xticks set_yticks set_xticklabels set_yticklabels get_xticks get_yticks get_xticklabels get_yticklabels invert_yaxis invert_xaxis tick_params legend get_legend grid axhline axvline margins twinx set set_facecolor set_axisbelow spines set_visible patches containers get_width get_height get_x get_y get_text set_text set_alpha set_color set_edgecolor set_linewidth set_fontsize set_rotation set_ha set_va".split())
+AXIS_ATTRS = set("plot plot_date scatter bar barh bar_label hist hist2d hexbin boxplot violinplot pie fill fill_between step stairs imshow matshow pcolormesh contour contourf errorbar annotate text set_title get_title set_xlabel get_xlabel set_ylabel get_ylabel set_xlim get_xlim set_ylim get_ylim set_xticks set_yticks set_xticklabels set_yticklabels get_xticks get_yticks get_xticklabels get_yticklabels invert_yaxis invert_xaxis tick_params ticklabel_format legend get_legend grid axhline axvline axhspan axvspan margins twinx set set_facecolor set_axisbelow set_aspect set_box_aspect axis spines set_visible patches containers xaxis yaxis set_major_formatter set_major_locator get_width get_height get_x get_y get_text set_text set_alpha set_color set_edgecolor set_linewidth set_fontsize set_rotation set_ha set_va".split())
 BLOCKED_NAMES = {"open", "eval", "exec", "compile", "__import__", "getattr", "setattr", "delattr", "globals", "locals", "vars", "dir", "input", "help", "breakpoint", "memoryview", "object", "type", "super", "classmethod", "staticmethod", "property"}
 
 class Guard(ast.NodeVisitor):
@@ -48,7 +48,7 @@ class Guard(ast.NodeVisitor):
                ast.If, ast.Pass, ast.Import, ast.ImportFrom, ast.alias,
                ast.For, ast.While, ast.FunctionDef, ast.arguments, ast.arg,
                ast.Return, ast.AugAssign, ast.Break, ast.Continue, ast.Lambda,
-               ast.JoinedStr, ast.FormattedValue)
+               ast.JoinedStr, ast.FormattedValue, ast.Starred)
     def generic_visit(self, node):
         if not isinstance(node, self.allowed):
             raise ValueError("Construction Python non autorisée : " + type(node).__name__)
@@ -61,11 +61,13 @@ class Guard(ast.NodeVisitor):
             raise ValueError("Accès interne Python non autorisé.")
         if isinstance(node.value, ast.Name) and node.value.id in {"pd", "np", "stats"}:
             if node.attr not in SAFE_ATTRS:
-                raise ValueError("Fonction de bibliothèque non autorisée.")
+                raise ValueError("Fonction de bibliothèque non autorisée : " + node.value.id + "." + node.attr)
         if isinstance(node.value, ast.Name) and node.value.id in PLOT_MODULE_ATTRS:
             if node.attr not in PLOT_MODULE_ATTRS[node.value.id]:
                 raise ValueError("Fonction de visualisation non autorisée : " + node.value.id + "." + node.attr)
-        if node.attr in {"savefig", "get_figure", "get_canvas", "canvas", "figure"}:
+        if node.attr in {"savefig", "get_figure", "get_canvas", "canvas"}:
+            raise ValueError("Accès interne de visualisation non autorisé.")
+        if node.attr == "figure" and not (isinstance(node.value, ast.Name) and node.value.id == "plt"):
             raise ValueError("Accès interne de visualisation non autorisé.")
         if isinstance(node.value, ast.Name) and node.value.id not in {"pd", "np", "stats", "plt", "sns"}:
             if node.attr not in AXIS_ATTRS and node.attr not in SAFE_ATTRS:
@@ -141,24 +143,76 @@ def bounded(value):
     if isinstance(value, (list, tuple)): return [bounded(v) for v in value[:500]]
     return json_default(value)
 
+def bounded_table(value, max_rows=100, max_cols=100):
+    if isinstance(value, pd.Series):
+        name = str(value.name) if value.name is not None else "valeur"
+        frame = value.to_frame(name=name)
+    elif isinstance(value, pd.DataFrame):
+        frame = value
+    else:
+        return None
+    total_rows = int(len(frame))
+    total_cols = int(len(frame.columns))
+    sliced = frame.iloc[:max_rows, :max_cols]
+    numeric_cols = [bool(pd.api.types.is_numeric_dtype(sliced.iloc[:, i])) for i in range(len(sliced.columns))]
+    return {
+        "index": [json_default(idx) for idx in sliced.index.tolist()],
+        "index_name": str(sliced.index.name) if sliced.index.name is not None else "",
+        "columns": [str(c)[:120] for c in sliced.columns],
+        "numeric_cols": numeric_cols,
+        "rows": [[json_default(v) for v in row] for row in sliced.itertuples(index=False, name=None)],
+        "total_rows": total_rows,
+        "total_cols": total_cols,
+        "truncated": total_rows > max_rows or total_cols > max_cols,
+    }
+
 def execute(code, csv_text, params, filters):
     tree = ast.parse(code, mode="exec")
     Guard().visit(tree)
     df, applied, exclusion = apply_filters(parse_csv(csv_text), filters)
     safe = {name: getattr(builtins, name) for name in SAFE_NAMES}
     printed = []
+    tables = []
     def capture_print(*values, **options):
         separator = str(options.get("sep", " "))
         ending = str(options.get("end", "\n"))
-        printed.append(separator.join(str(value) for value in values) + ending)
+        text_parts = []
+        for value in values:
+            if isinstance(value, (pd.DataFrame, pd.Series)):
+                tbl = bounded_table(value)
+                if tbl is not None:
+                    tables.append(tbl)
+            else:
+                text_parts.append(str(value))
+        if text_parts:
+            printed.append(separator.join(text_parts) + ending)
+    def safe_hasattr(obj, name):
+        if not isinstance(name, str) or name.startswith("_"):
+            return False
+        return hasattr(obj, name)
     safe["print"] = capture_print
+    safe["hasattr"] = safe_hasattr
     scope = {"__builtins__": safe, "pd": pd, "np": np, "stats": stats, "plt": plt, "sns": sns,
              "df": df, "params": params, "result": None, "charts": [], "kpis": []}
     plt.close("all")
     sns.set_theme(style="whitegrid", palette=["#3B6E7D", "#634EE0", "#4A6B38", "#7D5B1B", "#A64444", "#636368"])
     output_buffer = io.StringIO()
+    last_value = None
     with contextlib.redirect_stdout(output_buffer):
-        exec(compile(tree, "<analysis>", "exec"), scope, scope)
+        if tree.body and isinstance(tree.body[-1], ast.Expr):
+            exec_body = ast.Module(body=tree.body[:-1], type_ignores=[])
+            if exec_body.body:
+                exec(compile(exec_body, "<analysis>", "exec"), scope, scope)
+            last_expr = ast.Expression(body=tree.body[-1].value)
+            last_value = eval(compile(last_expr, "<analysis>", "eval"), scope, scope)
+        else:
+            exec(compile(tree, "<analysis>", "exec"), scope, scope)
+    if isinstance(last_value, (pd.DataFrame, pd.Series)):
+        tbl = bounded_table(last_value)
+        if tbl is not None:
+            tables.append(tbl)
+    elif last_value is not None and not printed and not output_buffer.getvalue() and len(plt.get_fignums()) == 0:
+        printed.append(str(last_value))
     figure_charts = []
     warnings = []
     for number in plt.get_fignums()[:8]:
@@ -175,10 +229,13 @@ def execute(code, csv_text, params, filters):
     plt.close("all")
     raw_result = scope.get("result")
     printed_output = ("".join(printed) + output_buffer.getvalue())[:12_000]
-    if raw_result is None and printed_output:
-        raw_result = {"output": printed_output}
-    elif isinstance(raw_result, dict) and printed_output:
-        raw_result = {**raw_result, "output": printed_output}
+    if raw_result is None and (printed_output or tables):
+        raw_result = {}
+    if isinstance(raw_result, dict):
+        if printed_output:
+            raw_result = {**raw_result, "output": printed_output}
+        if tables:
+            raw_result = {**raw_result, "tables": tables[:6]}
     result = json.loads(json.dumps(bounded(raw_result), default=json_default))
     charts = json.loads(json.dumps(bounded(scope.get("charts", []))[:8], default=json_default))
     charts.extend(figure_charts)

@@ -21,7 +21,7 @@ const DIST_PALETTE = [
   "var(--coral)",
 ];
 const PROJECT_VIZ_COLORS = ["var(--cyan)", "var(--lime)", "var(--primary)", "var(--solar)", "var(--muted)", "var(--coral)"];
-const VIEWS = ["projets", "import", "workspace", "explorer", "quality", "semantic", "agent", "detail", "report", "history", "settings"];
+const VIEWS = ["projets", "import", "workspace", "explorer", "quality", "semantic", "agent", "notebook", "detail", "report", "history", "settings"];
 
 let activeNav = "projets";
 let selectedExplorerCol = "";
@@ -186,7 +186,7 @@ function updateSidebarStatus(state) {
     textEl.textContent = ds ? `Prêt sur ${shortVersion(ds.version_id)}` : "En attente d’un dataset";
   } else if (ds) {
     titleEl.textContent = "TRAÇABILITÉ ACTIVE";
-    const kind = ds.version_kind === "prepared" ? "préparée" : "source";
+    const kind = ds.version_kind === "prepared" ? "nettoyée" : "source";
     textEl.textContent = `Version ${shortVersion(ds.version_id)} · ${kind}`;
   } else {
     titleEl.textContent = "STUDIO ACTIF";
@@ -337,7 +337,7 @@ async function renderProjectsView(state) {
   if (!projects.length) {
     grid.append(el("div", { class: "st-card", style: "grid-column:1/-1;text-align:center;padding:32px;color:var(--muted)" }, [
       el("strong", { style: "display:block;color:var(--ink);font-size:15px;margin-bottom:6px", text: "Aucun projet créé pour l’instant" }),
-      el("span", { text: "Créez votre premier espace ou importez un fichier CSV, Excel, JSON ou PDF." }),
+      el("span", { text: "Créez votre premier espace ou importez un fichier CSV, Excel, JSON, PDF, TXT ou une image." }),
     ]));
     return;
   }
@@ -379,7 +379,7 @@ async function renderProjectsView(state) {
       el("p", {
         class: "st-project-card-desc",
         text: latest
-          ? `${realChart?.spec?.title ? `${realChart.spec.title} · ` : ""}${latest.version_kind === "prepared" ? "Version préparée" : "Source originale"} · rôle ${project.role}.`
+          ? `${realChart?.spec?.title ? `${realChart.spec.title} · ` : ""}${latest.version_kind === "prepared" ? "Version nettoyée" : "Source originale"} · rôle ${project.role}.`
           : "Cliquez pour importer un premier fichier dans cet espace.",
       }),
       el("div", { class: "st-project-card-foot" }, [
@@ -438,6 +438,11 @@ async function updateImportPreview(file) {
 
   const isTextTabular = /\.(csv|tsv)$/i.test(file.name);
   const isJson = /\.json$/i.test(file.name);
+  const isJsonl = /\.(jsonl|ndjson)$/i.test(file.name);
+  const isTxt = /\.txt$/i.test(file.name);
+  const isParquet = /\.parquet$/i.test(file.name);
+  const isSqlite = /\.(sqlite|sqlite3|db)$/i.test(file.name);
+  const isImage = /\.(png|jpg|jpeg|webp)$/i.test(file.name);
 
   if (isTextTabular) {
     try {
@@ -505,6 +510,86 @@ async function updateImportPreview(file) {
       statsBox.replaceChildren(el("span", { style: "color:var(--muted)", text: "JSON prêt · validation complète côté serveur" }));
       statsBox.hidden = false; tableWrap.hidden = true;
     }
+  } else if (isJsonl) {
+    try {
+      const sampleText = await file.slice(0, 256 * 1024).text();
+      const lines = sampleText.split(/\r?\n/).filter((l) => l.trim()).slice(0, 6);
+      const rows = [];
+      for (const line of lines) {
+        try {
+          const obj = JSON.parse(line);
+          if (obj && typeof obj === "object" && !Array.isArray(obj)) rows.push(obj);
+        } catch { /* ignore truncated last line */ }
+      }
+      if (rows.length) {
+        const headers = [...new Set(rows.flatMap((r) => Object.keys(r)))].slice(0, 6);
+        const trH = el("tr");
+        for (const col of headers) trH.append(el("th", { text: col }));
+        head.append(trH);
+        for (const row of rows.slice(0, 4)) {
+          const tr = el("tr");
+          for (const col of headers) {
+            const v = row[col];
+            const empty = v == null || v === "";
+            tr.append(el("td", { style: empty ? "color:var(--coral)" : "", text: empty ? "null" : (typeof v === "object" ? JSON.stringify(v) : String(v)) }));
+          }
+          body.append(tr);
+        }
+        statsBox.replaceChildren(
+          el("span", { style: "color:var(--cyan)", text: `${rows.length} ligne(s) aperçu` }),
+          el("span", { style: "color:var(--lime)", text: `${headers.length} col.` }),
+          el("span", { style: "color:var(--muted)", text: "JSONL/NDJSON" }),
+        );
+        statsBox.hidden = false; tableWrap.hidden = false;
+      } else {
+        throw new Error("no rows");
+      }
+    } catch {
+      statsBox.replaceChildren(el("span", { style: "color:var(--muted)", text: "JSONL/NDJSON prêt · validation complète côté serveur" }));
+      statsBox.hidden = false; tableWrap.hidden = true;
+    }
+  } else if (isTxt) {
+    try {
+      const sampleText = await file.slice(0, 64 * 1024).text();
+      const lines = sampleText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 5);
+      if (lines.length) {
+        const trH = el("tr");
+        trH.append(el("th", { text: "ligne" }), el("th", { text: "texte" }));
+        head.append(trH);
+        lines.forEach((line, idx) => {
+          const tr = el("tr");
+          tr.append(el("td", { text: String(idx + 1) }), el("td", { text: line.slice(0, 120) }));
+          body.append(tr);
+        });
+        statsBox.replaceChildren(
+          el("span", { style: "color:var(--cyan)", text: `${lines.length}+ ligne(s)` }),
+          el("span", { style: "color:var(--lime)", text: `${(file.size / 1024).toFixed(1)} Ko` }),
+          el("span", { style: "color:var(--muted)", text: "TXT → ligne, texte" }),
+        );
+        statsBox.hidden = false; tableWrap.hidden = false;
+      }
+    } catch {
+      statsBox.replaceChildren(el("span", { style: "color:var(--muted)", text: "TXT prêt · extraction côté serveur" }));
+      statsBox.hidden = false; tableWrap.hidden = true;
+    }
+  } else if (isParquet) {
+    statsBox.replaceChildren(
+      el("span", { style: "color:var(--cyan)", text: `${(file.size / 1024 / 1024).toFixed(2)} Mo` }),
+      el("span", { style: "color:var(--lime)", text: "Parquet · types conservés côté serveur" }),
+    );
+    statsBox.hidden = false; tableWrap.hidden = true;
+  } else if (isSqlite) {
+    statsBox.replaceChildren(
+      el("span", { style: "color:var(--cyan)", text: `${(file.size / 1024 / 1024).toFixed(2)} Mo` }),
+      el("span", { style: "color:var(--lime)", text: "SQLite · choisissez la table à importer" }),
+    );
+    statsBox.hidden = false; tableWrap.hidden = true;
+  } else if (isImage) {
+    statsBox.replaceChildren(
+      el("span", { style: "color:var(--cyan)", text: `${(file.size / 1024).toFixed(1)} Ko` }),
+      el("span", { style: "color:var(--lime)", text: "OCR Tesseract (français/anglais) à l’import" }),
+    );
+    statsBox.hidden = false; tableWrap.hidden = true;
   } else {
     statsBox.replaceChildren(
       el("span", { style: "color:var(--cyan)", text: `${(file.size / 1024 / 1024).toFixed(2)} Mo` }),

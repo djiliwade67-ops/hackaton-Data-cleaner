@@ -39,5 +39,11 @@ export function formatReadingNumber(value) {
 }
 
 export function getDatasetType(name) {
-  return String(name || "CSV").split(".").pop().slice(0, 4).toUpperCase();
+  const ext = String(name || "csv").split(".").pop().toLowerCase();
+  if (ext === "jsonl" || ext === "ndjson") return "JSONL";
+  if (ext === "sqlite" || ext === "sqlite3" || ext === "db") return "SQLITE";
+  if (ext === "parquet") return "PARQUET";
+  if (ext === "jpeg") return "JPEG";
+  if (ext === "webp") return "WEBP";
+  return ext.slice(0, 6).toUpperCase();
 }

@@ -1,0 +1,7 @@
+RAPPORT DES VENTES
+Période : juin 2026
+Ventes de matériel informatique
+Nord : 12 commandes
+Sud : 8 commandes
+Est : 10 commandes
+Ouest : 7 commandes

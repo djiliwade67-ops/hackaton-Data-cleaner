@@ -13,8 +13,12 @@ from uuid import uuid4
 
 from .contracts import DatasetRef, InspectRequest, Inspection, InspectedColumn
 from .parsers.excel import canonicalize_excel, list_sheet_names
+from .parsers.documents import canonicalize_image, canonicalize_text
 from .parsers.json_table import canonicalize_json
+from .parsers.jsonl import canonicalize_jsonl
+from .parsers.parquet import canonicalize_parquet
 from .parsers.pdf import canonicalize_pdf
+from .parsers.sqlite_db import canonicalize_sqlite, list_sqlite_tables
 from .quality import inspect_quality, is_date_column, parse_date_value
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
@@ -135,9 +139,11 @@ class DatasetInspector:
 
     def preview_sheets(self, name: str, raw: bytes):
         extension = Path(name).suffix.casefold()
-        if extension not in {".xlsx", ".xls"}:
-            return []
-        return list_sheet_names(name, raw)
+        if extension in {".xlsx", ".xls"}:
+            return list_sheet_names(name, raw)
+        if extension in {".sqlite", ".sqlite3", ".db"}:
+            return list_sqlite_tables(raw)
+        return []
 
     def import_file(self, project_id: str, name: str, raw: bytes,
                     sheet_name: str | None = None, header_row: int = 1):
@@ -160,11 +166,29 @@ class DatasetInspector:
         elif extension == ".json":
             columns, canonical, row_count = canonicalize_json(raw)
             selected_header_row = 1
+        elif extension in {".jsonl", ".ndjson"}:
+            columns, canonical, row_count = canonicalize_jsonl(raw)
+            source_format = "jsonl"
+            selected_header_row = 1
+        elif extension == ".parquet":
+            columns, canonical, row_count = canonicalize_parquet(raw)
+            source_format = "parquet"
+            selected_header_row = 1
+        elif extension in {".sqlite", ".sqlite3", ".db"}:
+            columns, canonical, row_count, selected_sheet = canonicalize_sqlite(raw, table_name=sheet_name)
+            source_format = "sqlite"
+            selected_header_row = 1
         elif extension == ".pdf":
             columns, canonical, row_count, source_format = canonicalize_pdf(raw)
             selected_header_row = 1
+        elif extension == ".txt":
+            columns, canonical, row_count, source_format = canonicalize_text(raw)
+            selected_header_row = 1
+        elif extension in {".png", ".jpg", ".jpeg", ".webp"}:
+            columns, canonical, row_count, source_format = canonicalize_image(raw)
+            selected_header_row = 1
         else:
-            raise ValueError("Formats acceptés : CSV, TSV, XLSX, XLS, JSON tabulaire et PDF.")
+            raise ValueError("Formats acceptés : CSV, TSV, XLSX, XLS, JSON, JSONL/NDJSON, Parquet, SQLite (.sqlite, .sqlite3, .db), PDF, TXT, PNG, JPEG et WebP.")
         ref = DatasetRef(project_id=project_id, dataset_id=uuid4().hex,
                          version_id=uuid4().hex)
         digest = hashlib.sha256(raw).hexdigest()

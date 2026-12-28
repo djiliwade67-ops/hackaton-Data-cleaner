@@ -3,10 +3,28 @@
 import csv
 import hashlib
 import io
+import statistics
+from collections import Counter
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from .contracts import DatasetRef, PreparationAction, PreparationRecord
+
+_MISSING_TOKENS = {"", "na", "n/a", "null", "none", "nan"}
+
+
+def _is_missing(value: str) -> bool:
+    return value.strip().casefold() in _MISSING_TOKENS
+
+
+def _parse_float(value: str):
+    cleaned = value.strip().replace(" ", "").replace(",", ".")
+    if not cleaned:
+        return None
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
 
 
 class DatasetPreparer:
@@ -31,26 +49,185 @@ class DatasetPreparer:
         for action in actions:
             before = len(rows)
             changes = []
+            affected_cells = 0
+            selected = set(action.columns or header)
+            unknown = selected.difference(header)
+            if unknown:
+                raise ValueError("Une colonne sélectionnée n’existe pas dans cette version.")
+            positions = [index for index, name in enumerate(header) if name in selected]
+            columns = [header[index] for index in positions] if action.columns or action.kind in {
+                "trim_text", "normalize_case", "fill_missing_values", "drop_missing_rows",
+                "remove_column_duplicates", "drop_columns", "clip_outliers_iqr"
+            } else []
+
             if action.kind == "trim_text":
-                selected = set(action.columns or header)
-                unknown = selected.difference(header)
-                if unknown:
-                    raise ValueError("Une colonne de normalisation n’existe pas dans cette version.")
-                positions = {index for index, name in enumerate(header) if name in selected}
-                affected = 0
                 for row_number, row in enumerate(rows, start=2):
                     for index in positions:
+                        if index >= len(row):
+                            continue
                         value = row[index]
                         trimmed = value.strip()
                         if trimmed != value:
                             row[index] = trimmed
-                            affected += 1
+                            affected_cells += 1
                             if len(changes) < 100:
                                 changes.append({"row_number": row_number, "column": header[index],
                                                 "before": value, "after": trimmed})
-                detail = f"Espaces en bordure retirés dans {affected} cellule(s)."
+                detail = f"Espaces en bordure retirés dans {affected_cells} cellule(s)."
                 reason = "Uniformiser les valeurs textuelles en retirant les espaces au début et à la fin, sans modifier le contenu interne."
-                columns = [header[index] for index in sorted(positions)]
+
+            elif action.kind == "normalize_case":
+                mode = action.case_mode or "lower"
+                for row_number, row in enumerate(rows, start=2):
+                    for index in positions:
+                        if index >= len(row):
+                            continue
+                        value = row[index]
+                        if _is_missing(value):
+                            continue
+                        if mode == "upper":
+                            transformed = value.upper()
+                        elif mode == "title":
+                            transformed = value.title()
+                        else:
+                            transformed = value.lower()
+                        if transformed != value:
+                            row[index] = transformed
+                            affected_cells += 1
+                            if len(changes) < 100:
+                                changes.append({"row_number": row_number, "column": header[index],
+                                                "before": value, "after": transformed})
+                mode_label = {"lower": "minuscules", "upper": "majuscules", "title": "Initiales"}.get(mode, mode)
+                detail = f"Casse normalisée ({mode_label}) dans {affected_cells} cellule(s)."
+                reason = "Uniformiser l’écriture des catégories textuelles pour éviter les doublons liés aux majuscules/minuscules."
+
+            elif action.kind == "fill_missing_values":
+                strategy = action.fill_strategy or "auto"
+                fill_map: dict[int, str] = {}
+                for index in positions:
+                    present = [row[index] for row in rows if index < len(row) and not _is_missing(row[index])]
+                    if not present:
+                        continue
+                    if strategy == "constant" and action.fill_value is not None:
+                        fill_map[index] = action.fill_value
+                        continue
+                    nums = [_parse_float(v) for v in present]
+                    is_numeric = all(n is not None for n in nums) and len(nums) > 0
+                    if strategy in {"median", "mean"} and is_numeric:
+                        val = statistics.median(nums) if strategy == "median" else statistics.mean(nums)
+                        fill_map[index] = str(round(val, 4)).rstrip("0").rstrip(".") if "." in str(round(val, 4)) else str(round(val, 4))
+                    elif strategy == "auto" and is_numeric:
+                        val = statistics.median(nums)
+                        rounded = round(val, 4)
+                        fill_map[index] = str(int(rounded)) if rounded == int(rounded) else str(rounded)
+                    else:
+                        counts = Counter(v.strip() for v in present if v.strip())
+                        if counts:
+                            fill_map[index] = counts.most_common(1)[0][0]
+                for row_number, row in enumerate(rows, start=2):
+                    for index, replacement in fill_map.items():
+                        if index >= len(row):
+                            continue
+                        if _is_missing(row[index]):
+                            old_val = row[index]
+                            row[index] = replacement
+                            affected_cells += 1
+                            if len(changes) < 100:
+                                changes.append({"row_number": row_number, "column": header[index],
+                                                "before": old_val or "(vide)", "after": replacement})
+                detail = f"{affected_cells} valeur(s) manquante(s) remplie(s) (stratégie : {strategy})."
+                reason = "Compléter les valeurs absentes (médiane pour les colonnes numériques, valeur la plus fréquente pour le texte)."
+
+            elif action.kind == "drop_missing_rows":
+                kept = []
+                for row_number, row in enumerate(rows, start=2):
+                    has_missing = any(index >= len(row) or _is_missing(row[index]) for index in positions)
+                    if not has_missing:
+                        kept.append(row)
+                    elif len(changes) < 100:
+                        changes.append({"row_number": row_number,
+                                        "values": dict(zip(header[:12], row[:12]))})
+                rows = kept
+                removed = before - len(rows)
+                detail = f"{removed} ligne(s) contenant des valeurs manquantes supprimée(s)."
+                reason = "Écarter les enregistrements incomplets afin de travailler uniquement sur des lignes renseignées."
+
+            elif action.kind == "remove_column_duplicates":
+                key_positions = positions if action.columns else list(range(len(header)))
+                seen = {}
+                unique = []
+                for row_number, row in enumerate(rows, start=2):
+                    key = tuple(row[i].strip().casefold() if i < len(row) else "" for i in key_positions)
+                    if key not in seen:
+                        seen[key] = row_number
+                        unique.append(row)
+                    elif len(changes) < 100:
+                        changes.append({"row_number": row_number, "duplicate_of_row": seen[key],
+                                        "values": dict(zip(header[:12], row[:12]))})
+                rows = unique
+                removed = before - len(rows)
+                detail = f"{removed} doublon(s) partiel(s) retiré(s) sur {', '.join(columns[:4])}."
+                reason = "Conserver la première occurrence pour chaque combinaison unique sur les colonnes sélectionnées."
+
+            elif action.kind == "drop_columns":
+                if not action.columns:
+                    raise ValueError("Précise au moins une colonne à supprimer.")
+                drop_set = set(positions)
+                keep_positions = [i for i in range(len(header)) if i not in drop_set]
+                if not keep_positions:
+                    raise ValueError("Impossible de supprimer toutes les colonnes du dataset.")
+                dropped_names = [header[i] for i in positions]
+                for row_number, row in enumerate(rows, start=2):
+                    for i in positions:
+                        if i < len(row) and not _is_missing(row[i]):
+                            affected_cells += 1
+                            if len(changes) < 100:
+                                changes.append({"row_number": row_number, "column": header[i],
+                                                "before": row[i], "after": "(colonne supprimée)"})
+                header = [header[i] for i in keep_positions]
+                rows = [[row[i] if i < len(row) else "" for i in keep_positions] for row in rows]
+                detail = f"{len(dropped_names)} colonne(s) supprimée(s) : {', '.join(dropped_names[:6])}."
+                reason = "Écarter les colonnes trop incomplètes ou non pertinentes pour l’analyse."
+
+            elif action.kind == "clip_outliers_iqr":
+                def _fmt_num(val: float) -> str:
+                    rounded = round(val, 4)
+                    return str(int(rounded)) if rounded == int(rounded) else str(rounded)
+                bounds_by_idx: dict[int, tuple[float, float]] = {}
+                for index in positions:
+                    nums = []
+                    for row in rows:
+                        if index < len(row) and not _is_missing(row[index]):
+                            parsed = _parse_float(row[index])
+                            if parsed is not None:
+                                nums.append(parsed)
+                    if len(nums) < 4:
+                        continue
+                    nums.sort()
+                    q1 = nums[len(nums) // 4]
+                    q3 = nums[(len(nums) * 3) // 4]
+                    iqr = q3 - q1
+                    if iqr <= 0:
+                        continue
+                    bounds_by_idx[index] = (q1 - 1.5 * iqr, q3 + 1.5 * iqr)
+                for row_number, row in enumerate(rows, start=2):
+                    for index, (low, high) in bounds_by_idx.items():
+                        if index >= len(row) or _is_missing(row[index]):
+                            continue
+                        parsed = _parse_float(row[index])
+                        if parsed is None:
+                            continue
+                        if parsed < low or parsed > high:
+                            old_val = row[index]
+                            clipped = _fmt_num(low if parsed < low else high)
+                            row[index] = clipped
+                            affected_cells += 1
+                            if len(changes) < 100:
+                                changes.append({"row_number": row_number, "column": header[index],
+                                                "before": old_val, "after": clipped})
+                detail = f"{affected_cells} valeur(s) aberrante(s) plafonnée(s) (méthode IQR)."
+                reason = "Ramener les valeurs extrêmes aux bornes Q1 − 1,5·IQR et Q3 + 1,5·IQR sans supprimer de lignes."
+
             else:
                 seen = {}
                 unique = []
@@ -63,16 +240,17 @@ class DatasetPreparer:
                         changes.append({"row_number": row_number, "duplicate_of_row": seen[key],
                                         "values": dict(zip(header[:12], row[:12]))})
                 rows = unique
-                affected = before - len(rows)
-                detail = f"{affected} ligne(s) strictement dupliquée(s) retirée(s)."
+                removed = before - len(rows)
+                detail = f"{removed} ligne(s) strictement dupliquée(s) retirée(s)."
                 reason = "Éviter de compter plusieurs fois des lignes entièrement identiques ; les doublons partiels restent conservés."
                 columns = []
+
             records.append(PreparationRecord(
                 operation_id=uuid4().hex, actor_id=actor_id,
                 created_at=datetime.now(timezone.utc).isoformat(),
                 kind=action.kind, columns=columns,
                 rows_before=before, rows_after=len(rows),
-                affected_cells=affected if action.kind == "trim_text" else 0,
+                affected_cells=affected_cells,
                 reason=reason, detail=detail, changes=changes))
 
         output = io.StringIO(newline="")

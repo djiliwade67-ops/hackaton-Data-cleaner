@@ -1,9 +1,9 @@
 /** Assemble le canal API et les runners navigateur sans clés fournisseur. */
 import { BrowserExecutionClient } from "../execution/execution_channel.js?v=20261224-4";
 import { DuckDbWasmSessionFactory } from "../execution/duckdb_wasm_session.js?v=20261224-2";
-import { PyodideRunner } from "../execution/pyodide_runner.js?v=20261227-9";
+import { PyodideRunner } from "../execution/pyodide_runner.js?v=20261228-py3";
 import { SqlRunner } from "../execution/sql_runner.js?v=20261224-3";
-import { WorkspaceApiClient } from "./api_client.js?v=20261225-1";
+import { WorkspaceApiClient } from "./api_client.js?v=20261228-int1";
 
 export async function createWorkspaceRuntime({ api, ref, pyodide = {}, duckdb = {} }) {
   if (!(api instanceof WorkspaceApiClient)

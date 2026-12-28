@@ -7,6 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from threading import RLock
 from typing import Any
+from uuid import uuid4
 
 from ..data.contracts import DatasetRef
 from ..agent.memory import AnalyticMemory, ConversationTurn
@@ -142,6 +143,32 @@ class SQLiteStore:
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
                 CREATE INDEX IF NOT EXISTS cell_revisions_cell_idx
                     ON cell_revisions(cell_id,revision_number);
+                CREATE TABLE IF NOT EXISTS cell_dependencies (
+                    project_id TEXT NOT NULL,
+                    dataset_id TEXT NOT NULL,
+                    version_id TEXT NOT NULL,
+                    upstream_cell_id TEXT NOT NULL REFERENCES notebook_cells(cell_id) ON DELETE CASCADE,
+                    downstream_cell_id TEXT NOT NULL REFERENCES notebook_cells(cell_id) ON DELETE CASCADE,
+                    link_kind TEXT NOT NULL DEFAULT 'data' CHECK(link_kind IN ('data','parameter','chart','conclusion')),
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY(upstream_cell_id, downstream_cell_id));
+                CREATE INDEX IF NOT EXISTS cell_dependencies_scope_idx
+                    ON cell_dependencies(project_id,dataset_id,version_id);
+                CREATE TABLE IF NOT EXISTS verified_claims (
+                    claim_id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL,
+                    dataset_id TEXT NOT NULL,
+                    version_id TEXT NOT NULL,
+                    statement TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'unsupported' CHECK(status IN ('verified','needs_review','unsupported')),
+                    evidence_json TEXT NOT NULL DEFAULT '[]',
+                    source_cell_id TEXT,
+                    source_operation_id TEXT,
+                    created_by TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+                CREATE INDEX IF NOT EXISTS verified_claims_scope_idx
+                    ON verified_claims(project_id,dataset_id,version_id);
             """)
             columns = {row["name"] for row in db.execute("PRAGMA table_info(datasets)")}
             if "original_content" not in columns:
@@ -203,6 +230,8 @@ class SQLiteStore:
 
     def delete_project(self, project_id: str) -> bool:
         with self._lock, self._db() as db:
+            db.execute("DELETE FROM verified_claims WHERE project_id=?", (project_id,))
+            db.execute("DELETE FROM cell_dependencies WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM notebook_cells WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM notebook_blocks WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM semantic_overrides WHERE project_id=?", (project_id,))
@@ -806,6 +835,263 @@ class SQLiteStore:
             }
             for row in rows
         ]
+
+    # ---------- Cell dependencies & reproducibility DAG (Étape 3) ----------
+
+    def list_cell_dependencies(self, project_id: str, dataset_id: str,
+                               version_id: str) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT upstream_cell_id,downstream_cell_id,link_kind,created_at "
+                "FROM cell_dependencies "
+                "WHERE project_id=? AND dataset_id=? AND version_id=? "
+                "ORDER BY created_at ASC",
+                (project_id, dataset_id, version_id),
+            ).fetchall()
+        return [
+            {
+                "upstream_cell_id": row["upstream_cell_id"],
+                "downstream_cell_id": row["downstream_cell_id"],
+                "link_kind": row["link_kind"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+
+    def add_cell_dependency(
+        self,
+        project_id: str,
+        dataset_id: str,
+        version_id: str,
+        upstream_cell_id: str,
+        downstream_cell_id: str,
+        link_kind: str = "data",
+    ) -> dict[str, Any]:
+        allowed_kinds = {"data", "parameter", "chart", "conclusion"}
+        if link_kind not in allowed_kinds:
+            raise ValueError(f"Type de lien invalide : {link_kind}")
+        if upstream_cell_id == downstream_cell_id:
+            raise ValueError("Une cellule ne peut pas dépendre d'elle-même.")
+        with self._lock, self._db() as db:
+            for cid in (upstream_cell_id, downstream_cell_id):
+                row = db.execute(
+                    "SELECT 1 FROM notebook_cells "
+                    "WHERE cell_id=? AND project_id=? AND dataset_id=? AND version_id=?",
+                    (cid, project_id, dataset_id, version_id),
+                ).fetchone()
+                if not row:
+                    raise ValueError(f"Cellule introuvable dans cette version : {cid}")
+            existing_rows = db.execute(
+                "SELECT upstream_cell_id,downstream_cell_id FROM cell_dependencies "
+                "WHERE project_id=? AND dataset_id=? AND version_id=?",
+                (project_id, dataset_id, version_id),
+            ).fetchall()
+            adj: dict[str, list[str]] = {}
+            for r in existing_rows:
+                adj.setdefault(r["upstream_cell_id"], []).append(r["downstream_cell_id"])
+            # Reject cycle: check if upstream is reachable from downstream
+            stack = [downstream_cell_id]
+            visited: set[str] = set()
+            while stack:
+                node = stack.pop()
+                if node == upstream_cell_id:
+                    raise ValueError("Dépendance circulaire détectée : ce lien créerait un cycle.")
+                if node in visited:
+                    continue
+                visited.add(node)
+                stack.extend(adj.get(node, []))
+            db.execute(
+                "INSERT INTO cell_dependencies("
+                "project_id,dataset_id,version_id,upstream_cell_id,downstream_cell_id,link_kind,created_at) "
+                "VALUES(?,?,?,?,?,?,CURRENT_TIMESTAMP) "
+                "ON CONFLICT(upstream_cell_id,downstream_cell_id) DO UPDATE SET link_kind=excluded.link_kind",
+                (project_id, dataset_id, version_id, upstream_cell_id, downstream_cell_id, link_kind),
+            )
+        return {
+            "upstream_cell_id": upstream_cell_id,
+            "downstream_cell_id": downstream_cell_id,
+            "link_kind": link_kind,
+        }
+
+    def remove_cell_dependency(self, upstream_cell_id: str, downstream_cell_id: str) -> bool:
+        with self._lock, self._db() as db:
+            cursor = db.execute(
+                "DELETE FROM cell_dependencies WHERE upstream_cell_id=? AND downstream_cell_id=?",
+                (upstream_cell_id, downstream_cell_id),
+            )
+            return cursor.rowcount > 0
+
+    def compute_reproducibility_plan(
+        self,
+        project_id: str,
+        dataset_id: str,
+        version_id: str,
+        start_cell_id: str | None = None,
+    ) -> dict[str, Any]:
+        cells = self.list_notebook_cells(project_id, dataset_id, version_id)
+        deps = self.list_cell_dependencies(project_id, dataset_id, version_id)
+        cell_map = {c["cell_id"]: c for c in cells}
+        pos_map = {c["cell_id"]: c["position"] for c in cells}
+
+        adj: dict[str, set[str]] = {cid: set() for cid in cell_map}
+        indegree: dict[str, int] = {cid: 0 for cid in cell_map}
+        upstream_map: dict[str, set[str]] = {cid: set() for cid in cell_map}
+
+        for d in deps:
+            u, v = d["upstream_cell_id"], d["downstream_cell_id"]
+            if u in cell_map and v in cell_map and v not in adj[u]:
+                adj[u].add(v)
+                upstream_map[v].add(u)
+                indegree[v] += 1
+
+        # Include implicit parent_cell_id edges when valid
+        for c in cells:
+            p = c.get("parent_cell_id")
+            cid = c["cell_id"]
+            if p and p in cell_map and p != cid and cid not in adj[p]:
+                adj[p].add(cid)
+                upstream_map[cid].add(p)
+                indegree[cid] += 1
+
+        # Optional restriction to start_cell_id + its transitive downstream dependents
+        target_set: set[str] | None = None
+        if start_cell_id:
+            if start_cell_id not in cell_map:
+                raise ValueError(f"Cellule de départ introuvable : {start_cell_id}")
+            target_set = set()
+            stack = [start_cell_id]
+            while stack:
+                node = stack.pop()
+                if node in target_set:
+                    continue
+                target_set.add(node)
+                stack.extend(adj.get(node, ()))
+
+        # Kahn's topological sort, tie-breaking by cell position
+        ready = sorted((cid for cid, deg in indegree.items() if deg == 0), key=lambda cid: pos_map.get(cid, 0))
+        full_order: list[str] = []
+        while ready:
+            node = ready.pop(0)
+            full_order.append(node)
+            for nxt in sorted(adj.get(node, ()), key=lambda cid: pos_map.get(cid, 0)):
+                indegree[nxt] -= 1
+                if indegree[nxt] == 0:
+                    ready.append(nxt)
+                    ready.sort(key=lambda cid: pos_map.get(cid, 0))
+
+        execution_order = [cid for cid in full_order if target_set is None or cid in target_set]
+
+        # Stale cell detection: downstream older than any upstream
+        stale_cell_ids: list[str] = []
+        for cid in execution_order:
+            cell_updated = str(cell_map[cid].get("updated_at") or "")
+            if any(str(cell_map[u].get("updated_at") or "") > cell_updated for u in upstream_map.get(cid, ())):
+                stale_cell_ids.append(cid)
+
+        return {
+            "execution_order": execution_order,
+            "stale_cell_ids": stale_cell_ids,
+            "dependencies": deps,
+            "total_cells": len(execution_order),
+        }
+
+    # ---------- Verifiable claims linked to evidence (Étape 6) ----------
+
+    @staticmethod
+    def _row_to_claim(row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            evidence = json.loads(row["evidence_json"] or "[]")
+        except (TypeError, ValueError):
+            evidence = []
+        return {
+            "claim_id": row["claim_id"],
+            "project_id": row["project_id"],
+            "dataset_id": row["dataset_id"],
+            "version_id": row["version_id"],
+            "statement": row["statement"],
+            "status": row["status"],
+            "evidence": evidence if isinstance(evidence, list) else [],
+            "source_cell_id": row["source_cell_id"],
+            "source_operation_id": row["source_operation_id"],
+            "created_by": row["created_by"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_claims(self, project_id: str, dataset_id: str,
+                    version_id: str) -> list[dict[str, Any]]:
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT claim_id,project_id,dataset_id,version_id,statement,status,"
+                "evidence_json,source_cell_id,source_operation_id,created_by,"
+                "created_at,updated_at "
+                "FROM verified_claims WHERE project_id=? AND dataset_id=? AND version_id=? "
+                "ORDER BY created_at DESC",
+                (project_id, dataset_id, version_id),
+            ).fetchall()
+        return [self._row_to_claim(row) for row in rows]
+
+    def get_claim(self, claim_id: str) -> dict[str, Any] | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT claim_id,project_id,dataset_id,version_id,statement,status,"
+                "evidence_json,source_cell_id,source_operation_id,created_by,"
+                "created_at,updated_at FROM verified_claims WHERE claim_id=?",
+                (claim_id,),
+            ).fetchone()
+        return self._row_to_claim(row) if row else None
+
+    def create_claim(
+        self,
+        project_id: str,
+        dataset_id: str,
+        version_id: str,
+        *,
+        statement: str,
+        status: str = "unsupported",
+        evidence: list[dict[str, Any]] | None = None,
+        source_cell_id: str | None = None,
+        source_operation_id: str | None = None,
+        created_by: str = "",
+    ) -> dict[str, Any]:
+        allowed = {"verified", "needs_review", "unsupported"}
+        if status not in allowed:
+            raise ValueError(f"Statut de conclusion invalide : {status}")
+        cid = uuid4().hex
+        ev = evidence if isinstance(evidence, list) else []
+        with self._lock, self._db() as db:
+            db.execute(
+                "INSERT INTO verified_claims("
+                "claim_id,project_id,dataset_id,version_id,statement,status,"
+                "evidence_json,source_cell_id,source_operation_id,created_by,"
+                "created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)",
+                (
+                    cid, project_id, dataset_id, version_id,
+                    str(statement or "").strip()[:2000], status,
+                    json.dumps(ev, ensure_ascii=False, default=str),
+                    source_cell_id, source_operation_id, str(created_by or "")[:128],
+                ),
+            )
+        return self.get_claim(cid)  # type: ignore[return-value]
+
+    def update_claim_status(self, claim_id: str, status: str) -> dict[str, Any] | None:
+        allowed = {"verified", "needs_review", "unsupported"}
+        if status not in allowed:
+            raise ValueError(f"Statut de conclusion invalide : {status}")
+        with self._lock, self._db() as db:
+            cursor = db.execute(
+                "UPDATE verified_claims SET status=?, updated_at=CURRENT_TIMESTAMP WHERE claim_id=?",
+                (status, claim_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get_claim(claim_id)
+
+    def delete_claim(self, claim_id: str) -> bool:
+        with self._lock, self._db() as db:
+            cursor = db.execute("DELETE FROM verified_claims WHERE claim_id=?", (claim_id,))
+            return cursor.rowcount > 0
 
     # ---------- Multi-thread conversation persistence (v2) ----------
 

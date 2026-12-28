@@ -40,9 +40,24 @@ class QualityIssue(DataContract):
     status: Literal["open", "accepted", "resolved", "ignored"] = "open"
 
 
+PreparationKind = Literal[
+    "trim_text",
+    "remove_exact_duplicates",
+    "remove_column_duplicates",
+    "fill_missing_values",
+    "drop_missing_rows",
+    "normalize_case",
+    "drop_columns",
+    "clip_outliers_iqr",
+]
+
+
 class PreparationAction(DataContract):
-    kind: Literal["trim_text", "remove_exact_duplicates"]
+    kind: PreparationKind
     columns: list[str] = Field(default_factory=list, max_length=500)
+    fill_strategy: Literal["auto", "median", "mean", "mode", "constant"] = "auto"
+    fill_value: str | None = Field(default=None, max_length=200)
+    case_mode: Literal["lower", "upper", "title"] = "lower"
 
 
 class PreparationChange(DataContract):
@@ -58,7 +73,7 @@ class PreparationRecord(DataContract):
     operation_id: str
     actor_id: str
     created_at: str
-    kind: Literal["trim_text", "remove_exact_duplicates"]
+    kind: PreparationKind
     columns: list[str] = Field(default_factory=list)
     rows_before: int = Field(ge=0)
     rows_after: int = Field(ge=0)

@@ -1,0 +1,24 @@
+LOT DE TEST DIFFICILE DATACOACH
+
+ventes_heterogenes.parquet
+163 lignes. Doublons, valeurs nulles, quantités négatives ou extrêmes,
+dates invalides et catégories avec espaces et majuscules variables.
+
+evenements_variables.jsonl / .ndjson
+Champs absents, objets imbriqués et valeurs de types différents.
+Le fichier reste du JSON valide ligne par ligne.
+
+base_ventes.sqlite
+Trois tables : ventes, regions, retours. Regions contient un doublon
+et une valeur nulle. Retours contient un identifiant absent des ventes.
+
+notes_irregulieres.txt
+Texte libre, dates incohérentes, doublon possible et montant erroné.
+
+scan_degrade.*
+Texte incliné, bruité et légèrement flou pour évaluer l’OCR.
+Comparer avec notes_irregulieres.txt pour repérer les erreurs.
+
+cas_invalides/
+JSONL tronqué et texte vide. Vérifier que l’import affiche une erreur claire.
+Les formats doivent être pris en charge par l’application pour être importés.

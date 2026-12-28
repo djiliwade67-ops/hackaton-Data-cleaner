@@ -1,9 +1,9 @@
-import { WorkspaceApiClient } from "./api_client.js?v=20261226-st23";
-import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261227-9";
+import { WorkspaceApiClient } from "./api_client.js?v=20261228-int1";
+import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261228-py3";
 import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261227-7";
-import { buildDashboardChartCodes, buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261227-mpl6";
+import { buildDashboardChartCodes, buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261228-cat1";
 import { renderMarkdown } from "./utils/markdown.js?v=20261225-st12";
-import { parseCsvText, formatReadingNumber, getDatasetType } from "./utils/csv_parse.js?v=20261225-st12";
+import { parseCsvText, formatReadingNumber, getDatasetType } from "./utils/csv_parse.js?v=20261228-formats1";
 import {
   dashboardRefKey,
   dashboardCacheKey,
@@ -39,7 +39,7 @@ function usableChartCount(operations) {
     `${spec.chart_type}:${spec.title.trim().toLocaleLowerCase("fr")}`)).size;
 }
 
-function text(id, value) { $(id).textContent = value == null ? "" : String(value); }
+function text(id, value) { const node = $(id); if (node) node.textContent = value == null ? "" : String(value); }
 function error(message = "") { const node = $("error"); node.textContent = message; node.hidden = !message; }
 function workspaceStatus(message = "") {
   const node = $("workspace-status");
@@ -90,20 +90,20 @@ function openDrawer() {
   $("drawer-input").focus();
 }
 function getRef() { return state.ref; }
-function resetSourceView() {
+function resetSourceView({ keepView = false } = {}) {
   workspaceStatus("");
   state.contextEpoch += 1;
   state.busy = false;
   state.runtime?.close(); state.runtime = null;
   state.file = null; state.sheetName = ""; state.headerRow = 1;
-  state.history = []; state.pending = ""; state.response = null; state.inspection = null;
+  state.history = []; stopThinking(); state.response = null; state.inspection = null;
   state.dashboardConfig = null; state.lastRef = ""; state.threadId = null; state.threads = [];
   $("file-input").value = ""; $("header-row").value = "1";
   $("sheet-picker").hidden = true; $("header-row-picker").hidden = true;
   $("attachment").hidden = true; $("home-input").value = ""; $("drawer-input").value = "";
   $("home-send").disabled = !state.api; $("drawer-send").disabled = !state.api;
   $("home-form").removeAttribute("aria-busy"); $("drawer-form").removeAttribute("aria-busy");
-  error(""); syncThreads(); showView("chat");
+  error(""); syncThreads(); if (!keepView) showView("chat");
 }
 
 const UI_LANG = {
@@ -115,7 +115,7 @@ const UI_LANG = {
     copy: "Copier",
     copied: "Copié",
     copyFail: "Indisponible",
-    homePlaceholder: "Posez votre question ou demandez un graphique (ex. « Montre un graphique par catégorie »)…",
+    homePlaceholder: "Posez une question ou demandez un graphique…",
     drawerPlaceholder: "Interroger les résultats ou demander un graphique…",
     attach: "Joindre un fichier",
     send: "Envoyer",
@@ -243,6 +243,124 @@ function extractMessageKpis(response) {
   return out;
 }
 
+let thinkingTimer = null;
+let thinkingStartedAt = 0;
+
+function stopThinking() {
+  if (thinkingTimer) {
+    clearInterval(thinkingTimer);
+    thinkingTimer = null;
+  }
+  thinkingStartedAt = 0;
+  state.pending = "";
+  state.pendingSteps = [];
+}
+
+function startThinking() {
+  stopThinking();
+  thinkingStartedAt = Date.now();
+  state.pendingSteps = [];
+  state.pending = "En cours…";
+  thinkingTimer = setInterval(() => {
+    if (!state.pending) { stopThinking(); return; }
+    const elapsedSec = Math.max(0, Math.floor((Date.now() - thinkingStartedAt) / 1000));
+    for (const el of document.querySelectorAll(".dc-thinking-elapsed")) {
+      el.textContent = elapsedSec > 0 ? `· ${elapsedSec} s` : "";
+    }
+  }, 1000);
+}
+
+function applyAgentStepEvent(step) {
+  if (!step || !step.label || !state.pending) return;
+  const steps = Array.isArray(state.pendingSteps) ? state.pendingSteps : [];
+  const stepId = String(step.id || step.label);
+  const existing = steps.find((item) => item.id === stepId);
+  if (existing) {
+    existing.label = step.label;
+    existing.status = step.status || "done";
+    existing.detail = step.detail || "";
+  } else {
+    steps.push({
+      id: stepId,
+      label: step.label,
+      status: step.status || "active",
+      detail: step.detail || "",
+    });
+  }
+  state.pendingSteps = steps.slice(-10);
+  syncThreads();
+}
+
+function bindAgentStepListener(runtime) {
+  if (!runtime?.socket || runtime.agentStepBound) return;
+  runtime.agentStepBound = true;
+  runtime.socket.addEventListener("message", (event) => {
+    let msg;
+    try { msg = typeof event.data === "string" ? JSON.parse(event.data) : event.data; }
+    catch { return; }
+    if (msg?.type === "agent.step" && msg.step) {
+      applyAgentStepEvent(msg.step);
+    }
+  });
+}
+
+function createThinkingWidget(headlineText) {
+  const card = document.createElement("div");
+  card.className = "dc-thinking-card";
+
+  const head = document.createElement("div");
+  head.className = "dc-thinking-head";
+
+  const glyph = document.createElement("span");
+  glyph.className = "dc-thinking-glyph";
+  glyph.setAttribute("aria-hidden", "true");
+  glyph.innerHTML = '<svg viewBox="0 0 24 18" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    + '<circle class="dc-tg-dot" cx="4" cy="11" r="2.2" fill="var(--primary, #5b46e8)"/>'
+    + '<circle class="dc-tg-dot" cx="11.5" cy="7" r="2.6" fill="var(--cyan, #3b82f6)"/>'
+    + '<circle class="dc-tg-dot" cx="19" cy="11" r="2.2" fill="var(--primary, #5b46e8)"/>'
+    + '</svg>';
+
+  const headline = document.createElement("span");
+  headline.className = "dc-thinking-headline";
+  const steps = Array.isArray(state.pendingSteps) ? state.pendingSteps : [];
+  const active = [...steps].reverse().find((s) => s.status === "active");
+  headline.textContent = active ? active.label : (headlineText || "En cours…");
+
+  const elapsed = document.createElement("span");
+  elapsed.className = "dc-thinking-elapsed";
+  const secs = thinkingStartedAt ? Math.max(0, Math.floor((Date.now() - thinkingStartedAt) / 1000)) : 0;
+  elapsed.textContent = secs > 0 ? `· ${secs} s` : "";
+
+  head.append(glyph, headline, elapsed);
+  card.append(head);
+
+  if (steps.length) {
+    const list = document.createElement("ul");
+    list.className = "dc-thinking-steps";
+    for (const step of steps) {
+      const status = step.status === "error" ? "is-error" : step.status === "done" ? "is-done" : "is-active";
+      const li = document.createElement("li");
+      li.className = `dc-thinking-step ${status}`;
+      const icon = document.createElement("span");
+      icon.className = "dc-thinking-step-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
+      const textSpan = document.createElement("span");
+      textSpan.textContent = step.label;
+      li.append(icon, textSpan);
+      if (step.detail) {
+        const detailSpan = document.createElement("span");
+        detailSpan.className = "dc-thinking-step-detail";
+        detailSpan.textContent = step.detail;
+        li.append(detailSpan);
+      }
+      list.append(li);
+    }
+    card.append(list);
+  }
+  return card;
+}
+
 function addMessage(container, role, content, model = "", extras = {}) {
   const isUser = role === "user";
   const row = document.createElement("article");
@@ -259,19 +377,42 @@ function addMessage(container, role, content, model = "", extras = {}) {
   label.textContent = isUser ? uiText("you") : model ? `DataCoach · ${model}` : "DataCoach";
   const contentBox = document.createElement("div"); contentBox.className = "v5-message-content";
   if (extras.pending) {
-    const typing = document.createElement("div");
-    typing.className = "dc-typing-bubble";
-    const dots = document.createElement("span");
-    dots.className = "dc-typing-dots";
-    dots.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
-    const statusText = document.createElement("span");
-    statusText.textContent = content || uiText("thinking");
-    typing.append(dots, statusText);
-    bubble.append(label, typing);
+    bubble.append(createThinkingWidget(content));
   } else {
+    bubble.append(label);
+    if (!isUser && Array.isArray(extras.steps) && extras.steps.length) {
+      const details = document.createElement("details");
+      details.className = "dc-steps-disclosure";
+      const summary = document.createElement("summary");
+      summary.textContent = `Actions effectuées (${extras.steps.length})`;
+      details.append(summary);
+      const list = document.createElement("ul");
+      list.className = "dc-thinking-steps";
+      for (const step of extras.steps) {
+        const status = step.status === "error" ? "is-error" : "is-done";
+        const li = document.createElement("li");
+        li.className = `dc-thinking-step ${status}`;
+        const icon = document.createElement("span");
+        icon.className = "dc-thinking-step-icon";
+        icon.setAttribute("aria-hidden", "true");
+        icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>';
+        const textSpan = document.createElement("span");
+        textSpan.textContent = step.label;
+        li.append(icon, textSpan);
+        if (step.detail) {
+          const detailSpan = document.createElement("span");
+          detailSpan.className = "dc-thinking-step-detail";
+          detailSpan.textContent = step.detail;
+          li.append(detailSpan);
+        }
+        list.append(li);
+      }
+      details.append(list);
+      bubble.append(details);
+    }
     const message = document.createElement("div"); message.className = "v5-message-text";
     renderMarkdown(message, content);
-    bubble.append(label, message);
+    bubble.append(message);
     if (!isUser && extras.kpis?.length) {
       const kpiStrip = document.createElement("div");
       kpiStrip.className = "dc-chat-kpis";
@@ -330,6 +471,7 @@ function syncThreads() {
         charts: item.charts,
         kpis: item.kpis,
         operations: item.operations,
+        steps: item.steps,
         messageId: item.message_id || "",
       });
     }
@@ -439,9 +581,11 @@ async function refreshDatasets(preferred = "") {
   } }));
   const select = $("dataset-select"); select.replaceChildren(new Option("Sélectionner un dataset", ""));
   for (const item of state.datasets) {
-    const kind = item.version_kind === "prepared" ? "préparée" : "source";
+    const kind = item.version_kind === "prepared" ? "nettoyée" : "source";
     const parent = item.parent_version_id ? ` · parent ${item.parent_version_id.slice(0, 8)}` : "";
-    const sheet = item.sheet_name ? ` · feuille ${item.sheet_name}` : "";
+    const sheet = item.sheet_name
+      ? ` · ${item.source_format === "sqlite" ? "table" : "feuille"} ${item.sheet_name}`
+      : "";
     select.add(new Option(`${item.name || item.dataset_id} · ${kind}${sheet}${parent}`,
       `${item.ref.dataset_id}:${item.ref.version_id}`));
   }
@@ -468,7 +612,7 @@ async function refreshProjects(selected = "") {
   if (select.value) try { localStorage.setItem("dc-active-project", select.value); } catch { /* facultatif */ }
   await refreshDatasets();
 }
-async function restoreSavedDashboard() {
+async function restoreSavedDashboard({ keepView = false } = {}) {
   const ref = state.ref;
   if (!ref) {
     workspaceStatus($("project-select").value
@@ -555,7 +699,7 @@ async function restoreSavedDashboard() {
   }
   if (!stillSelected()) return false;
   syncThreads();
-  renderDashboard(state.response, state.inspection); showView("dashboard");
+  renderDashboard(state.response, state.inspection); if (!keepView) showView("dashboard");
   workspaceStatus("");
   return true;
 }
@@ -828,13 +972,77 @@ function renderQuality(inspection) {
   d.append(p4, s4); $("quality-kpis").append(d);
   const selected = state.datasets.find((item) => item.ref.dataset_id === state.ref?.dataset_id
     && item.ref.version_id === state.ref?.version_id);
-  text("quality-version", selected
-    ? `${selected.version_kind === "prepared" ? "Version préparée" : "Version source"} · ${selected.ref.version_id.slice(0, 8)}`
-    : "Version active");
+  const isCleaned = selected?.version_kind === "prepared";
+  const qView = $("st-view-quality");
+  if (qView) qView.dataset.qualityState = isCleaned ? "clean" : "source";
+  const qEyebrow = qView?.querySelector(".st-page-head .st-eyebrow");
+  const versionText = selected
+    ? `${isCleaned ? "Version nettoyée" : "Source originale"} · ${selected.ref.version_id.slice(0, 8)}`
+    : "Version active";
+  if ($("quality-version")) {
+    text("quality-version", versionText);
+  } else if (qEyebrow) {
+    qEyebrow.textContent = isCleaned
+      ? `✓ VERSION NETTOYÉE · PRÊTE À ANALYSER · ${versionText}`
+      : `SOURCE ORIGINALE · À VÉRIFIER ET NETTOYER · ${versionText}`;
+  }
+  const stateBanner = $("st-quality-state-banner");
+  if (stateBanner) {
+    stateBanner.hidden = !state.ref;
+    stateBanner.className = `st-quality-state-banner ${isCleaned ? "is-clean" : "is-source"}`;
+    const opsCount = Array.isArray(selected?.operations) ? selected.operations.length : 0;
+    const totalMissing = Object.values(inspection?.profile || {}).reduce((acc, p) => acc + (Number(p?.missing) || 0), 0);
+    const titleEl = $("st-quality-state-title");
+    const descEl = $("st-quality-state-desc");
+    const srcBtn = $("st-quality-switch-source");
+    const wsBtn = $("st-quality-open-workspace");
+    const nbBtn = $("st-quality-open-notebook");
+    if (isCleaned) {
+      if (titleEl) titleEl.textContent = "✓ Ce dataset est nettoyé";
+      if (descEl) {
+        descEl.textContent = `${opsCount} opération(s) de nettoyage appliquée(s) · ${totalMissing} cellule(s) manquante(s) restante(s) · source originale conservée.`;
+      }
+      if (srcBtn) {
+        srcBtn.hidden = !selected?.parent_version_id;
+        srcBtn.onclick = () => {
+          const parent = state.datasets.find((d) => d.ref.dataset_id === selected.ref.dataset_id && d.ref.version_id === selected.parent_version_id);
+          if (parent) {
+            $("dataset-select").value = `${parent.ref.dataset_id}:${parent.ref.version_id}`;
+            $("dataset-select").dispatchEvent(new Event("change"));
+          }
+        };
+      }
+      if (wsBtn) wsBtn.hidden = false;
+      if (nbBtn) nbBtn.hidden = false;
+    } else {
+      if (titleEl) titleEl.textContent = totalMissing > 0 ? `${totalMissing.toLocaleString("fr-FR")} cellule(s) manquante(s) détectée(s)` : "Version source originale";
+      if (descEl) {
+        descEl.textContent = "Sélectionnez les opérations dans l’Atelier de nettoyage à droite pour créer une nouvelle version nettoyée sans modifier ce fichier.";
+      }
+      if (srcBtn) srcBtn.hidden = true;
+      if (wsBtn) wsBtn.hidden = true;
+      if (nbBtn) nbBtn.hidden = true;
+    }
+  }
+  const diffTitle = $("st-diff-title");
+  if (diffTitle) {
+    diffTitle.textContent = isCleaned
+      ? "Nettoyage supplémentaire (optionnel)"
+      : "Choisissez les nettoyages à appliquer";
+  }
+  const cleanApplyBtn = $("st-clean-apply-btn");
+  if (cleanApplyBtn) {
+    cleanApplyBtn.textContent = isCleaned
+      ? "Appliquer un nettoyage supplémentaire"
+      : "Nettoyer et créer une nouvelle version";
+  }
+  const compareCard = $("st-compare-card");
+  if (compareCard && !isCleaned) compareCard.hidden = true;
   const project = state.projects.find((item) => item.project_id === state.ref?.project_id);
   const readOnly = project?.role === "viewer";
   $("prepare-trim").disabled = readOnly || !state.ref;
   $("prepare-deduplicate").disabled = readOnly || !state.ref;
+  if (cleanApplyBtn) cleanApplyBtn.disabled = readOnly || !state.ref;
   $("analyze-prepared-version").hidden = !state.ref || Boolean(state.response && state.lastRef === JSON.stringify(state.ref));
   renderPreparationHistory();
 }
@@ -866,12 +1074,31 @@ function preparationCode(operation) {
   if (operation.kind === "trim_text") {
     return `selected_columns = ${JSON.stringify(operation.columns || [])}\nselected_positions = [index for index, name in enumerate(header) if name in selected_columns]\nfor row in rows:\n    for index in selected_positions:\n        value = row[index]\n        trimmed = value.strip()\n        if trimmed != value:\n            row[index] = trimmed`;
   }
+  if (operation.kind === "fill_missing_values") {
+    return "# Remplissage automatique des valeurs manquantes\n# Numérique → médiane | Texte → valeur la plus fréquente";
+  }
+  if (operation.kind === "drop_missing_rows") {
+    return "# Suppression des lignes contenant au moins une cellule vide";
+  }
+  if (operation.kind === "normalize_case") {
+    return "# Normalisation de la casse des colonnes textuelles";
+  }
   return "seen = set()\nunique = []\nfor row in rows:\n    key = tuple(row)\n    if key not in seen:\n        seen.add(key)\n        unique.append(row)\nrows = unique";
 }
 function renderPreparationRecord(container, operation, compact = false) {
+  const opTitles = {
+    trim_text: "Retrait des espaces en bordure",
+    remove_exact_duplicates: "Retrait des doublons exacts",
+    remove_column_duplicates: "Retrait des doublons partiels",
+    fill_missing_values: "Remplissage des valeurs manquantes",
+    drop_missing_rows: "Suppression des lignes incomplètes",
+    normalize_case: "Normalisation de la casse",
+    drop_columns: "Suppression de colonnes",
+    clip_outliers_iqr: "Plafonnement des valeurs aberrantes (IQR)",
+  };
   const article = document.createElement("article"); article.className = "preparation-record";
   const title = document.createElement("h3");
-  title.textContent = operation.kind === "trim_text" ? "Retrait des espaces en bordure" : "Retrait des doublons exacts";
+  title.textContent = opTitles[operation.kind] || operation.kind;
   const reason = document.createElement("p"); reason.textContent = operation.reason || "Raison non enregistrée pour cette ancienne version.";
   const detail = document.createElement("p"); detail.textContent = operation.detail || "Détail de l’opération indisponible.";
   const scope = document.createElement("small");
@@ -881,12 +1108,14 @@ function renderPreparationRecord(container, operation, compact = false) {
   if (changes.length) {
     const details = document.createElement("details");
     const summary = document.createElement("summary");
-    const total = operation.kind === "trim_text" ? operation.affected_cells : Math.max(0, operation.rows_before - operation.rows_after);
+    const total = operation.kind === "remove_exact_duplicates" || operation.kind === "remove_column_duplicates" || operation.kind === "drop_missing_rows"
+      ? Math.max(0, operation.rows_before - operation.rows_after)
+      : operation.affected_cells;
     summary.textContent = `Voir ${changes.length} exemple(s) sur ${total} changement(s)`;
     const wrap = document.createElement("div"); wrap.className = "official-table-wrap";
     const table = document.createElement("table"); table.className = "quality-table preparation-changes";
     const head = document.createElement("thead"), header = document.createElement("tr");
-    const duplicate = operation.kind === "remove_exact_duplicates";
+    const duplicate = operation.kind === "remove_exact_duplicates" || operation.kind === "remove_column_duplicates";
     for (const name of duplicate ? ["Ligne retirée", "Doublon conservé", "Valeurs (aperçu)"] : ["Ligne", "Colonne", "Avant", "Après"]) {
       const th = document.createElement("th"); th.textContent = name; header.append(th);
     }
@@ -920,9 +1149,9 @@ function renderPreparationHistory() {
   $("preparation-history-content").replaceChildren(); $("report-cleaning-content").replaceChildren();
   if (!operations.length) return;
   const parentLabel = selected.parent_version_id ? selected.parent_version_id.slice(0, 8) : "inconnue";
-  text("preparation-history-context", `Version préparée ${selected.ref.version_id.slice(0, 8)} à partir de la version ${parentLabel}. La source originale est conservée et téléchargeable.`);
+  text("preparation-history-context", `Version nettoyée ${selected.ref.version_id.slice(0, 8)} à partir de la version ${parentLabel}. La source originale est conservée et téléchargeable.`);
   const reportLine = document.createElement("p");
-  reportLine.textContent = `Version préparée depuis ${parentLabel} · ${operations.length} opération(s) de nettoyage enregistrée(s).`;
+  reportLine.textContent = `Version nettoyée depuis ${parentLabel} · ${operations.length} opération(s) de nettoyage enregistrée(s).`;
   $("report-cleaning-content").append(reportLine);
   for (const operation of operations) {
     renderPreparationRecord($("preparation-history-content"), operation);
@@ -1035,43 +1264,453 @@ async function openQualityWorkspace() {
   } catch (failure) { error(failure.message || "Profil indisponible."); }
 }
 
-async function prepareSelectedDataset(kind) {
-  if (!state.ref || state.busy) return;
-  const actionLabel = kind === "trim_text" ? "retirer les espaces autour du texte" : "retirer les doublons exacts";
-  if (!window.confirm(`Créer une nouvelle version pour ${actionLabel} ? La source originale restera conservée.`)) return;
-  const button = kind === "trim_text" ? $("prepare-trim") : $("prepare-deduplicate");
-  button.disabled = true; text("quality-feedback", "Préparation de la nouvelle version…");
+const CLEAN_LABELS = {
+  trim_text: "retirer les espaces",
+  remove_exact_duplicates: "supprimer les doublons stricts",
+  remove_column_duplicates: "supprimer les doublons partiels",
+  fill_missing_values: "remplir les valeurs manquantes",
+  drop_missing_rows: "supprimer les lignes incomplètes",
+  normalize_case: "normaliser en minuscules",
+  drop_columns: "supprimer les colonnes sélectionnées",
+  clip_outliers_iqr: "plafonner les valeurs aberrantes (IQR)",
+};
+
+async function prepareSelectedActions(actions, { skipConfirm = false, keepCurrentView = false } = {}) {
+  if (!state.ref) return null;
+  if (!skipConfirm && state.busy) return null;
+  if (!Array.isArray(actions) || !actions.length) {
+    text("quality-feedback", "Cochez au moins une action de nettoyage.");
+    return null;
+  }
+  const summaryLabels = actions.map((a) => CLEAN_LABELS[a.kind] || a.kind).join(", ");
+  if (!skipConfirm && !window.confirm(`Créer une nouvelle version nettoyée (${summaryLabels}) ? La source originale restera conservée.`)) return null;
+  const cleanBtn = $("st-clean-apply-btn");
+  if (cleanBtn) cleanBtn.disabled = true;
+  if ($("prepare-trim")) $("prepare-trim").disabled = true;
+  if ($("prepare-deduplicate")) $("prepare-deduplicate").disabled = true;
+  text("quality-feedback", "Création de la nouvelle version nettoyée…");
   try {
-    const result = await state.api.prepareDataset(state.ref, [{ kind }]);
+    const result = await state.api.prepareDataset(state.ref, actions);
     await refreshDatasets(`${result.ref.dataset_id}:${result.ref.version_id}`);
     state.ref = result.ref; state.file = null; state.response = null; state.history = []; state.lastRef = "";
-    state.inspection = await state.api.getProfile(state.ref);
+    state.inspection = await state.api.inspectDataset(state.ref);
     state.dashboardConfig = { ...createDashboardConfig(state.inspection), refKey: dashboardRefKey(state.ref) };
+    localStorage.setItem(activeDatasetKey(state.ref.project_id), `${state.ref.dataset_id}:${state.ref.version_id}`);
     text("dash-file", getDatasetName());
-    text("dash-title", "Profil des données");
-    text("dash-period", "Profil et contrôles qualité de la version préparée");
-    state.standaloneQuality = true; $("print-report").hidden = true;
-    for (const tab of document.querySelectorAll('.v3-tabs [data-tab]')) {
-      const active = tab.dataset.tab === "quality";
-      tab.hidden = !active; tab.toggleAttribute("aria-current", active);
+    text("dash-title", "Vue d’ensemble");
+    text("dash-period", "Indicateurs et graphiques de la version nettoyée");
+    if (!keepCurrentView) {
+      state.standaloneQuality = true; $("print-report").hidden = true;
+      for (const tab of document.querySelectorAll('.v3-tabs [data-tab]')) {
+        const active = tab.dataset.tab === "quality";
+        tab.hidden = !active; tab.toggleAttribute("aria-current", active);
+      }
+      for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== "quality";
     }
-    for (const panel of document.querySelectorAll("[data-panel]")) panel.hidden = panel.dataset.panel !== "quality";
     renderQuality(state.inspection);
-    try {
-      const preview = await executeDashboardView(state.dashboardConfig);
-      renderFilteredData(preview, state.inspection, []);
-    } catch (failure) {
-      renderFilteredData(null, state.inspection, []);
-      text("quality-feedback", `Version créée, mais aperçu des lignes indisponible : ${failure.message || "erreur de calcul"}`);
+    if (!keepCurrentView) {
+      try {
+        const preview = await executeDashboardView(state.dashboardConfig);
+        renderFilteredData(preview, state.inspection, []);
+      } catch (failure) {
+        renderFilteredData(null, state.inspection, []);
+        text("quality-feedback", `Version créée, mais aperçu des lignes indisponible : ${failure.message || "erreur de calcul"}`);
+      }
     }
     const changed = result.operations.reduce((sum, operation) => sum + operation.affected_cells
       + Math.max(0, operation.rows_before - operation.rows_after), 0);
+    const shortVer = state.ref.version_id.slice(0, 8);
     if (!$("quality-feedback").textContent.startsWith("Version créée, mais")) {
-      text("quality-feedback", `Version ${state.ref.version_id.slice(0, 8)} créée. ${changed} changement(s) enregistré(s) ; détails et exemples ci-dessous.`);
+      text("quality-feedback", `Version nettoyée ${shortVer} créée (${changed} changement(s), ${result.row_count} ligne(s) restante(s)).`);
     }
+    const readyBanner = $("st-cleaned-ready-banner");
+    if (readyBanner) {
+      readyBanner.hidden = false;
+      text("st-cleaned-ready-summary", `Version ${shortVer} · ${result.row_count} ligne(s) · ${changed} modification(s) appliquée(s).`);
+    }
+    window.dispatchEvent(new CustomEvent("dc:state"));
+    return result;
   } catch (failure) {
     text("quality-feedback", failure.message || "La préparation a échoué.");
-  } finally { renderQuality(state.inspection); }
+    return null;
+  } finally {
+    if (cleanBtn) cleanBtn.disabled = false;
+    renderQuality(state.inspection);
+  }
+}
+
+async function prepareSelectedDataset(kind) {
+  return prepareSelectedActions([{ kind }]);
+}
+
+function openCleaningWizard(ref) {
+  const dialog = $("st-cleaning-wizard-dialog");
+  if (!dialog || !ref || !state.api) return Promise.resolve(null);
+  return new Promise(async (resolve) => {
+    const eyebrowEl = $("st-cw-eyebrow");
+    const titleEl = $("st-cw-title");
+    const subtitleEl = $("st-cw-subtitle");
+    const kpiHost = $("st-cw-kpis");
+    const statusEl = $("st-cw-status");
+    const cleanHero = $("st-cw-clean-state");
+    const cleanContinueBtn = $("st-cw-clean-continue");
+    const panelAuto = $("st-cw-panel-auto");
+    const toolbarLabel = $("st-cw-toolbar-label");
+    const pickRecommendedBtn = $("st-cw-pick-recommended");
+    const pickAllBtn = $("st-cw-pick-all");
+    const pickNoneBtn = $("st-cw-pick-none");
+    const autoList = $("st-cw-auto-list");
+    const footerMeta = $("st-cw-footer-meta");
+    const applyBtn = $("st-cw-apply-btn");
+    const skipBtn = $("st-cw-skip-btn");
+    const closeBtn = $("st-cw-close");
+
+    let candidateActions = [];
+    let settled = false;
+
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      if (dialog.open) dialog.close();
+      resolve(val);
+    };
+
+    const setStatus = (msg, { show = true, isError = false } = {}) => {
+      if (!statusEl) return;
+      statusEl.textContent = msg || "";
+      statusEl.classList.toggle("is-error", isError);
+      statusEl.hidden = !show || !msg;
+    };
+
+    const selectedActions = () => {
+      const actions = [];
+      for (const cb of autoList.querySelectorAll('input[type="checkbox"]:checked')) {
+        const idx = Number(cb.dataset.actionIndex);
+        const item = candidateActions[idx];
+        if (item?.action) actions.push(item.action);
+      }
+      return actions;
+    };
+
+    const updateFooter = () => {
+      const picked = selectedActions();
+      if (!candidateActions.length) {
+        footerMeta.textContent = "Aucune correction requise.";
+        if (toolbarLabel) toolbarLabel.textContent = "Aucune action";
+        applyBtn.disabled = true;
+        return;
+      }
+      if (toolbarLabel) {
+        toolbarLabel.textContent = `${picked.length} / ${candidateActions.length} action(s) sélectionnée(s)`;
+      }
+      footerMeta.textContent = picked.length
+        ? `${picked.length} correction(s) prête(s) · la source originale reste intacte`
+        : "Cochez au moins une correction ou cliquez sur « Analyser tel quel »";
+      applyBtn.disabled = picked.length === 0;
+    };
+
+    const setCheckboxes = (predicate) => {
+      for (const cb of autoList.querySelectorAll('input[type="checkbox"]')) {
+        const idx = Number(cb.dataset.actionIndex);
+        cb.checked = Boolean(predicate(candidateActions[idx], idx));
+      }
+      updateFooter();
+    };
+
+    // Reset initial UI
+    eyebrowEl.textContent = "DIAGNOSTIC QUALITÉ";
+    titleEl.textContent = "Analyse qualité de votre dataset";
+    subtitleEl.textContent = "Vérification des anomalies réelles avant l’analyse…";
+    kpiHost.replaceChildren();
+    autoList.replaceChildren();
+    cleanHero.hidden = true;
+    panelAuto.hidden = true;
+    applyBtn.hidden = false;
+    applyBtn.disabled = true;
+    applyBtn.textContent = "Appliquer la sélection";
+    skipBtn.hidden = false;
+    skipBtn.disabled = false;
+    footerMeta.textContent = "Analyse en cours…";
+    setStatus("Scan des colonnes, valeurs manquantes, doublons, espaces, dates et valeurs aberrantes…", { show: true });
+
+    skipBtn.onclick = () => finish(null);
+    closeBtn.onclick = () => finish(null);
+    cleanContinueBtn.onclick = () => finish(null);
+    if (pickRecommendedBtn) pickRecommendedBtn.onclick = () => setCheckboxes((item) => item?.recommended);
+    if (pickAllBtn) pickAllBtn.onclick = () => setCheckboxes(() => true);
+    if (pickNoneBtn) pickNoneBtn.onclick = () => setCheckboxes(() => false);
+    dialog.oncancel = (e) => { e.preventDefault(); finish(null); };
+
+    applyBtn.onclick = async () => {
+      const actions = selectedActions();
+      if (!actions.length) {
+        setStatus("Cochez au moins une correction ou cliquez sur « Analyser tel quel ».", { show: true, isError: true });
+        return;
+      }
+      // Fermer immédiatement la modale et afficher l’écran de chargement professionnel
+      if (dialog.open) dialog.close();
+      showView("processing");
+      text("processing-file", `Nettoyage de ${getDatasetName() || "votre dataset"}…`);
+      setProcessingStep("upload");
+      const res = await prepareSelectedActions(actions, { skipConfirm: true, keepCurrentView: true });
+      if (res) {
+        finish(res.ref);
+      } else {
+        finish(null);
+      }
+    };
+
+    if (!dialog.open) dialog.showModal();
+
+    try {
+      const plan = await state.api.getCleaningPlan(ref);
+      const s = plan.summary || {};
+      const rows = Number(s.rows || 0);
+      const cols = Number(s.cols || 0);
+      const totalCells = Math.max(1, rows * cols);
+      const missing = Number(s.total_missing || 0);
+      const completeness = Math.max(0, Math.min(100, Math.round(((totalCells - missing) / totalCells) * 1000) / 10));
+      const totalAnomalies = Number(
+        s.total_anomalies ?? (
+          missing + (s.duplicate_rows || 0) + (s.whitespace_cells || 0)
+          + (s.outlier_count || 0) + (s.invalid_numeric_count || 0) + (s.invalid_date_count || 0)
+        )
+      );
+      const isClean = plan.is_clean === true || totalAnomalies === 0;
+
+      // Always show core KPIs + only non-zero anomaly KPIs
+      const kpis = [
+        { label: "Lignes", value: formatReadingNumber(rows), cls: "" },
+        { label: "Colonnes", value: formatReadingNumber(cols), cls: "" },
+        { label: "Complétude", value: `${completeness.toString().replace(".", ",")} %`, cls: completeness >= 99.9 ? "is-ok" : "is-warn" },
+      ];
+      if (missing > 0) kpis.push({ label: "Valeurs manquantes", value: formatReadingNumber(missing), cls: "is-warn" });
+      if ((s.duplicate_rows || 0) > 0) kpis.push({ label: "Doublons stricts", value: formatReadingNumber(s.duplicate_rows), cls: "is-warn" });
+      if ((s.whitespace_cells || 0) > 0) kpis.push({ label: "Espaces en bordure", value: formatReadingNumber(s.whitespace_cells), cls: "is-warn" });
+      if ((s.outlier_count || 0) > 0) kpis.push({ label: "Valeurs aberrantes", value: formatReadingNumber(s.outlier_count), cls: "is-warn" });
+      if ((s.invalid_date_count || 0) > 0) kpis.push({ label: "Dates invalides", value: formatReadingNumber(s.invalid_date_count), cls: "is-warn" });
+      if ((s.invalid_numeric_count || 0) > 0) kpis.push({ label: "Nombres invalides", value: formatReadingNumber(s.invalid_numeric_count), cls: "is-warn" });
+
+      for (const k of kpis) {
+        const card = document.createElement("div");
+        card.className = `st-cw-kpi${k.cls ? ` ${k.cls}` : ""}`;
+        const strong = document.createElement("strong");
+        strong.textContent = k.value;
+        const span = document.createElement("span");
+        span.textContent = k.label;
+        card.append(strong, span);
+        kpiHost.append(card);
+      }
+
+      setStatus("", { show: false });
+
+      if (isClean) {
+        eyebrowEl.textContent = "DATASET PROPRE";
+        titleEl.textContent = "Aucune anomalie détectée";
+        subtitleEl.textContent = "Votre fichier est prêt pour l’analyse, les graphiques et l’agent.";
+        cleanHero.hidden = false;
+        panelAuto.hidden = true;
+        applyBtn.hidden = true;
+        skipBtn.hidden = true;
+        footerMeta.textContent = "0 anomalie · source prête à l’emploi";
+        return;
+      }
+
+      // Build ONE clean, double-explicit list of every anomaly
+      candidateActions = [];
+      const seenKeys = new Set();
+      const reviewCols = Array.isArray(plan.columns_to_review) ? plan.columns_to_review : [];
+      const reviewByCol = new Map(reviewCols.map((c) => [c.column, c]));
+
+      for (const rec of (Array.isArray(plan.recommended_actions) ? plan.recommended_actions : [])) {
+        const key = `${rec.kind}:${(rec.columns || []).join(",")}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        const action = { kind: rec.kind, columns: Array.isArray(rec.columns) ? rec.columns : [] };
+        if (rec.fill_strategy) action.fill_strategy = rec.fill_strategy;
+        const stats = [];
+        let why = rec.reason || "";
+        if (rec.kind === "fill_missing_values" && rec.columns?.[0]) {
+          const info = reviewByCol.get(rec.columns[0]);
+          if (info) {
+            stats.push(`${formatReadingNumber(info.valid_count ?? Math.max(0, rows - info.missing_count))} valides`);
+            stats.push(`${formatReadingNumber(info.missing_count)} manquantes (${info.missing_pct}%)`);
+            if (info.fill_preview_value !== null && info.fill_preview_value !== undefined) {
+              stats.push(`Remplacement : « ${info.fill_preview_value} »`);
+            }
+          }
+          if (!why) {
+            why = "Permet de conserver toutes les lignes pour l’analyse sans fausser les effectifs globaux.";
+          }
+        } else if (rec.kind === "trim_text") {
+          stats.push(`${formatReadingNumber(s.whitespace_cells || 0)} cellule(s)`);
+          if (s.whitespace_columns) stats.push(`${s.whitespace_columns} colonne(s)`);
+        } else if (rec.kind === "remove_exact_duplicates") {
+          stats.push(`${formatReadingNumber(s.duplicate_rows || 0)} ligne(s) identique(s)`);
+        }
+        candidateActions.push({
+          recommended: true,
+          checked: true,
+          badge: "Recommandé",
+          badgeCls: "is-ok",
+          label: rec.label,
+          detail: rec.detail || "",
+          stats,
+          why,
+          action,
+        });
+      }
+
+      for (const col of reviewCols) {
+        if (col.missing_count > 0) {
+          const key = `fill_missing_values:${col.column}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            const isHigh = col.missing_pct >= 50;
+            const isSafe = col.missing_pct < 30;
+            const stats = [
+              `${formatReadingNumber(col.valid_count ?? Math.max(0, rows - col.missing_count))} valides`,
+              `${formatReadingNumber(col.missing_count)} manquantes (${col.missing_pct}%)`,
+            ];
+            if (col.fill_preview_value !== null && col.fill_preview_value !== undefined) {
+              stats.push(`Remplacement : « ${col.fill_preview_value} »`);
+            }
+            candidateActions.push({
+              recommended: isSafe,
+              checked: isSafe,
+              badge: isHigh ? "Attention" : (isSafe ? "Recommandé" : "À vérifier"),
+              badgeCls: isHigh ? "is-danger" : (isSafe ? "is-ok" : ""),
+              label: `Imputer « ${col.column} » (${col.is_numeric ? "médiane" : "mode"})`,
+              detail: col.risk_warning || `Remplace les valeurs vides par la ${col.is_numeric ? "médiane" : "valeur la plus fréquente"}.`,
+              stats,
+              why: isHigh
+                ? "Plus de la moitié des valeurs manquent : imputer automatiquement risque de créer un biais artificiel. Ne cochez que si vous le souhaitez vraiment."
+                : "Permet d’éviter des trous dans les graphiques et statistiques tout en conservant la distribution principale.",
+              action: { kind: "fill_missing_values", columns: [col.column], fill_strategy: "auto" },
+            });
+          }
+        }
+        if (col.outlier_count > 0) {
+          const key = `clip_outliers_iqr:${col.column}`;
+          if (!seenKeys.has(key)) {
+            seenKeys.add(key);
+            const os = col.outlier_stats;
+            const stats = [
+              `${formatReadingNumber(col.outlier_count)} outlier(s) (${col.outlier_pct ?? 0}%)`,
+            ];
+            if (os) {
+              stats.push(`Min : ${os.min} · Max : ${os.max}`);
+              stats.push(`Bornes IQR : [${os.low} ; ${os.high}]`);
+              if (os.below_count > 0) stats.push(`${formatReadingNumber(os.below_count)} sous la borne`);
+              if (os.above_count > 0) stats.push(`${formatReadingNumber(os.above_count)} au-dessus`);
+              if (Array.isArray(os.samples) && os.samples.length) {
+                stats.push(`Exemples : ${os.samples.join(", ")}`);
+              }
+            }
+            candidateActions.push({
+              recommended: false,
+              checked: false,
+              badge: "Outliers",
+              badgeCls: "is-violet",
+              label: `Plafonner les valeurs aberrantes de « ${col.column} » (IQR)`,
+              detail: os
+                ? `Les valeurs hors de [${os.low} ; ${os.high}] sont ramenées à la borne la plus proche sans supprimer aucune ligne.`
+                : `Ramène les valeurs extrêmes de « ${col.column} » aux bornes Q1 − 1,5·IQR et Q3 + 1,5·IQR sans supprimer de lignes.`,
+              stats,
+              why: "Les valeurs extrêmes peuvent écraser les graphiques et fausser la moyenne. Le plafonnement IQR les modère — laissez décoché si ces extrêmes sont des vraies données métier (ex. prix de luxe, coordonnées géographiques).",
+              action: { kind: "clip_outliers_iqr", columns: [col.column] },
+            });
+          }
+        }
+      }
+
+      eyebrowEl.textContent = `${candidateActions.length} CORRECTION(S) POSSIBLE(S)`;
+      titleEl.textContent = "Nettoyage proposé avant l’analyse";
+      subtitleEl.textContent = "Chaque anomalie est détaillée ci-dessous avec son impact et sa raison. La source originale reste intacte.";
+
+      panelAuto.hidden = false;
+      candidateActions.forEach((item, idx) => {
+        const label = document.createElement("label");
+        label.className = "st-cw-auto-item";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = Boolean(item.checked);
+        cb.dataset.actionIndex = String(idx);
+        cb.onchange = updateFooter;
+        const copy = document.createElement("div");
+        copy.className = "st-cw-auto-item-copy";
+        const titleRow = document.createElement("div");
+        titleRow.style.display = "flex";
+        titleRow.style.alignItems = "center";
+        titleRow.style.gap = "8px";
+        titleRow.style.flexWrap = "wrap";
+        const strong = document.createElement("strong");
+        strong.textContent = item.label;
+        const badge = document.createElement("span");
+        badge.className = `st-cw-chip${item.badgeCls ? ` ${item.badgeCls}` : ""}`;
+        badge.textContent = item.badge;
+        titleRow.append(strong, badge);
+        copy.append(titleRow);
+
+        if (item.detail) {
+          const small = document.createElement("small");
+          small.textContent = item.detail;
+          copy.append(small);
+        }
+
+        if (Array.isArray(item.stats) && item.stats.length) {
+          const statsRow = document.createElement("div");
+          statsRow.className = "st-cw-stats-row";
+          for (const st of item.stats) {
+            const tag = document.createElement("span");
+            tag.className = "st-cw-stat-tag";
+            tag.textContent = st;
+            statsRow.append(tag);
+          }
+          copy.append(statsRow);
+        }
+
+        if (item.why) {
+          const whyBox = document.createElement("div");
+          whyBox.className = "st-cw-why";
+          const whyBold = document.createElement("strong");
+          whyBold.textContent = "Pourquoi : ";
+          whyBox.append(whyBold, document.createTextNode(item.why));
+          copy.append(whyBox);
+        }
+
+        label.append(cb, copy);
+        autoList.append(label);
+      });
+
+      // Explicit read-only section for invalid dates / invalid numeric values
+      const manualChecks = reviewCols.filter((c) => c.invalid_date_count > 0 || c.invalid_numeric_count > 0);
+      if (manualChecks.length) {
+        const infoSection = document.createElement("div");
+        infoSection.className = "st-cw-info-section";
+        const infoTitle = document.createElement("span");
+        infoTitle.className = "st-cw-toolbar-label";
+        infoTitle.textContent = "Points détectés à vérifier manuellement (non modifiés automatiquement)";
+        infoSection.append(infoTitle);
+        for (const mc of manualChecks) {
+          const card = document.createElement("div");
+          card.className = "st-cw-info-card";
+          const parts = [];
+          if (mc.invalid_date_count > 0) parts.push(`${formatReadingNumber(mc.invalid_date_count)} date(s) au format invalide`);
+          if (mc.invalid_numeric_count > 0) parts.push(`${formatReadingNumber(mc.invalid_numeric_count)} valeur(s) non numérique(s)`);
+          card.textContent = `Colonne « ${mc.column} » : ${parts.join(" · ")}. Ces valeurs sont conservées intactes afin d’éviter toute perte d’information.`;
+          infoSection.append(card);
+        }
+        autoList.append(infoSection);
+      }
+
+      updateFooter();
+    } catch (err) {
+      setStatus(err.message || "Impossible de charger le diagnostic de nettoyage.", { show: true, isError: true });
+      applyBtn.hidden = true;
+      footerMeta.textContent = "Diagnostic indisponible";
+    }
+  });
 }
 function renderEvidence(response) {
   const host = $("dashboard-evidence-content"); host.replaceChildren();
@@ -1431,7 +2070,7 @@ function renderDashboard(response, inspection) {
 
 async function ensureProject() {
   if ($("project-select").value) return $("project-select").value;
-  const name = (state.file?.name || "Mon premier projet").replace(/\.(csv|tsv|xlsx|xls|json|pdf)$/i, "").slice(0, 120) || "Mon premier projet";
+  const name = (state.file?.name || "Mon premier projet").replace(/\.(csv|tsv|xlsx|xls|json|jsonl|ndjson|parquet|sqlite|sqlite3|db|pdf|txt|png|jpg|jpeg|webp)$/i, "").slice(0, 120) || "Mon premier projet";
   const result = await state.api.createProject(name);
   await refreshProjects(result.project_id);
   return result.project_id;
@@ -1489,7 +2128,7 @@ async function runAnalysis(question, file = null) {
   $("home-send").disabled = true; $("drawer-send").disabled = true;
   $("home-form").setAttribute("aria-busy", "true"); $("drawer-form").setAttribute("aria-busy", "true");
   state.history.push({ role: "user", content: ask });
-  state.pending = "Analyse de votre question…"; syncThreads();
+  startThinking(); syncThreads();
   if (isFollowup && root.dataset.view === "dashboard" && root.dataset.stitchActive !== "agent") openDrawer();
   else if (isFollowup && root.dataset.stitchActive !== "agent") showView("chat");
   else if (isFollowup) closeDrawer();
@@ -1508,8 +2147,10 @@ async function runAnalysis(question, file = null) {
       // Le fichier vient d’être enregistré par le serveur. Le conserver dans state.file
       // provoquerait une seconde importation si le formulaire d’accueil était réutilisé.
       state.file = null;
+      await openCleaningWizard(result.ref);
+      if (!contextIsCurrent()) return;
     }
-    if (!state.ref) throw new Error("Choisis un dataset ou joins un fichier CSV, TSV, XLSX, XLS, JSON tabulaire ou PDF avant d’envoyer ta question.");
+    if (!state.ref) throw new Error("Choisis un dataset ou joins un fichier CSV, TSV, Excel, JSON, JSONL/NDJSON, Parquet, SQLite, PDF, TXT ou une image avant d’envoyer ta question.");
     if (!isFollowup) { setProcessingStep("inspect"); state.inspection = await state.api.inspectDataset(state.ref); }
     if (!contextIsCurrent()) return;
     const activeRefKey = dashboardRefKey(state.ref);
@@ -1522,6 +2163,7 @@ async function runAnalysis(question, file = null) {
       state.runtime = await createWorkspaceRuntime({ api: state.api, ref: state.ref });
       state.runtime.refKey = dashboardRefKey(state.ref);
     }
+    bindAgentStepListener(state.runtime);
     await state.runtime.ready;
     if (!contextIsCurrent()) return;
     if (!isFollowup) setProcessingStep("agent");
@@ -1544,7 +2186,8 @@ async function runAnalysis(question, file = null) {
     if (isFollowup) {
       // Une question de suivi utilise le dataset déjà sélectionné et le runtime déjà ouvert.
       // On fusionne les nouvelles opérations pour mettre à jour la preuve visuelle et le code.
-      state.pending = "";
+      const recordedSteps = Array.isArray(state.pendingSteps) ? state.pendingSteps.map((s) => ({ ...s })) : [];
+      stopThinking();
       state.lastRef = JSON.stringify(state.ref);
       const newOps = Array.isArray(response.operations) ? response.operations : [];
       if (state.response) {
@@ -1570,6 +2213,7 @@ async function runAnalysis(question, file = null) {
         message_id: response.assistant_message_id || "",
         charts: msgCharts,
         kpis: msgKpis,
+        steps: recordedSteps,
         operations: newOps });
       syncThreads();
       if (msgCharts.length || newOps.some((op) => op.code)) {
@@ -1603,18 +2247,20 @@ async function runAnalysis(question, file = null) {
         response = { ...response, warnings: [...(response.warnings || []), `Complément local indisponible : ${failure.message || "erreur de calcul"}`] };
       }
     }
-    state.pending = ""; state.lastRef = JSON.stringify(state.ref);
+    const recordedSteps = Array.isArray(state.pendingSteps) ? state.pendingSteps.map((s) => ({ ...s })) : [];
+    stopThinking(); state.lastRef = JSON.stringify(state.ref);
     state.history.push({ role: "assistant", content: response.answer || "L’agent n’a pas fourni de réponse.",
       model: response.models_used?.join(" · ") || "",
       message_id: response.assistant_message_id || "",
       charts: Array.isArray(response.charts) && response.charts.length ? response.charts : extractMessageCharts(response),
       kpis: Array.isArray(response.kpis) && response.kpis.length ? response.kpis : extractMessageKpis(response),
+      steps: recordedSteps,
       operations: (response.operations || []).filter((op) => !op.local_dashboard) });
     syncThreads(); renderDashboard(response, state.inspection);
     if (!isFollowup) showView("dashboard");
   } catch (failure) {
     if (!contextIsCurrent()) return;
-    state.pending = "";
+    stopThinking();
     state.history.push({ role: "assistant", content: `L’analyse n’a pas abouti : ${failure.message || "erreur inconnue"}` });
     syncThreads(); error(failure.message || "Une erreur est survenue pendant l’analyse.");
     if (!isFollowup) showView("chat");
@@ -1630,12 +2276,11 @@ async function runAnalysis(question, file = null) {
 function pickFile() { $("file-input").click(); }
 async function setFile(file) {
   if (!file) return;
-  if (!/\.(csv|tsv|xlsx|xls|json|pdf)$/i.test(file.name)
-      && !["text/csv", "text/tab-separated-values", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel", "application/json", "application/pdf"].includes(file.type)) {
+  if (!/\.(csv|tsv|xlsx|xls|json|jsonl|ndjson|parquet|sqlite|sqlite3|db|pdf|txt|png|jpg|jpeg|webp)$/i.test(file.name)) {
     state.file = null; state.sheetName = ""; state.headerRow = 1;
     $("file-input").value = ""; $("attachment").hidden = true;
     $("sheet-picker").hidden = true; $("header-row-picker").hidden = true;
-    error("Sélectionne un fichier CSV, TSV, XLSX, XLS, JSON tabulaire ou PDF."); return;
+    error("Formats acceptés : CSV, TSV, Excel, JSON, JSONL/NDJSON, Parquet, SQLite (.sqlite, .sqlite3, .db), PDF, TXT, PNG, JPEG ou WebP."); return;
   }
   if (file.size > 50 * 1024 * 1024) {
     state.file = null; state.sheetName = ""; state.headerRow = 1;
@@ -1649,16 +2294,23 @@ async function setFile(file) {
     state.sheetName = "";
     state.headerRow = 1; $("header-row").value = "1";
     const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+    const isSqlite = /\.(sqlite|sqlite3|db)$/i.test(file.name);
     const picker = $("sheet-picker"); picker.hidden = true;
+    const pickerLabel = $("sheet-picker-label");
+    if (pickerLabel) pickerLabel.textContent = isSqlite ? "Table SQLite" : "Feuille Excel";
     $("header-row-picker").hidden = !isExcel;
-    if (isExcel) {
+    if (isExcel || isSqlite) {
       const projectId = await ensureProject();
       const preview = await state.api.previewWorkbook(projectId, file);
       const select = $("sheet-name"); select.replaceChildren();
       for (const sheet of preview.sheets || []) select.add(new Option(sheet, sheet));
-      if (!select.options.length) throw new Error("Aucune feuille n’est présente dans ce classeur.");
+      if (!select.options.length) {
+        throw new Error(isSqlite
+          ? "Aucune table utilisateur n’est présente dans cette base SQLite."
+          : "Aucune feuille n’est présente dans ce classeur.");
+      }
       state.sheetName = select.value;
-      picker.hidden = select.options.length < 2;
+      picker.hidden = isSqlite ? false : select.options.length < 2;
     }
     state.file = file;
     text("attachment-name", file.name);
@@ -1706,13 +2358,33 @@ $("project-select").addEventListener("change", async () => {
   }
 });
 $("dataset-select").addEventListener("change", async () => {
-  const selected = currentRefFromSelect(); resetSourceView(); state.ref = selected;
+  const selected = currentRefFromSelect();
+  const activeNav = root.dataset.stitchActive || "workspace";
+  resetSourceView({ keepView: true });
+  state.ref = selected;
   const changeEpoch = state.contextEpoch;
-  if (!selected) { workspaceStatus("Sélectionne un dataset pour reprendre ou démarrer une analyse."); return; }
+  if (!selected) {
+    renderQuality(null);
+    emitState();
+    workspaceStatus("Sélectionne un dataset pour reprendre ou démarrer une analyse.");
+    return;
+  }
   workspaceStatus("Ouverture du dataset…");
   try {
     localStorage.setItem(activeDatasetKey(selected.project_id), `${selected.dataset_id}:${selected.version_id}`);
-    await restoreSavedDashboard();
+    state.inspection = await state.api.inspectDataset(selected);
+    if (changeEpoch !== state.contextEpoch) return;
+    state.dashboardConfig = { ...createDashboardConfig(state.inspection), refKey: dashboardRefKey(selected) };
+    renderQuality(state.inspection);
+    emitState();
+    await restoreSavedDashboard({ keepView: true });
+    if (changeEpoch !== state.contextEpoch) return;
+    renderQuality(state.inspection);
+    emitState();
+    if (activeNav === "quality" && $("st-cleaned-ready-banner")) {
+      $("st-cleaned-ready-banner").hidden = true;
+    }
+    workspaceStatus("");
   } catch (failure) {
     if (changeEpoch !== state.contextEpoch) return;
     workspaceStatus(""); error(failure.message);
@@ -2146,7 +2818,7 @@ $("open-version-history").addEventListener("click", () => {
   const rows = [...state.datasets].sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
   for (const item of rows) {
     const tr = document.createElement("tr");
-    const values = [item.name, item.version_kind === "prepared" ? "Préparée" : "Source",
+    const values = [item.name, item.version_kind === "prepared" ? "Nettoyée" : "Source",
       item.parent_version_id ? item.parent_version_id.slice(0, 8) : "—", item.created_at || "—"];
     for (const value of values) { const td = document.createElement("td"); td.textContent = String(value); tr.append(td); }
     const actionCell = document.createElement("td"); const open = document.createElement("button");
@@ -2164,6 +2836,41 @@ $("open-version-history").addEventListener("click", () => {
 $("close-version-history").addEventListener("click", () => $("version-history-dialog").close());
 $("prepare-trim").addEventListener("click", () => prepareSelectedDataset("trim_text"));
 $("prepare-deduplicate").addEventListener("click", () => prepareSelectedDataset("remove_exact_duplicates"));
+$("st-clean-apply-btn")?.addEventListener("click", () => {
+  const checked = Array.from(document.querySelectorAll('#st-clean-options input[type="checkbox"]:checked'))
+    .map((input) => ({ kind: input.value }));
+  void prepareSelectedActions(checked);
+});
+$("st-quality-open-wizard")?.addEventListener("click", async () => {
+  if (!state.ref) return;
+  const cleanedRef = await openCleaningWizard(state.ref);
+  if (cleanedRef && state.inspection) {
+    state.standaloneQuality = false;
+    showView("dashboard");
+    try {
+      const preview = await executeDashboardView(state.dashboardConfig);
+      renderFilteredData(preview, state.inspection, []);
+    } catch { /* aperçu facultatif */ }
+    renderQuality(state.inspection);
+    window.dispatchEvent(new CustomEvent("dc:state"));
+  } else if (root.dataset.view === "processing") {
+    showView("dashboard");
+  }
+});
+$("st-cleaned-open-workspace")?.addEventListener("click", () => {
+  const navBtn = document.querySelector('.st-nav-item[data-nav="workspace"]');
+  navBtn?.click();
+  if (state.ref && state.inspection) {
+    void executeDashboardView(state.dashboardConfig).catch(() => {});
+  }
+});
+$("st-cleaned-open-notebook")?.addEventListener("click", () => {
+  const navBtn = document.querySelector('.st-nav-item[data-nav="notebook"]');
+  navBtn?.click();
+});
+$("st-cleaned-download-csv")?.addEventListener("click", () => {
+  $("quality-download-current")?.click();
+});
 document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeDrawer(); });
 window.addEventListener("beforeunload", () => state.runtime?.close());
 async function switchThread(threadId) {

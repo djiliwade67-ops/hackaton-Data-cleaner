@@ -3,7 +3,7 @@
 import csv
 import io
 import re
-from pathlib import Path
+from .ocr import configure_tesseract
 
 MAX_PAGES = 1_000
 MAX_ROWS = 1_000_000
@@ -28,17 +28,11 @@ def _ocr_page(raw: bytes, page_number: int, language: str) -> str:
     try:
         import pypdfium2
         import pytesseract
-        project_root = Path(__file__).resolve().parents[3]
-        tesseract = Path("C:/Program Files/Tesseract-OCR/tesseract.exe")
-        if tesseract.is_file():
-            pytesseract.pytesseract.tesseract_cmd = str(tesseract)
-        tessdata = project_root / "data" / "tessdata"
-        config = f"--tessdata-dir {tessdata}" if tessdata.is_dir() else ""
+        configure_tesseract()
         document = pypdfium2.PdfDocument(raw)
         try:
             bitmap = document[page_number - 1].render(scale=2.0)
-            return pytesseract.image_to_string(bitmap.to_pil(), lang=language,
-                                               config=config, timeout=30)
+            return pytesseract.image_to_string(bitmap.to_pil(), lang=language, timeout=30)
         finally:
             document.close()
     except Exception as exc:

@@ -1,0 +1,12 @@
+{"date": "2026-06-01", "produit": "Clavier", "region": "Nord", "quantite": 3, "prix_unitaire": 35, "montant": 105}
+{"date": "2026-06-02", "produit": "Souris", "region": "Sud", "quantite": 5, "prix_unitaire": 18, "montant": 90}
+{"date": "2026-06-03", "produit": "Écran", "region": "Est", "quantite": 2, "prix_unitaire": 180, "montant": 360}
+{"date": "2026-06-04", "produit": "Clavier", "region": "Ouest", "quantite": 4, "prix_unitaire": 35, "montant": 140}
+{"date": "2026-06-05", "produit": "Souris", "region": "Nord", "quantite": 7, "prix_unitaire": 18, "montant": 126}
+{"date": "2026-06-06", "produit": "Écran", "region": "Sud", "quantite": 1, "prix_unitaire": 180, "montant": 180}
+{"date": "2026-06-07", "produit": "Casque", "region": "Est", "quantite": 3, "prix_unitaire": 65, "montant": 195}
+{"date": "2026-06-08", "produit": "Clavier", "region": "Nord", "quantite": 2, "prix_unitaire": 35, "montant": 70}
+{"date": "2026-06-09", "produit": "Casque", "region": "Ouest", "quantite": 4, "prix_unitaire": 65, "montant": 260}
+{"date": "2026-06-10", "produit": "Souris", "region": "Est", "quantite": 6, "prix_unitaire": 18, "montant": 108}
+{"date": "2026-06-11", "produit": "Écran", "region": "Ouest", "quantite": 3, "prix_unitaire": 180, "montant": 540}
+{"date": "2026-06-12", "produit": "Casque", "region": "Sud", "quantite": 2, "prix_unitaire": 65, "montant": 130}

@@ -34,6 +34,45 @@ class AgentResponse:
     models_used: list[str] = field(default_factory=list)
 
 
+def _describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
+    if name == "inspect_dataset":
+        return "Inspection du schéma et du profil du dataset"
+    if name == "execute_analysis":
+        lang = str(arguments.get("language") or "python").lower()
+        code = str(arguments.get("code") or "")
+        if lang == "sql":
+            first_line = " ".join(code.strip().splitlines())[:68]
+            return f"SQL : {first_line}" if first_line else "Exécution d’une requête SQL"
+        # Python : identifier précisément ce que le code réel fait
+        patterns = [
+            (r"sns\.heatmap|corr_mat|\.corr\(", "Matrice de corrélation (heatmap)"),
+            (r"sns\.violinplot", "Graphique Violinplot (Seaborn)"),
+            (r"sns\.boxplot", "Graphique Boxplot (Seaborn)"),
+            (r"sns\.regplot", "Régression / nuage de points (Seaborn)"),
+            (r"sns\.scatterplot|\.scatter\(", "Nuage de points (scatter)"),
+            (r"sns\.histplot|\.hist\(", "Histogramme de distribution"),
+            (r"sns\.lineplot|fill_between", "Courbe temporelle"),
+            (r"\.pie\(", "Diagramme en anneau / camembert"),
+            (r"sns\.countplot", "Graphique de comptage (countplot)"),
+            (r"sns\.barplot|\.barh\(", "Graphique en barres"),
+            (r"\.bar\(", "Graphique en barres verticales"),
+            (r"plt\.subplots|plt\.figure", "Génération d’une figure Matplotlib"),
+            (r"\.groupby\(", "Calcul d’agrégation par groupe (groupby)"),
+            (r"\.describe\(", "Statistiques descriptives (describe)"),
+            (r"value_counts\(", "Comptage des modalités (value_counts)"),
+        ]
+        found: list[str] = []
+        for pattern, desc in patterns:
+            if re.search(pattern, code):
+                found.append(desc)
+                if len(found) >= 2:
+                    break
+        if found:
+            return f"Python : {' · '.join(found)}"
+        return "Exécution de code Python sur le DataFrame"
+    return f"Appel outil : {name}" if name else "Action de l’agent"
+
+
 class Orchestrator:
     def __init__(self, gateway: Gateway, capabilities: CapabilitySet,
                  memory: AnalyticMemory, max_steps: int = 8):
@@ -42,7 +81,17 @@ class Orchestrator:
         self.memory = memory
         self.max_steps = max(1, min(max_steps, 12))
 
-    async def run(self, question: str, inspection: dict[str, Any] | None = None):
+    async def _emit(self, on_event, payload: dict[str, Any]) -> None:
+        if not on_event:
+            return
+        try:
+            res = on_event(payload)
+            if inspect.isawaitable(res):
+                await res
+        except Exception:
+            pass
+
+    async def run(self, question: str, inspection: dict[str, Any] | None = None, on_event=None):
         conversation = [{"role": t.role, "content": t.content}
                         for t in self.memory.conversation]
         messages = build_messages(question, inspection,
@@ -57,8 +106,20 @@ class Orchestrator:
         wants_chart = bool(_CHART_REQUEST_RE.search(question or ""))
         chart_nudged = False
         try:
-            for _ in range(self.max_steps):
+            for step_idx in range(self.max_steps):
+                if step_idx > 0:
+                    await self._emit(on_event, {
+                        "id": f"llm_{step_idx}",
+                        "label": "Analyse des résultats obtenus",
+                        "status": "active",
+                    })
                 turn = await asyncio.to_thread(self.gateway.complete, messages, TOOL_SCHEMAS)
+                if step_idx > 0:
+                    await self._emit(on_event, {
+                        "id": f"llm_{step_idx}",
+                        "label": "Analyse des résultats obtenus",
+                        "status": "done",
+                    })
                 if turn.model not in models_used:
                     models_used.append(turn.model)
                 self.memory.record_model_turn(turn.model, turn.usage)
@@ -80,6 +141,11 @@ class Orchestrator:
                     )
                     if (wants_chart or _ASCII_CHART_RE.search(answer)) and not has_coded_chart and not chart_nudged:
                         chart_nudged = True
+                        await self._emit(on_event, {
+                            "id": "chart_nudge",
+                            "label": "Demande d’une figure Matplotlib / Seaborn réelle",
+                            "status": "active",
+                        })
                         messages.append({"role": "assistant", "content": answer})
                         messages.append({
                             "role": "user",
@@ -92,13 +158,30 @@ class Orchestrator:
                                 "Puis réponds brièvement en texte seul pour expliquer la figure."
                             ),
                         })
+                        await self._emit(on_event, {
+                            "id": "chart_nudge",
+                            "label": "Demande d’une figure Matplotlib / Seaborn réelle",
+                            "status": "done",
+                        })
                         continue
                     answer = "\n".join(
                         line for line in answer.splitlines()
                         if not _ASCII_CHART_RE.search(line)
                     ).strip() or "La visualisation interactive a été générée dans le panneau dédié."
+                    if evidence:
+                        await self._emit(on_event, {
+                            "id": "verify_numbers",
+                            "label": "Vérification des chiffres avec les sorties réelles",
+                            "status": "active",
+                        })
                     if not numeric_claims_supported(answer, evidence):
                         warnings.append("Certains chiffres de la réponse ne figurent pas directement dans les preuves; consultez les résultats structurés pour les vérifier.")
+                    if evidence:
+                        await self._emit(on_event, {
+                            "id": "verify_numbers",
+                            "label": "Vérification des chiffres avec les sorties réelles",
+                            "status": "done",
+                        })
                     failed = [operation for operation in operations if operation.get("status") == "failed"]
                     if failed:
                         warnings.append("Au moins une exécution a échoué; les résultats correspondants ne sont pas présentés comme vérifiés.")
@@ -110,12 +193,22 @@ class Orchestrator:
 
                 messages.append({"role": "assistant", "content": turn.content or "",
                                  "tool_calls": calls})
-                for call in calls:
+                for call_idx, call in enumerate(calls):
                     fn = call.get("function") or {}
                     name = fn.get("name", "")
                     call_id = call.get("id", "")
+                    event_id = call_id or f"tool_{step_idx}_{call_idx}"
                     try:
                         arguments = json.loads(fn.get("arguments") or "{}")
+                    except (ValueError, TypeError, json.JSONDecodeError):
+                        arguments = {}
+                    step_label = _describe_tool_call(name, arguments)
+                    await self._emit(on_event, {
+                        "id": event_id,
+                        "label": step_label,
+                        "status": "active",
+                    })
+                    try:
                         result = self.capabilities.call(name, arguments)
                         if inspect.isawaitable(result):
                             result = await result
@@ -127,16 +220,55 @@ class Orchestrator:
                             operations.append(operation)
                             evidence.append(operation)
                             self.memory.record_operation(operation)
+                            op_status = operation.get("status")
+                            duration_ms = operation.get("duration_ms")
+                            detail = ""
+                            if op_status == "failed":
+                                err = operation.get("error") or {}
+                                detail = str(err.get("message") or "échec d’exécution")[:120]
+                            elif isinstance(duration_ms, (int, float)) and duration_ms > 0:
+                                detail = f"{duration_ms / 1000:.1f} s" if duration_ms >= 1000 else f"{int(duration_ms)} ms"
+                            await self._emit(on_event, {
+                                "id": event_id,
+                                "label": step_label,
+                                "status": "error" if op_status == "failed" else "done",
+                                "detail": detail,
+                            })
                         elif name == "inspect_dataset":
                             if hasattr(result, "model_dump"):
                                 result = result.model_dump(mode="json")
                             evidence.append({"inspection": result})
                             inspection = result
+                            cols_n = len(result.get("schema") or []) if isinstance(result, dict) else 0
+                            await self._emit(on_event, {
+                                "id": event_id,
+                                "label": step_label,
+                                "status": "done",
+                                "detail": f"{cols_n} col." if cols_n else "",
+                            })
+                        else:
+                            await self._emit(on_event, {
+                                "id": event_id,
+                                "label": step_label,
+                                "status": "done",
+                            })
                         tool_content = self.capabilities.tool_result(result)
                     except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+                        await self._emit(on_event, {
+                            "id": event_id,
+                            "label": step_label,
+                            "status": "error",
+                            "detail": str(exc)[:120],
+                        })
                         tool_content = json.dumps({"status": "failed", "error": str(exc)[:300]},
                                                   ensure_ascii=False)
                     except Exception:
+                        await self._emit(on_event, {
+                            "id": event_id,
+                            "label": step_label,
+                            "status": "error",
+                            "detail": "La capacité a échoué.",
+                        })
                         # Ne pas exposer de trace, chemin, secret ou contenu interne au modèle.
                         tool_content = json.dumps({"status": "failed",
                                                    "error": "La capacité a échoué; aucun résultat n’est disponible."},

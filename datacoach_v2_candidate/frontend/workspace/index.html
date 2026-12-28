@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261226-st16">
   <link rel="stylesheet" href="/frontend/workspace/stitch-fonts.css?v=20261226-st16">
   <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261226-st25">
-  <link rel="stylesheet" href="/frontend/workspace/agent-clean.css?v=20261227-ag4">
+  <link rel="stylesheet" href="/frontend/workspace/agent-clean.css?v=20261228-ux1">
   <link rel="stylesheet" href="/frontend/workspace/auth.css?v=20261226-a1">
   <script>
     (function () {
@@ -19,8 +19,9 @@
       } catch (e) {}
     })();
   </script>
-  <script type="module" src="/frontend/workspace/workspace.js?v=20261227-st37"></script>
-  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261227-st33"></script>
+  <script type="module" src="/frontend/workspace/workspace.js?v=20261228-py3"></script>
+  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261228-fix1"></script>
+  <script type="module" src="/frontend/workspace/notebook_pipeline.js?v=20261228-py1"></script>
 </head>
 <body>
 <div id="dc-v3" data-theme="light" data-auth="out" data-view="chat" data-stitch-active="projets">
@@ -62,6 +63,10 @@
           <button type="button" class="st-nav-item" data-nav="agent">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5 12 3"/></svg>
             <span>Agent</span>
+          </button>
+          <button type="button" class="st-nav-item" data-nav="notebook">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="13" y2="15"/></svg>
+            <span>Carnet</span>
           </button>
           <button type="button" class="st-nav-item" data-nav="report">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>
@@ -238,7 +243,7 @@
       </div>
 
       <!-- Hidden file input shared by Import & Agent views -->
-      <input id="file-input" type="file" accept=".csv,.tsv,.xlsx,.xls,.json,.pdf,text/csv,text/tab-separated-values,application/json,application/pdf" hidden>
+      <input id="file-input" type="file" accept=".csv,.tsv,.xlsx,.xls,.json,.jsonl,.ndjson,.parquet,.sqlite,.sqlite3,.db,.pdf,.txt,.png,.jpg,.jpeg,.webp,text/csv,text/tab-separated-values,application/json,application/x-ndjson,application/jsonl,application/vnd.apache.parquet,application/x-sqlite3,application/vnd.sqlite3,application/pdf,text/plain,image/png,image/jpeg,image/webp" hidden>
 
       <!-- ================================================================
            01 · ACCUEIL DES PROJETS
@@ -311,7 +316,7 @@
             </div>
             <div>
               <strong style="display:block;font-size:14.5px">Démarrer une nouvelle exploration</strong>
-              <span style="font-size:13px;color:var(--muted)">Déposez un fichier CSV, TSV, XLSX, XLS, JSON tabulaire ou PDF (jusqu’à 50 Mo). Les calculs Python et SQL s’exécutent localement dans votre navigateur.</span>
+              <span style="font-size:13px;color:var(--muted)">Déposez un fichier CSV, TSV, Excel, JSON, JSONL/NDJSON, Parquet, SQLite, PDF, TXT ou une image PNG, JPEG ou WebP (jusqu’à 50 Mo). Les calculs Python et SQL s’exécutent localement dans votre navigateur.</span>
             </div>
           </div>
           <button type="button" class="st-btn st-btn-secondary" id="st-btn-first-import">
@@ -343,14 +348,19 @@
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M17.5 19H9a7 7 0 116.71-9h1.79a4.5 4.5 0 110 9z"/><path d="M12 12v7M9 15l3-3 3 3"/></svg>
               </div>
               <h2>Glissez un fichier ici ou parcourez</h2>
-              <p>Taille maximale : 50 Mo par fichier · Détection automatique du séparateur, des enveloppes JSON et des en-têtes Excel.</p>
+              <p>Taille maximale : 50 Mo par fichier · Détection automatique du séparateur, des enveloppes JSON/JSONL, des schémas Parquet, des tables SQLite et OCR images.</p>
               <div class="st-format-row">
                 <span class="st-format-pill">CSV</span>
                 <span class="st-format-pill">TSV</span>
                 <span class="st-format-pill">XLSX</span>
                 <span class="st-format-pill">XLS</span>
                 <span class="st-format-pill highlight">JSON</span>
+                <span class="st-format-pill highlight">JSONL</span>
+                <span class="st-format-pill highlight">PARQUET</span>
+                <span class="st-format-pill highlight">SQLITE</span>
                 <span class="st-format-pill">PDF</span>
+                <span class="st-format-pill">TXT</span>
+                <span class="st-format-pill">IMG (OCR)</span>
               </div>
               <button type="button" class="st-btn st-btn-secondary" id="st-choose-file-btn">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
@@ -374,7 +384,7 @@
                 </div>
                 <span class="st-badge st-badge-neutral">BIENTÔT · LECTURE SEULE</span>
               </div>
-              <p style="margin:0;color:var(--muted);font-size:13px">L’import local CSV, TSV, Excel, JSON et PDF est pleinement actif. Les connecteurs directs PostgreSQL / DuckDB distant seront ajoutés dans une prochaine version.</p>
+              <p style="margin:0;color:var(--muted);font-size:13px">Import local CSV, TSV, Excel, JSON, JSONL/NDJSON, Parquet, SQLite (.sqlite, .sqlite3, .db), PDF, TXT et images PNG, JPEG ou WebP (OCR Tesseract).</p>
               <div class="st-sql-grid">
                 <div class="st-sql-tile" style="opacity:.65">
                   <div><strong>PostgreSQL · Entrepôt</strong><small>Non connecté</small></div>
@@ -405,8 +415,8 @@
               </div>
 
               <div class="st-import-options">
-                <label id="sheet-picker" class="st-field" hidden>Feuille Excel
-                  <select id="sheet-name" class="st-select" aria-label="Feuille Excel"></select>
+                <label id="sheet-picker" class="st-field" hidden><span id="sheet-picker-label">Feuille Excel</span>
+                  <select id="sheet-name" class="st-select" aria-label="Feuille Excel ou table SQLite"></select>
                 </label>
                 <label id="header-row-picker" class="st-field" hidden>Ligne d’en-tête
                   <input id="header-row" class="st-input" type="number" min="1" max="10000" step="1" value="1" aria-label="Ligne d’en-tête Excel">
@@ -492,6 +502,10 @@
             <button type="button" class="st-btn st-btn-secondary" data-go-nav="explorer">
               <svg viewBox="0 0 24 24" fill="none" stroke="var(--cyan)" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>
               <span>Explorer</span>
+            </button>
+            <button type="button" class="st-btn st-btn-secondary" data-go-nav="quality" id="ws-clean-dataset-btn" title="Ouvrir l’atelier de nettoyage pour créer une version nettoyée">
+              <svg viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+              <span>Nettoyer</span>
             </button>
             <button type="button" class="st-btn st-btn-primary" id="back-chat">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5 12 3"/></svg>
@@ -685,12 +699,37 @@
           </div>
           <div class="st-page-head-actions">
             <button type="button" class="st-btn st-btn-ghost" data-go-nav="semantic" style="color:var(--cyan)">Carte sémantique →</button>
+            <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-quality-open-wizard">Assistant de nettoyage</button>
             <span id="st-quality-completeness-badge" class="st-badge st-badge-lime">— % renseignées</span>
             <button id="analyze-prepared-version" class="st-btn st-btn-primary" type="button" hidden>Analyser cette version</button>
             <button id="quality-download-current" class="st-btn st-btn-secondary st-btn-sm" type="button">CSV actif</button>
             <button id="quality-download-source" class="st-btn st-btn-secondary st-btn-sm" type="button">Source originale</button>
           </div>
         </div>
+
+        <section id="st-quality-state-banner" class="st-quality-state-banner" hidden>
+          <div class="st-quality-state-copy">
+            <strong id="st-quality-state-title">—</strong>
+            <span id="st-quality-state-desc"></span>
+          </div>
+          <div class="st-quality-state-actions">
+            <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-quality-open-workspace" data-go-nav="workspace" hidden>Ouvrir dans le Workspace</button>
+            <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-quality-open-notebook" data-go-nav="notebook" hidden>Ouvrir dans le Carnet</button>
+            <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-quality-switch-source" hidden>← Revenir à la source</button>
+          </div>
+        </section>
+
+        <section id="st-cleaned-ready-banner" class="st-cleaned-ready-banner" hidden>
+          <div class="st-cleaned-ready-copy">
+            <strong>✓ Nouvelle version nettoyée prête</strong>
+            <span id="st-cleaned-ready-summary"></span>
+          </div>
+          <div class="st-cleaned-ready-actions">
+            <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-cleaned-open-workspace">Ouvrir dans le Workspace</button>
+            <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-cleaned-open-notebook">Ouvrir dans le Carnet</button>
+            <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-cleaned-download-csv">Télécharger CSV nettoyé</button>
+          </div>
+        </section>
 
         <div id="quality-kpis" class="st-kpi-grid"></div>
         <section id="st-compare-card" class="st-card" hidden>
@@ -722,28 +761,51 @@
             <!-- Diagnostic cards generated live from inspection + duplicate/whitespace scan -->
           </div>
 
-          <!-- Right sticky Before / After preview -->
+          <!-- Right sticky Cleaning Studio & Before / After preview -->
           <aside class="st-diff-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <span class="st-eyebrow">APERÇU AVANT / APRÈS</span>
+              <span class="st-eyebrow">ATELIER DE NETTOYAGE</span>
               <span class="st-badge st-badge-primary" id="st-diff-version-badge">Nouvelle version</span>
             </div>
-            <h2 id="st-diff-title" style="font-size:20px">Sélectionnez une action de nettoyage</h2>
+            <h2 id="st-diff-title" style="font-size:19px">Choisissez les nettoyages à appliquer</h2>
+            <div class="st-clean-options" id="st-clean-options">
+              <label class="st-clean-option">
+                <input type="checkbox" value="trim_text" checked>
+                <span><strong>Retirer espaces inutiles</strong><small>Supprime les espaces en début et fin de cellule texte.</small></span>
+              </label>
+              <label class="st-clean-option">
+                <input type="checkbox" value="remove_exact_duplicates" checked>
+                <span><strong>Supprimer doublons stricts</strong><small>Retire les lignes entièrement identiques.</small></span>
+              </label>
+              <label class="st-clean-option">
+                <input type="checkbox" value="fill_missing_values">
+                <span><strong>Remplir valeurs manquantes</strong><small>Médiane pour les nombres, valeur la plus fréquente pour le texte.</small></span>
+              </label>
+              <label class="st-clean-option">
+                <input type="checkbox" value="drop_missing_rows">
+                <span><strong>Supprimer lignes incomplètes</strong><small>Écarte toute ligne ayant au moins une cellule vide.</small></span>
+              </label>
+              <label class="st-clean-option">
+                <input type="checkbox" value="normalize_case">
+                <span><strong>Normaliser en minuscules</strong><small>Uniformise la casse pour éviter les faux doublons.</small></span>
+              </label>
+            </div>
+            <button type="button" class="st-btn st-btn-primary" id="st-clean-apply-btn" style="width:100%">Nettoyer et créer une nouvelle version</button>
             <div class="st-preview-table-wrap">
               <table class="st-preview-table">
                 <thead><tr><th>Ligne</th><th style="color:var(--coral)">Avant</th><th style="color:var(--lime)">Après</th></tr></thead>
-                <tbody id="st-diff-body"><tr><td colspan="3" style="color:var(--muted)">Cliquez sur « Prévisualiser » sur une carte de préparation.</td></tr></tbody>
+                <tbody id="st-diff-body"><tr><td colspan="3" style="color:var(--muted)">Cliquez sur « Prévisualiser » sur une carte pour voir le détail.</td></tr></tbody>
               </table>
             </div>
             <div class="st-lime-notice">
               <span>↺</span>
-              <span>La version source reste intacte. Toute transformation est enregistrée dans l’historique traçable du projet.</span>
+              <span>La source originale reste intacte. La nouvelle version nettoyée devient active pour le Workspace et le Carnet.</span>
             </div>
             <div style="display:flex;flex-direction:column;gap:8px">
-              <button type="button" class="st-btn st-btn-primary" id="st-diff-apply-btn" style="width:100%" disabled>✓ Appliquer sur une nouvelle version</button>
+              <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-diff-apply-btn" style="width:100%" disabled>✓ Appliquer l’action prévisualisée</button>
               <div style="display:flex;gap:8px">
-                <button id="prepare-trim" class="st-btn st-btn-secondary st-btn-sm" type="button" style="flex:1">Retirer espaces</button>
-                <button id="prepare-deduplicate" class="st-btn st-btn-secondary st-btn-sm" type="button" style="flex:1">Retirer doublons</button>
+                <button id="prepare-trim" class="st-btn st-btn-ghost st-btn-sm" type="button" style="flex:1">Espaces seuls</button>
+                <button id="prepare-deduplicate" class="st-btn st-btn-ghost st-btn-sm" type="button" style="flex:1">Doublons seuls</button>
               </div>
             </div>
           </aside>
@@ -961,32 +1023,132 @@
            07b · CARNET D'ANALYSE MODULAIRE (BLOCS DYNAMIQUES · SQLITE)
            ================================================================ -->
       <section id="st-view-notebook" class="st-view" data-stitch-view="notebook" hidden>
-        <div class="st-page-head">
-          <div class="st-page-head-copy compact">
-            <span class="st-eyebrow st-eyebrow-primary">CARNET MODULAIRE · SQLITE</span>
-            <h1>Carnet d’analyse sur mesure</h1>
-            <p>Composez une mise en page unique propre à ce dataset avec des blocs Markdown, graphiques Python, KPI et tableaux.</p>
-          </div>
-          <div class="st-page-head-actions">
-            <span id="st-nb-dataset-badge" class="st-badge st-badge-neutral">Aucun dataset</span>
-            <span id="st-nb-save-status" class="st-badge st-badge-lime">Sauvegardé · SQLite</span>
-          </div>
-        </div>
+        <!-- Hex-style Notebook Layout -->
+        <section id="st-nb-pipeline" class="hex-shell">
+          <header class="hex-topbar">
+            <div class="hex-topbar-left">
+              <span class="hex-project-label">Projet : <strong id="hex-project-name">—</strong></span>
+              <span id="hex-dataset-pill" class="st-badge st-badge-neutral">Aucun dataset</span>
+            </div>
+            <div class="hex-mode-tabs" role="tablist" aria-label="Mode de travail">
+              <button type="button" class="hex-mode-tab is-active" aria-selected="true">Notebook</button>
+              <button type="button" class="hex-mode-tab" data-go-nav="agent" aria-selected="false">Agent</button>
+            </div>
+            <div class="hex-topbar-right">
+              <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-import-charts" title="Importer les graphiques Matplotlib/Seaborn du Workspace"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:5px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Importer</button>
+              <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-pipe-run-all">▶ Run all</button>
+              <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-pipe-refresh" title="Actualiser le carnet">↻</button>
+            </div>
+          </header>
 
-        <div class="st-nb-toolbar">
-          <div class="st-nb-toolbar-left">
-            <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="markdown">+ Markdown</button>
-            <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="python_chart">+ Graphique Python</button>
-            <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="kpi_card">+ KPI</button>
-            <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="table">+ Tableau</button>
-          </div>
-          <div class="st-nb-toolbar-right">
-            <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-nb-import-agent" title="Importer la réponse, les KPI et le graphique actifs de l’agent">Importer l’analyse active</button>
-            <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-nb-save-btn">Enregistrer</button>
-          </div>
-        </div>
+          <div id="st-pipe-status" class="st-pipe-status" hidden></div>
 
-        <div id="st-nb-list" class="st-nb-list"></div>
+          <div class="hex-layout">
+            <aside class="hex-sidebar" aria-label="Sources du carnet">
+              <div class="hex-side-section">
+                <div class="hex-side-title">Sources</div>
+                <div id="hex-source-file" class="hex-source-file">Aucun fichier actif</div>
+              </div>
+              <div class="hex-side-section">
+                <div class="hex-side-title">DataFrame <code class="hex-df-name">df</code></div>
+                <div id="hex-df-columns" class="hex-df-columns"></div>
+              </div>
+              <div class="hex-side-section">
+                <div class="hex-side-title">Cellules <span id="st-pipe-cells-count" class="st-badge st-badge-neutral">0</span></div>
+                <div id="hex-cell-outline" class="hex-cell-outline"></div>
+              </div>
+            </aside>
+
+            <main class="hex-canvas">
+              <div id="st-pipe-cells" class="hex-cells"></div>
+
+              <div class="hex-add-bar">
+                <span class="hex-add-label">+ Ajouter une cellule</span>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="python">Code</button>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="text">Texte</button>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="result">Résultat</button>
+                <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-pipe-add-ai"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:5px"><polygon points="12 2 20 6.5 20 17.5 12 22 4 17.5 4 6.5 12 2"/></svg>Cellule IA</button>
+              </div>
+              <div id="hex-ai-cell-panel" class="hex-ai-cell-panel" hidden>
+                <form id="hex-ai-cell-form" class="hex-ai-cell-form">
+                  <input type="text" id="hex-ai-cell-input" class="st-input hex-ai-cell-input" placeholder="Décris la cellule à générer (ex. Violinplot de PetalLengthCm par Species, top 10 pays…)" autocomplete="off">
+                  <button type="submit" class="st-btn st-btn-primary st-btn-sm" id="hex-ai-cell-submit">Générer et exécuter</button>
+                  <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="hex-ai-cell-cancel">Annuler</button>
+                </form>
+              </div>
+
+              <div class="hex-accordions">
+                <details class="st-pipe-card st-pipe-accordion">
+                  <summary>Liens entre cellules &amp; ordre d’exécution (DAG) <span id="st-pipe-deps-count" class="st-badge st-badge-neutral">0</span></summary>
+                  <div class="st-pipe-accordion-body">
+                    <form id="st-pipe-dep-form" class="st-pipe-inline-form">
+                      <select id="st-pipe-dep-up" class="st-input"></select>
+                      <span class="st-pipe-arrow">→</span>
+                      <select id="st-pipe-dep-down" class="st-input"></select>
+                      <select id="st-pipe-dep-kind" class="st-input">
+                        <option value="data">data</option>
+                        <option value="parameter">parameter</option>
+                        <option value="chart">chart</option>
+                        <option value="conclusion">conclusion</option>
+                      </select>
+                      <button type="submit" class="st-btn st-btn-primary st-btn-sm">Lier</button>
+                    </form>
+                    <div id="st-pipe-deps-list" class="st-pipe-list"></div>
+                    <div id="st-pipe-exec-order" class="st-pipe-order"></div>
+                  </div>
+                </details>
+
+                <details class="st-pipe-card st-pipe-accordion">
+                  <summary>Rapport assemblé (graphiques &amp; Markdown)</summary>
+                  <div class="st-pipe-accordion-body">
+                    <div class="st-pipe-btn-group">
+                      <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-pipe-report-btn">Générer le rapport</button>
+                      <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-report-tab-visual" hidden>Aperçu visuel</button>
+                      <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-pipe-report-tab-md" hidden>Source Markdown</button>
+                      <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-report-dl-html">Télécharger .html</button>
+                      <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-report-dl-ipynb">Exporter .ipynb</button>
+                      <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-pipe-report-dl">Télécharger .md</button>
+                    </div>
+                    <div id="st-pipe-report-visual" class="hex-report-visual" hidden></div>
+                    <pre id="st-pipe-report-pre" class="st-pipe-report-pre" hidden></pre>
+                  </div>
+                </details>
+
+                <details class="st-pipe-card st-pipe-accordion">
+                  <summary>Conclusions vérifiables <span id="st-pipe-claims-count" class="st-badge st-badge-neutral">0</span></summary>
+                  <div class="st-pipe-accordion-body">
+                    <form id="st-pipe-claim-form" class="st-pipe-inline-form">
+                      <input id="st-pipe-claim-text" class="st-input" maxlength="2000" placeholder="Ex. Les films représentent la majorité du catalogue.">
+                      <select id="st-pipe-claim-cell" class="st-input"></select>
+                      <button type="submit" class="st-btn st-btn-primary st-btn-sm">Ajouter</button>
+                    </form>
+                    <div id="st-pipe-claims-list" class="st-pipe-list"></div>
+                  </div>
+                </details>
+
+                <details class="st-pipe-card st-pipe-accordion hex-legacy-accordion">
+                  <summary>Anciens blocs rapides <span id="st-nb-save-status" class="st-badge st-badge-lime">SQLite</span></summary>
+                  <div class="st-pipe-accordion-body">
+                    <div class="st-nb-toolbar">
+                      <div class="st-nb-toolbar-left">
+                        <span id="st-nb-dataset-badge" class="st-badge st-badge-neutral">Aucun dataset</span>
+                        <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="markdown">+ Markdown</button>
+                        <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="python_chart">+ Graphique</button>
+                        <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="kpi_card">+ KPI</button>
+                        <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-nb-add="table">+ Tableau</button>
+                      </div>
+                      <div class="st-nb-toolbar-right">
+                        <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-nb-import-agent">Importer l’analyse</button>
+                        <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-nb-save-btn">Enregistrer</button>
+                      </div>
+                    </div>
+                    <div id="st-nb-list" class="st-nb-list"></div>
+                  </div>
+                </details>
+              </div>
+            </main>
+          </div>
+        </section>
       </section>
 
       <!-- ================================================================
@@ -1332,6 +1494,56 @@
         <button class="st-btn st-btn-primary" type="submit">Créer le graphique</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="st-cleaning-wizard-dialog" class="st-cw-dialog">
+    <div class="st-cw-shell">
+      <header class="st-cw-head">
+        <div class="st-cw-head-copy">
+          <span class="st-eyebrow st-eyebrow-primary" id="st-cw-eyebrow">DIAGNOSTIC EXPRESS</span>
+          <h2 id="st-cw-title">Analyse qualité de votre dataset</h2>
+          <p id="st-cw-subtitle">Vérification des anomalies réelles avant de lancer l’analyse. La source originale reste toujours intacte.</p>
+        </div>
+        <button type="button" class="st-btn st-btn-ghost st-cw-close-btn" id="st-cw-close" aria-label="Fermer">×</button>
+      </header>
+
+      <div class="st-cw-body">
+        <div id="st-cw-kpis" class="st-cw-kpis"></div>
+
+        <div id="st-cw-status" class="st-cw-status" role="status" aria-live="polite" hidden></div>
+
+        <!-- État dataset déjà propre -->
+        <section id="st-cw-clean-state" class="st-cw-clean-hero" hidden>
+          <div class="st-cw-clean-icon" aria-hidden="true">✓</div>
+          <div class="st-cw-clean-copy">
+            <strong>Ce dataset est déjà propre — aucune anomalie détectée</strong>
+            <p>Aucune valeur manquante, aucun doublon strict, aucun espace en bordure et aucune valeur aberrante n’ont été trouvés. Vous pouvez lancer l’analyse directement.</p>
+          </div>
+          <button type="button" class="st-btn st-btn-primary" id="st-cw-clean-continue">Continuer vers l’analyse</button>
+        </section>
+
+        <!-- Liste unique des anomalies détectées (sans mode guidé) -->
+        <section id="st-cw-panel-auto" class="st-cw-panel" hidden>
+          <div class="st-cw-toolbar">
+            <span class="st-cw-toolbar-label" id="st-cw-toolbar-label">Actions détectées</span>
+            <div class="st-cw-toolbar-btns">
+              <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-cw-pick-recommended">Recommandées</button>
+              <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-cw-pick-all">Tout cocher</button>
+              <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-cw-pick-none">Tout décocher</button>
+            </div>
+          </div>
+          <div id="st-cw-auto-list" class="st-cw-card-stack"></div>
+        </section>
+      </div>
+
+      <footer class="st-cw-footer">
+        <div class="st-cw-footer-meta" id="st-cw-footer-meta">Aucune action sélectionnée</div>
+        <div class="st-cw-footer-actions">
+          <button type="button" class="st-btn st-btn-ghost" id="st-cw-skip-btn">Analyser tel quel</button>
+          <button type="button" class="st-btn st-btn-primary" id="st-cw-apply-btn">Appliquer la sélection</button>
+        </div>
+      </footer>
+    </div>
   </dialog>
 </div>
 </body>

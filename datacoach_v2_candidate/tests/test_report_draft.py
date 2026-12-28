@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from backend.api.app import create_app
+
+
+class ReportDraftTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.db_path = Path(self._tmp.name) / "test.db"
+        self.app = create_app(db_path=self.db_path)
+        self.client = TestClient(self.app)
+        session = self.client.post("/api/session/local").json()
+        self.headers = {"Authorization": f"Bearer {session['token']}"}
+        proj = self.client.post("/api/projects", json={"name": "Projet Rapport"}, headers=self.headers).json()
+        self.project_id = proj["project_id"]
+        upload = self.client.post(
+            f"/api/projects/{self.project_id}/datasets",
+            files={"file": ("netflix.csv", b"type,duration\nMovie,90\nTV Show,2\n", "text/csv")},
+            headers=self.headers,
+        ).json()
+        self.dataset_id = upload["dataset_id"]
+        self.version_id = upload["version_id"]
+        self.base = f"/api/projects/{self.project_id}/datasets/{self.dataset_id}/versions/{self.version_id}"
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_report_draft_json_and_markdown(self) -> None:
+        c1 = self.client.post(
+            f"{self.base}/cells",
+            json={"cell_type": "text", "title": "Contexte", "source": "Analyse exploratoire du catalogue."},
+            headers=self.headers,
+        ).json()["cell"]["cell_id"]
+        c2 = self.client.post(
+            f"{self.base}/cells",
+            json={"cell_type": "python", "title": "Calcul", "source": "len(df)"},
+            headers=self.headers,
+        ).json()["cell"]["cell_id"]
+        self.client.post(
+            f"{self.base}/cells/dependencies",
+            json={"upstream_cell_id": c1, "downstream_cell_id": c2, "link_kind": "data"},
+            headers=self.headers,
+        )
+
+        res = self.client.get(f"{self.base}/report-draft", headers=self.headers)
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual(data["reproducibility"]["execution_order"], [c1, c2])
+        self.assertEqual(len(data["sections"]), 2)
+        self.assertIn("Analyse exploratoire du catalogue.", data["markdown"])
+
+        md_res = self.client.get(f"{self.base}/report-draft", params={"format": "markdown"}, headers=self.headers)
+        self.assertEqual(md_res.status_code, 200)
+        self.assertIn("text/markdown", md_res.headers["content-type"])
+        self.assertIn("## 1. Contexte", md_res.text)
+        self.assertIn("## 2. Calcul", md_res.text)
+
+    def test_report_draft_forbidden_for_other_user(self) -> None:
+        other = self.client.post("/api/auth/register", json={
+            "email": "viewer2@example.com",
+            "password": "StrongPassword123!",
+            "display_name": "Viewer 2",
+        }).json()
+        res = self.client.get(
+            f"{self.base}/report-draft",
+            headers={"Authorization": f"Bearer {other['token']}"},
+        )
+        self.assertEqual(res.status_code, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()
