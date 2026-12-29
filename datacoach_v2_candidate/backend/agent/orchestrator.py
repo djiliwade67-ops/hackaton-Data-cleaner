@@ -77,11 +77,12 @@ def _describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
 
 class Orchestrator:
     def __init__(self, gateway: Gateway, capabilities: CapabilitySet,
-                 memory: AnalyticMemory, max_steps: int = 6):
+                 memory: AnalyticMemory, max_steps: int = 6, privacy_filter=None):
         self.gateway = gateway
         self.capabilities = capabilities
         self.memory = memory
         self.max_steps = max(1, min(max_steps, 12))
+        self.privacy_filter = privacy_filter
 
     async def _emit(self, on_event, payload: dict[str, Any]) -> None:
         if not on_event:
@@ -103,6 +104,13 @@ class Orchestrator:
         evidence: list[dict[str, Any]] = []
         operations: list[dict[str, Any]] = []
         warnings: list[str] = []
+        if self.privacy_filter and self.privacy_filter.has_sensitive_columns:
+            warnings.append(
+                f"{len(self.privacy_filter.sensitive_columns)} colonne(s) personnelle(s) détectée(s); "
+                "les valeurs sont filtrées localement avant les appels au modèle."
+            )
+        if self.privacy_filter and self.privacy_filter.warning_reason:
+            warnings.append(self.privacy_filter.warning_reason)
         models_used: list[str] = []
         request_usage: dict[str, dict[str, int]] = {}
         wants_chart = bool(_CHART_REQUEST_RE.search(question or ""))
@@ -118,7 +126,9 @@ class Orchestrator:
                         "label": "Analyse des résultats obtenus",
                         "status": "active",
                     })
-                turn = await asyncio.to_thread(self.gateway.complete, messages, TOOL_SCHEMAS)
+                outbound_messages = (self.privacy_filter.redact_object(messages)
+                                     if self.privacy_filter else messages)
+                turn = await asyncio.to_thread(self.gateway.complete, outbound_messages, TOOL_SCHEMAS)
                 if step_idx > 0:
                     await self._emit(on_event, {
                         "id": f"llm_{step_idx}",
@@ -138,6 +148,8 @@ class Orchestrator:
                 calls = turn.tool_calls
                 if not calls:
                     answer = (turn.content or "").strip()
+                    if self.privacy_filter:
+                        answer = self.privacy_filter.redact_text(answer)
                     if not answer:
                         raise ModelGatewayError("Le modèle a renvoyé une réponse vide.")
                     has_coded_chart = any(
@@ -197,7 +209,9 @@ class Orchestrator:
                         warnings.append("Une tentative a échoué puis a été corrigée; la réponse finale repose sur une exécution réussie.")
                     blocking_warnings = [warning for warning in warnings
                                          if not warning.startswith("Une tentative a échoué puis a été corrigée;")]
-                    self.memory.append_turn("user", question)
+                    stored_question = (self.privacy_filter.redact_text(question)
+                                       if self.privacy_filter else question)
+                    self.memory.append_turn("user", stored_question)
                     self.memory.append_turn("assistant", answer)
                     return AgentResponse(answer, "succeeded" if not blocking_warnings else "needs_review",
                                          evidence, operations, warnings,
@@ -275,7 +289,9 @@ class Orchestrator:
                                 "label": step_label,
                                 "status": "done",
                             })
-                        tool_content = self.capabilities.tool_result(result)
+                        safe_result = (self.privacy_filter.redact_tool_result(result)
+                                       if self.privacy_filter else result)
+                        tool_content = self.capabilities.tool_result(safe_result)
                     except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
                         await self._emit(on_event, {
                             "id": event_id,
@@ -303,7 +319,9 @@ class Orchestrator:
                         answer = ("Je n’ai pas pu vérifier cette analyse après deux tentatives. "
                                   f"Dernière erreur : {last_execution_error or 'exécution Python échouée'}. "
                                   "Simplifie le graphique ou vérifie les formats des colonnes concernées.")
-                        self.memory.append_turn("user", question)
+                        stored_question = (self.privacy_filter.redact_text(question)
+                                           if self.privacy_filter else question)
+                        self.memory.append_turn("user", stored_question)
                         self.memory.append_turn("assistant", answer)
                         return AgentResponse(answer, "needs_review", evidence, operations,
                                              warnings, request_usage, models_used)

@@ -37,6 +37,7 @@ from ..security.auth import (
     session_expiry_iso,
     verify_password,
 )
+from ..security.privacy import LocalPrivacyFilter
 from ..security.rate_limit import LoginFailureTracker, SlidingWindowRateLimiter
 from ..storage.sqlite_store import SQLiteStore
 
@@ -1918,6 +1919,11 @@ def create_app(*, store=None, db_path: str | Path | None = None,
             inspection = await cached_inspection(InspectRequest(ref=ref), user_id)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+        try:
+            dataset_content = store.get_dataset(ref)["content"]
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Dataset/version introuvable.") from exc
+        privacy_filter = await asyncio.to_thread(LocalPrivacyFilter.from_csv_bytes, dataset_content)
         threads = store.ensure_migrated_thread(ref.project_id, ref.dataset_id, ref.version_id)
         active_thread = None
         if payload.thread_id:
@@ -1964,7 +1970,8 @@ def create_app(*, store=None, db_path: str | Path | None = None,
             )
 
         capabilities = CapabilitySet(ref, inspect_cached, execute, plan_charts=plan_charts_tool)
-        response = await Orchestrator(gateway, capabilities, memory).run(
+        response = await Orchestrator(gateway, capabilities, memory,
+                                      privacy_filter=privacy_filter).run(
             payload.question, inspection, on_event=emit_agent_step)
         store.save(memory)
         try:
@@ -2007,12 +2014,13 @@ def create_app(*, store=None, db_path: str | Path | None = None,
             for kpi in (op.get("kpis") or [])
         ][:6]
         model_label = " · ".join(response.models_used) if response.models_used else ""
+        safe_question = privacy_filter.redact_text(payload.question)
         if active_thread["title"] == "Nouvelle conversation":
-            new_title = payload.question.strip().replace("\n", " ")[:58]
+            new_title = safe_question.strip().replace("\n", " ")[:58]
             if new_title:
                 store.rename_thread(active_thread["thread_id"], new_title)
         user_msg = store.append_thread_message(
-            uuid4().hex, active_thread["thread_id"], "user", payload.question,
+            uuid4().hex, active_thread["thread_id"], "user", safe_question,
         )
         assistant_msg = store.append_thread_message(
             assistant_message_id, active_thread["thread_id"], "assistant", response.answer,

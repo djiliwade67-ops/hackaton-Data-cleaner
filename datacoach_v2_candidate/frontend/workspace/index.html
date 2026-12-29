@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261229-legibility">
   <link rel="stylesheet" href="/frontend/workspace/stitch-fonts.css?v=20261226-st16">
   <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261228-fix2">
-  <link rel="stylesheet" href="/frontend/workspace/agent-clean.css?v=20261229-minimal">
+  <link rel="stylesheet" href="/frontend/workspace/agent-clean.css?v=20261229-ui2">
   <link rel="stylesheet" href="/frontend/workspace/auth.css?v=20261226-a1">
   <script>
     (function () {
@@ -19,9 +19,9 @@
       } catch (e) {}
     })();
   </script>
-  <script type="module" src="/frontend/workspace/workspace.js?v=20261229-agent-front5"></script>
-  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261229-agent-front5"></script>
-  <script type="module" src="/frontend/workspace/notebook_pipeline.js?v=20261229-brand"></script>
+  <script type="module" src="/frontend/workspace/workspace.js?v=20261229-org3"></script>
+  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261229-ui1"></script>
+  <script type="module" src="/frontend/workspace/notebook_pipeline.js?v=20261229-fix1"></script>
 </head>
 <body>
 <div id="dc-v3" data-theme="light" data-auth="out" data-view="chat" data-stitch-active="projets">
@@ -108,9 +108,14 @@
               <select id="project-select" aria-label="Projet actif"><option value="">Aucun projet</option></select>
               <svg class="st-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
             </div>
-            <div class="st-pill-select-wrap mono" title="Dataset et version actifs">
+            <div class="st-pill-select-wrap mono" title="Dataset actif">
               <span class="st-context-label" aria-hidden="true">Données</span>
               <select id="dataset-select" aria-label="Dataset actif"><option value="">Aucun dataset</option></select>
+              <svg class="st-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+            </div>
+            <div class="st-pill-select-wrap mono" id="version-select-wrap" title="Version active du dataset" hidden>
+              <span class="st-context-label" aria-hidden="true">Version</span>
+              <select id="version-select" aria-label="Version active"><option value="">v1</option></select>
               <svg class="st-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
             </div>
             <!-- Boutons hérités gardés pour compatibilité événements JS -->

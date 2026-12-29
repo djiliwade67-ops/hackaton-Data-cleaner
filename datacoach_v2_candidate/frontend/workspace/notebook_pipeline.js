@@ -653,14 +653,18 @@ function extractDatasetInfo(s) {
   );
   const versionId = s?.ref?.version_id ? String(s.ref.version_id).slice(0, 7) : "";
   const insp = s?.inspection || resp?.inspection || {};
-  const rowCount = insp?.row_count ?? insp?.rows ?? ds?.row_count ?? null;
-  const rawCols = Array.isArray(insp?.columns)
-    ? insp.columns
-    : (Array.isArray(insp?.column_profiles) ? insp.column_profiles : (Array.isArray(ds?.columns) ? ds.columns : []));
+  const rowCount = insp?.ref?.row_count ?? insp?.row_count ?? insp?.rows ?? ds?.row_count ?? null;
+  const rawCols = Array.isArray(insp?.schema) && insp.schema.length
+    ? insp.schema
+    : (Array.isArray(insp?.columns) && insp.columns.length
+      ? insp.columns
+      : (Array.isArray(insp?.column_profiles) && insp.column_profiles.length
+        ? insp.column_profiles
+        : (Array.isArray(ds?.columns) ? ds.columns : [])));
   const columns = rawCols.map((c) => {
     if (typeof c === "string") return { name: c, dtype: "col" };
     const name = c?.name || c?.column || "";
-    const dtype = String(c?.dtype || c?.inferred_type || c?.type || "col").toLowerCase();
+    const dtype = String(c?.physical_type || c?.dtype || c?.inferred_type || c?.type || "col").toLowerCase();
     let shortType = "txt";
     if (dtype.includes("int") || dtype.includes("float") || dtype.includes("num")) shortType = "num";
     else if (dtype.includes("date") || dtype.includes("time")) shortType = "date";

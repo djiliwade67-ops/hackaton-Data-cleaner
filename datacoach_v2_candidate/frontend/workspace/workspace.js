@@ -587,6 +587,80 @@ function saveDashboardTab(tabName) {
   } catch { /* le tableau de bord reste disponible sans stockage navigateur */ }
 }
 
+function formatShortDateFr(iso) {
+  if (!iso) return "";
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" })
+      + " " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  } catch { return ""; }
+}
+
+function buildDatasetGroups(datasets) {
+  const byId = new Map();
+  for (const item of datasets) {
+    if (!byId.has(item.dataset_id)) byId.set(item.dataset_id, []);
+    byId.get(item.dataset_id).push(item);
+  }
+  const sourceShaCounts = new Map();
+  for (const versions of byId.values()) {
+    versions.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+    versions.forEach((v, idx) => { v._versionNum = idx + 1; });
+    const src = versions.find((v) => v.version_kind !== "prepared") || versions[0];
+    if (src?.sha256) {
+      const key = String(src.sha256).toLowerCase();
+      sourceShaCounts.set(key, (sourceShaCounts.get(key) || 0) + 1);
+    }
+  }
+  const groups = [];
+  for (const [datasetId, versions] of byId.entries()) {
+    const newest = versions[versions.length - 1];
+    const src = versions.find((v) => v.version_kind !== "prepared") || versions[0];
+    const shaKey = String(src?.sha256 || "").toLowerCase();
+    const isDuplicateSource = Boolean(shaKey && (sourceShaCounts.get(shaKey) || 0) > 1);
+    groups.push({
+      datasetId,
+      name: newest.name || datasetId,
+      versions: [...versions].reverse(), // plus récente en premier
+      latest: newest,
+      source: src,
+      isDuplicateSource,
+      sourceFormat: newest.source_format || "",
+      sheetName: newest.sheet_name || "",
+    });
+  }
+  return groups.sort((a, b) => String(b.latest.created_at || "").localeCompare(String(a.latest.created_at || "")));
+}
+
+function syncVersionSelect(selectedValue = "") {
+  const vWrap = $("version-select-wrap");
+  const vSelect = $("version-select");
+  if (!vWrap || !vSelect) return;
+  const [dsId, verId] = String(selectedValue || $("dataset-select")?.value || "").split(":");
+  const versions = state.datasets
+    .filter((d) => d.dataset_id === dsId)
+    .sort((a, b) => (b._versionNum || 0) - (a._versionNum || 0));
+  if (versions.length <= 1) {
+    vWrap.hidden = true;
+    vSelect.replaceChildren();
+    return;
+  }
+  vWrap.hidden = false;
+  vSelect.replaceChildren();
+  for (const v of versions) {
+    const kind = v.version_kind === "prepared" ? "Nettoyée" : "Source";
+    const dt = formatShortDateFr(v.created_at);
+    const label = `v${v._versionNum || 1} · ${kind}${dt ? ` · ${dt}` : ""}`;
+    vSelect.add(new Option(label, `${v.dataset_id}:${v.version_id}`));
+  }
+  if (verId && versions.some((v) => v.version_id === verId)) {
+    vSelect.value = `${dsId}:${verId}`;
+  } else {
+    vSelect.value = `${versions[0].dataset_id}:${versions[0].version_id}`;
+  }
+}
+
 async function refreshDatasets(preferred = "") {
   const projectId = $("project-select").value;
   const rows = projectId ? await state.api.listDatasets(projectId) : [];
@@ -594,22 +668,84 @@ async function refreshDatasets(preferred = "") {
   state.datasets = rows.map((dataset) => ({ ...dataset, ref: {
     project_id: projectId, dataset_id: dataset.dataset_id, version_id: dataset.version_id,
   } }));
-  const select = $("dataset-select"); select.replaceChildren(new Option("Sélectionner un dataset", ""));
-  for (const item of state.datasets) {
-    const kind = item.version_kind === "prepared" ? "nettoyée" : "source";
-    const parent = item.parent_version_id ? ` · parent ${item.parent_version_id.slice(0, 8)}` : "";
-    const sheet = item.sheet_name
-      ? ` · ${item.source_format === "sqlite" ? "table" : "feuille"} ${item.sheet_name}`
-      : "";
-    select.add(new Option(`${item.name || item.dataset_id} · ${kind}${sheet}${parent}`,
-      `${item.ref.dataset_id}:${item.ref.version_id}`));
+  const groups = buildDatasetGroups(state.datasets);
+  state.datasetGroups = groups;
+
+  // Dédoublonne les sources identiques (même sha256, ou même nom + nombre de lignes si sha256 absent) :
+  // on garde le groupe qui possède une version nettoyée, sinon le plus récent.
+  const bestGroupByKey = new Map();
+  const visibleGroups = [];
+  for (const g of groups) {
+    const shaKey = String(g.source?.sha256 || "").toLowerCase();
+    const fallbackKey = `${String(g.name || "").trim().toLowerCase()}|${Number(g.source?.row_count || 0)}`;
+    const dedupKey = shaKey ? `sha:${shaKey}` : `name:${fallbackKey}`;
+    const hasPrepared = g.versions.some((v) => v.version_kind === "prepared");
+    const existing = bestGroupByKey.get(dedupKey);
+    if (!existing) {
+      bestGroupByKey.set(dedupKey, g);
+      visibleGroups.push(g);
+    } else {
+      const existingHasPrepared = existing.versions.some((v) => v.version_kind === "prepared");
+      if (hasPrepared && !existingHasPrepared) {
+        const idx = visibleGroups.indexOf(existing);
+        if (idx !== -1) visibleGroups[idx] = g;
+        bestGroupByKey.set(dedupKey, g);
+      }
+    }
   }
-  if (preferred) select.value = preferred;
+
+  const select = $("dataset-select");
+  select.replaceChildren(new Option("Sélectionner un dataset", ""));
+  const activeValues = new Set();
+  const canonicalByShaAndKind = new Map();
+  for (const g of visibleGroups) {
+    const src = g.versions.find((v) => v.version_kind !== "prepared") || g.source;
+    const cleaned = g.versions.find((v) => v.version_kind === "prepared");
+    const shaKey = String(g.source?.sha256 || "").toLowerCase();
+    const fallbackKey = `${String(g.name || "").trim().toLowerCase()}|${Number(g.source?.row_count || 0)}`;
+    const groupKey = shaKey ? `sha:${shaKey}` : `name:${fallbackKey}`;
+    if (src) {
+      const val = `${src.ref.dataset_id}:${src.ref.version_id}`;
+      select.add(new Option(`${g.name} · source`, val));
+      activeValues.add(val);
+      canonicalByShaAndKind.set(`${groupKey}|source`, val);
+    }
+    if (cleaned) {
+      const val = `${cleaned.ref.dataset_id}:${cleaned.ref.version_id}`;
+      select.add(new Option(`${g.name} · nettoyée`, val));
+      activeValues.add(val);
+      canonicalByShaAndKind.set(`${groupKey}|prepared`, val);
+    }
+  }
+
+  const resolveCanonicalValue = (val) => {
+    if (!val) return "";
+    if (activeValues.has(val)) return val;
+    const match = state.datasets.find((d) => `${d.dataset_id}:${d.version_id}` === val);
+    if (!match) return "";
+    const kind = match.version_kind === "prepared" ? "prepared" : "source";
+    const shaKey = String(match.sha256 || "").toLowerCase();
+    const fallbackKey = `${String(match.name || "").trim().toLowerCase()}|${Number(match.row_count || 0)}`;
+    const groupKey = shaKey ? `sha:${shaKey}` : `name:${fallbackKey}`;
+    return canonicalByShaAndKind.get(`${groupKey}|${kind}`)
+      || canonicalByShaAndKind.get(`${groupKey}|source`)
+      || "";
+  };
+
+  if (preferred) {
+    select.value = resolveCanonicalValue(preferred);
+  }
   if (!select.value && projectId) {
-    try { select.value = localStorage.getItem(activeDatasetKey(projectId)) || ""; }
-    catch { /* le sélecteur reste utilisable sans stockage local */ }
+    try {
+      const savedVal = localStorage.getItem(activeDatasetKey(projectId)) || "";
+      select.value = resolveCanonicalValue(savedVal);
+    } catch { /* le sélecteur reste utilisable sans stockage local */ }
   }
-  if (!select.value && state.datasets.length) select.value = `${state.datasets[0].ref.dataset_id}:${state.datasets[0].ref.version_id}`;
+  if (!select.value && select.options.length > 1) {
+    select.selectedIndex = 1;
+  }
+  const vWrap = $("version-select-wrap");
+  if (vWrap) vWrap.hidden = true;
   state.ref = currentRefFromSelect();
   if (projectId && select.value) {
     try { localStorage.setItem(activeDatasetKey(projectId), select.value); }
@@ -2211,7 +2347,11 @@ async function updateDashboardView(config) {
   panel.inert = true; panel.setAttribute("aria-busy", "true");
   try {
     const operation = await executeDashboardView(config);
-    state.dashboardConfig = { ...config, forceLocalView: true, refKey: dashboardRefKey(state.ref) };
+    state.dashboardConfig = {
+      ...config,
+      forceLocalView: Boolean(config.forceLocalView || config.excludeSuspects || (config.filters || []).length > 0),
+      refKey: dashboardRefKey(state.ref),
+    };
     state.response = { ...state.response,
       operations: [...(state.response.operations || []).filter((item) => !item.local_dashboard), operation] };
     renderDashboard(state.response, state.inspection);
@@ -2505,6 +2645,13 @@ $("project-select").addEventListener("change", async () => {
     if (changeEpoch !== state.contextEpoch) return;
     workspaceStatus(""); error(failure.message);
   }
+});
+$("version-select")?.addEventListener("change", () => {
+  const vSel = $("version-select");
+  const dSel = $("dataset-select");
+  if (!vSel || !dSel || !vSel.value || dSel.value === vSel.value) return;
+  dSel.value = vSel.value;
+  dSel.dispatchEvent(new Event("change"));
 });
 $("dataset-select").addEventListener("change", async () => {
   const selected = currentRefFromSelect();
@@ -2806,10 +2953,15 @@ $("clear-dashboard-filter").addEventListener("click", () => {
   void updateDashboardView({ ...state.dashboardConfig, filters: [] });
 });
 $("include-suspects").addEventListener("click", () => {
-  void updateDashboardView({ ...state.dashboardConfig, excludeSuspects: false });
+  const hasFilters = Array.isArray(state.dashboardConfig?.filters) && state.dashboardConfig.filters.length > 0;
+  void updateDashboardView({
+    ...state.dashboardConfig,
+    excludeSuspects: false,
+    forceLocalView: hasFilters,
+  });
 });
 $("exclude-suspects").addEventListener("click", () => {
-  void updateDashboardView({ ...state.dashboardConfig, excludeSuspects: true });
+  void updateDashboardView({ ...state.dashboardConfig, excludeSuspects: true, forceLocalView: true });
 });
 $("quality-download-source").addEventListener("click", async () => {
   if (!state.ref || !state.api) return;

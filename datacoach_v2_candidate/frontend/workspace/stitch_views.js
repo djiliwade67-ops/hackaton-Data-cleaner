@@ -1629,34 +1629,116 @@ function renderHistoryView(state) {
   list.replaceChildren();
   const events = [];
 
-  for (const ds of state?.datasets || []) {
-    events.push({
-      id: `ds-${ds.version_id}`,
-      type: "version",
-      badge: ds.version_kind === "prepared" ? `Préparée ${shortVersion(ds.version_id)}` : `Source ${shortVersion(ds.version_id)}`,
-      badgeClass: ds.version_kind === "prepared" ? "st-badge-primary" : "st-badge-lime",
-      title: `${ds.version_kind === "prepared" ? "Préparation" : "Import"} ${ds.name}`,
-      desc: `Empreinte SHA-256 ${(ds.sha256 || "").slice(0, 12)}…${ds.operations?.length ? ` · ${ds.operations.length} opération(s)` : ""}`,
-      date: fmtDate(ds.created_at),
-      meta: [
-        ["Type", ds.version_kind === "prepared" ? "Version préparée" : "Source originale"],
-        ["Dataset", ds.name],
-        ["Version", shortVersion(ds.version_id)],
-        ["Parent", ds.parent_version_id ? shortVersion(ds.parent_version_id) : "—"],
-        ["SHA-256", (ds.sha256 || "—").slice(0, 20) + "…"],
-        ["Format", ds.source_format || "—"],
-      ],
-      actionLabel: "Ouvrir cette version",
-      dataset: ds,
-      onAction: () => {
-        const sel = $("dataset-select");
-        if (sel) {
-          sel.value = `${ds.dataset_id}:${ds.version_id}`;
-          sel.dispatchEvent(new Event("change"));
-          setNav("workspace");
-        }
-      },
-    });
+  const datasets = state?.datasets || [];
+  const byId = new Map();
+  for (const ds of datasets) {
+    if (!byId.has(ds.dataset_id)) byId.set(ds.dataset_id, []);
+    byId.get(ds.dataset_id).push(ds);
+  }
+  const sourceBySha = new Map();
+  const duplicateSources = [];
+  for (const versions of byId.values()) {
+    versions.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+    versions.forEach((v, idx) => { v._versionNum = idx + 1; });
+    const src = versions.find((v) => v.version_kind !== "prepared") || versions[0];
+    const shaKey = String(src?.sha256 || "").toLowerCase();
+    if (shaKey) {
+      if (!sourceBySha.has(shaKey)) {
+        sourceBySha.set(shaKey, src);
+      } else if (versions.length === 1 && src.version_kind !== "prepared") {
+        duplicateSources.push(src);
+      }
+    }
+  }
+
+  // Bandeau rapide si des sources strictement identiques (même sha256) s'entassent
+  if (duplicateSources.length) {
+    const project = getActiveProject(state);
+    const readOnly = project?.role === "viewer";
+    const dedupBar = el("div", {
+      class: "st-suspect-strip",
+      style: "margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;",
+    }, [
+      el("div", {}, [
+        el("strong", { text: `${duplicateSources.length} doublon(s) source détecté(s)` }),
+        el("small", {
+          style: "display:block;color:var(--muted)",
+          text: "Copies strictement identiques (même empreinte SHA-256) sans version nettoyée attachée.",
+        }),
+      ]),
+      el("button", {
+        type: "button",
+        class: "st-btn st-btn-secondary st-btn-sm",
+        disabled: readOnly,
+        text: "Nettoyer les doublons",
+        onclick: async () => {
+          if (!window.confirm(`Supprimer ${duplicateSources.length} copie(s) source strictement identique(s) et leurs conversations associées ?`)) return;
+          try {
+            let deleted = 0;
+            for (const dup of duplicateSources) {
+              await state.api.deleteDatasetVersion(dup.ref);
+              if (state.ref?.dataset_id === dup.dataset_id && state.ref?.version_id === dup.version_id) {
+                ws()?.resetSourceView();
+              }
+              deleted += 1;
+            }
+            await ws()?.refreshDatasets();
+            renderHistoryView(ws()?.getState());
+            ws()?.workspaceStatus?.(`${deleted} doublon(s) supprimé(s).`);
+          } catch (failure) {
+            ws()?.error(failure.message || "Impossible de nettoyer les doublons.");
+          }
+        },
+      }),
+    ]);
+    list.append(dedupBar);
+  }
+
+  const orderedGroups = [...byId.values()].sort((a, b) =>
+    String(b[b.length - 1]?.created_at || "").localeCompare(String(a[a.length - 1]?.created_at || ""))
+  );
+  for (const versions of orderedGroups) {
+    const srcRef = versions.find((v) => v.version_kind !== "prepared") || versions[0];
+    const shaKey = String(srcRef?.sha256 || "").toLowerCase();
+    const isExactDup = Boolean(shaKey && sourceBySha.get(shaKey)?.version_id !== srcRef.version_id);
+    for (const ds of [...versions].reverse()) {
+      const isChild = ds.version_kind === "prepared";
+      const vLabel = `v${ds._versionNum || 1}`;
+      events.push({
+        id: `ds-${ds.version_id}`,
+        type: "version",
+        isChild,
+        badge: isExactDup && !isChild
+          ? `${vLabel} · Doublon`
+          : (isChild ? `${vLabel} · Nettoyée` : `${vLabel} · Source`),
+        badgeClass: isExactDup && !isChild
+          ? "st-badge-coral"
+          : (isChild ? "st-badge-primary" : "st-badge-lime"),
+        title: `${isChild ? "└─ " : ""}${ds.name}`,
+        desc: isExactDup && !isChild
+          ? `Copie identique (SHA-256 ${(ds.sha256 || "").slice(0, 10)}…)`
+          : `${isChild ? "Version nettoyée" : "Source importée"}${ds.operations?.length ? ` · ${ds.operations.length} opération(s)` : ""}`,
+        date: fmtDate(ds.created_at),
+        meta: [
+          ["Type", isChild ? "Version préparée" : (isExactDup ? "Source (doublon exact)" : "Source originale")],
+          ["Dataset", ds.name],
+          ["Version", `${vLabel} (${shortVersion(ds.version_id)})`],
+          ["Parent", ds.parent_version_id ? shortVersion(ds.parent_version_id) : "—"],
+          ["SHA-256", (ds.sha256 || "—").slice(0, 20) + "…"],
+          ["Format", ds.source_format || "—"],
+        ],
+        actionLabel: "Ouvrir cette version",
+        dataset: ds,
+        onAction: () => {
+          const sel = $("dataset-select");
+          if (sel) {
+            sel.value = `${ds.dataset_id}:${ds.version_id}`;
+            sel.dispatchEvent(new Event("change"));
+            setNav("workspace");
+          }
+        },
+      });
+    }
   }
 
   for (const op of (state?.response?.operations || []).filter((o) => !o.local_dashboard)) {
@@ -1746,6 +1828,7 @@ function renderHistoryView(state) {
     const item = el("button", {
       type: "button",
       class: `st-timeline-item${selectedTimelineId === ev.id ? " active" : ""}`,
+      style: ev.isChild ? "margin-left:18px;border-left:2px solid var(--primary-soft);" : "",
       "data-eid": ev.id,
       onclick: () => pick(ev),
     }, [
@@ -1893,8 +1976,16 @@ $("st-btn-new-project")?.addEventListener("click", () => $("project-dialog")?.sh
 $("st-btn-go-import")?.addEventListener("click", () => setNav("import"));
 $("st-btn-first-import")?.addEventListener("click", () => setNav("import"));
 $("st-resume-btn")?.addEventListener("click", () => {
-  const state = ws()?.getState();
-  setNav(state?.response ? "workspace" : "agent");
+  const s = ws()?.getState();
+  const activeKey = s?.ref ? `${s.ref.project_id}:${s.ref.dataset_id}:${s.ref.version_id}` : "";
+  const respRef = s?.lastRef || "";
+  const hasMatchingResponse = Boolean(s?.response && activeKey && respRef === JSON.stringify(s.ref));
+  if (hasMatchingResponse) {
+    setNav("workspace");
+    ws()?.renderDashboard?.(s.response, s.inspection);
+  } else {
+    setNav(s?.ref ? "workspace" : "agent");
+  }
 });
 
 $("st-import-open-existing")?.addEventListener("click", () => {
@@ -3044,3 +3135,212 @@ $("st-nb-import-agent")?.addEventListener("click", () => {
 
 // Initial view (do not overwrite persisted active nav before session restores)
 setNav("projets", { persist: false });
+
+/* ---------- Menus déroulants personnalisés topbar (Projet & Données) ---------- */
+function parseDcSelectLabel(rawText) {
+  const text = String(rawText || "").trim();
+  if (text.endsWith(" · source")) {
+    return { name: text.slice(0, -" · source".length), badge: "Source", badgeClass: "is-source" };
+  }
+  if (text.endsWith(" · nettoyée")) {
+    return { name: text.slice(0, -" · nettoyée".length), badge: "Nettoyée", badgeClass: "is-cleaned" };
+  }
+  return { name: text, badge: "", badgeClass: "" };
+}
+
+function makeDcCheckSvg() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("aria-hidden", "true");
+  svg.classList.add("dc-select-check");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M3.2 8.4L6.4 11.6L12.8 4.8");
+  path.setAttribute("stroke", "currentColor");
+  path.setAttribute("stroke-width", "2");
+  path.setAttribute("stroke-linecap", "round");
+  path.setAttribute("stroke-linejoin", "round");
+  svg.append(path);
+  return svg;
+}
+
+const dcOpenSelectClosers = new Set();
+
+function closeAllDcSelects(exceptClose = null) {
+  dcOpenSelectClosers.forEach((closeFn) => {
+    if (closeFn !== exceptClose) closeFn();
+  });
+}
+
+function enhanceTopbarSelect(selectId) {
+  const select = $(selectId);
+  const wrap = select?.closest(".st-pill-select-wrap");
+  if (!select || !wrap || wrap.dataset.dcEnhanced === "1") return;
+
+  wrap.dataset.dcEnhanced = "1";
+  wrap.classList.add("has-dc-menu");
+
+  const triggerText = document.createElement("span");
+  triggerText.className = "dc-select-trigger-text";
+
+  const triggerBadge = document.createElement("span");
+  triggerBadge.className = "dc-select-badge";
+  triggerBadge.hidden = true;
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "dc-select-trigger";
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.append(triggerText, triggerBadge);
+
+  const menu = document.createElement("div");
+  menu.className = "dc-select-menu";
+  menu.setAttribute("role", "listbox");
+  menu.hidden = true;
+
+  select.after(trigger);
+  wrap.append(menu);
+
+  const closeMenu = () => {
+    menu.hidden = true;
+    wrap.classList.remove("is-open");
+    trigger.setAttribute("aria-expanded", "false");
+  };
+  dcOpenSelectClosers.add(closeMenu);
+
+  const sync = () => {
+    const options = Array.from(select.options);
+    const selectedOpt = select.selectedOptions?.[0]
+      || options.find((o) => o.value === select.value)
+      || options[0]
+      || null;
+
+    const parsedSelected = parseDcSelectLabel(selectedOpt?.textContent || "");
+    triggerText.textContent = parsedSelected.name || "Sélectionner";
+    trigger.title = selectedOpt?.textContent?.trim() || "";
+    if (parsedSelected.badge) {
+      triggerBadge.textContent = parsedSelected.badge;
+      triggerBadge.className = `dc-select-badge ${parsedSelected.badgeClass}`;
+      triggerBadge.hidden = false;
+    } else {
+      triggerBadge.hidden = true;
+    }
+
+    menu.replaceChildren();
+    const realOptions = options.filter((o) => o.value !== "" || options.length === 1);
+    if (!realOptions.length) {
+      const empty = document.createElement("div");
+      empty.className = "dc-select-empty";
+      empty.textContent = "Aucun élément disponible";
+      menu.append(empty);
+      return;
+    }
+
+    realOptions.forEach((opt) => {
+      const isSelected = opt.value === select.value;
+      const parsed = parseDcSelectLabel(opt.textContent || "");
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = `dc-select-item${isSelected ? " is-selected" : ""}`;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", String(isSelected));
+      item.disabled = opt.disabled;
+
+      const main = document.createElement("span");
+      main.className = "dc-select-item-main";
+
+      const name = document.createElement("span");
+      name.className = "dc-select-item-name";
+      name.textContent = parsed.name || opt.value;
+      name.title = opt.textContent?.trim() || "";
+      main.append(name);
+
+      if (parsed.badge) {
+        const badge = document.createElement("span");
+        badge.className = `dc-select-badge ${parsed.badgeClass}`;
+        badge.textContent = parsed.badge;
+        main.append(badge);
+      }
+
+      item.append(main);
+      if (isSelected) item.append(makeDcCheckSvg());
+
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const changed = select.value !== opt.value;
+        select.value = opt.value;
+        closeMenu();
+        sync();
+        if (changed) {
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        trigger.focus();
+      });
+
+      menu.append(item);
+    });
+  };
+
+  const toggleMenu = (event) => {
+    if (menu.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const willOpen = menu.hidden;
+    closeAllDcSelects(closeMenu);
+    if (willOpen) {
+      sync();
+      menu.hidden = false;
+      wrap.classList.add("is-open");
+      trigger.setAttribute("aria-expanded", "true");
+    } else {
+      closeMenu();
+    }
+  };
+
+  wrap.addEventListener("click", toggleMenu);
+  select.addEventListener("change", sync);
+  trigger.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowDown" && menu.hidden) {
+      toggleMenu(event);
+      menu.querySelector(".dc-select-item:not(:disabled)")?.focus();
+    }
+  });
+  menu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeMenu();
+      trigger.focus();
+      return;
+    }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const items = Array.from(menu.querySelectorAll(".dc-select-item:not(:disabled)"));
+      if (!items.length) return;
+      event.preventDefault();
+      const idx = items.indexOf(document.activeElement);
+      const next = event.key === "ArrowDown"
+        ? (idx + 1) % items.length
+        : (idx - 1 + items.length) % items.length;
+      items[next]?.focus();
+    }
+  });
+
+  const observer = new MutationObserver(sync);
+  observer.observe(select, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["selected", "disabled", "value"],
+  });
+
+  sync();
+}
+
+document.addEventListener("click", () => closeAllDcSelects());
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeAllDcSelects();
+});
+
+enhanceTopbarSelect("project-select");
+enhanceTopbarSelect("dataset-select");

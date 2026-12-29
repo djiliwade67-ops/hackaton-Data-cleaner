@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from .contracts import DatasetRef, PreparationAction, PreparationRecord
+from .quality import is_date_column, parse_date_value
 
 _MISSING_TOKENS = {"", "na", "n/a", "null", "none", "nan"}
 
@@ -126,6 +127,10 @@ class DatasetPreparer:
                     if not present:
                         continue
                     if strategy == "constant" and action.fill_value is not None:
+                        if is_date_column(header[index]) and parse_date_value(action.fill_value) is None:
+                            raise ValueError(
+                                f"Impossible d’imputer la colonne de date « {header[index]} » avec une date invalide : {action.fill_value}."
+                            )
                         fill_map[index] = action.fill_value
                         applied_strategies.add("constant")
                         continue
@@ -149,6 +154,16 @@ class DatasetPreparer:
                         rounded = round(val, 6)
                         fill_map[index] = str(int(rounded)) if rounded == int(rounded) else f"{rounded:g}"
                         applied_strategies.add("median")
+                    elif is_date_column(header[index]):
+                        valid_dates = [v.strip() for v in present if v.strip() and parse_date_value(v) is not None]
+                        if valid_dates:
+                            counts = Counter(valid_dates)
+                            fill_map[index] = counts.most_common(1)[0][0]
+                            applied_strategies.add("mode")
+                        else:
+                            raise ValueError(
+                                f"Impossible d’imputer la colonne de date « {header[index]} » : aucune date valide détectée."
+                            )
                     else:
                         counts = Counter(v.strip() for v in present if v.strip())
                         if counts:

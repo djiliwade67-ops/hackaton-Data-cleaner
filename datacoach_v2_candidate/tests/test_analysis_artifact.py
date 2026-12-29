@@ -1,12 +1,21 @@
 """Tests unitaires Étape 1 : analyse réutilisable, empreintes et traçabilité."""
 
 import hashlib
+import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+
+# create_app() expose une instance ASGI à l'import; fournir une identité de test
+# synthétique permet de charger le module sans dépendre du .env de la machine.
+os.environ.setdefault(
+    "DATACOACH_ACCESS_TOKENS_JSON",
+    json.dumps([{"token": "unit-test-bootstrap-token-000000000000000000000000", "user_id": "local-owner"}]),
+)
+os.environ.setdefault("DATACOACH_ALLOWED_ORIGINS", "http://testserver")
 
 from backend.agent.contracts import (
     DatasetRef,

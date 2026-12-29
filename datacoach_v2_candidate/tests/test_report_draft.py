@@ -7,25 +7,27 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from backend.api.app import create_app
+from backend.security.auth import TokenIdentityProvider
 
 
 class ReportDraftTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.db_path = Path(self._tmp.name) / "test.db"
-        self.app = create_app(db_path=self.db_path)
+        local_token = "test-local-session-token-000000000000000000000000"
+        identity = TokenIdentityProvider({local_token: "local-owner"}, {"http://testserver"})
+        self.app = create_app(db_path=self.db_path, identity=identity)
         self.client = TestClient(self.app)
-        session = self.client.post("/api/session/local").json()
-        self.headers = {"Authorization": f"Bearer {session['token']}"}
+        self.headers = {"Authorization": f"Bearer {local_token}"}
         proj = self.client.post("/api/projects", json={"name": "Projet Rapport"}, headers=self.headers).json()
         self.project_id = proj["project_id"]
         upload = self.client.post(
             f"/api/projects/{self.project_id}/datasets",
-            files={"file": ("netflix.csv", b"type,duration\nMovie,90\nTV Show,2\n", "text/csv")},
-            headers=self.headers,
+            content=b"type,duration\nMovie,90\nTV Show,2\n",
+            headers={**self.headers, "X-File-Name": "netflix.csv", "Content-Type": "text/csv"},
         ).json()
-        self.dataset_id = upload["dataset_id"]
-        self.version_id = upload["version_id"]
+        self.dataset_id = upload["ref"]["dataset_id"]
+        self.version_id = upload["ref"]["version_id"]
         self.base = f"/api/projects/{self.project_id}/datasets/{self.dataset_id}/versions/{self.version_id}"
 
     def tearDown(self) -> None:
