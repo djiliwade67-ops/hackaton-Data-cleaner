@@ -238,7 +238,8 @@ class ProjectMemberInput(BaseModel):
         return (value or "").strip().lower()
 
 
-def create_app(*, store=None, identity: IdentityProvider | None = None,
+def create_app(*, store=None, db_path: str | Path | None = None,
+               identity: IdentityProvider | None = None,
                inspector: DatasetInspector | None = None, gateway_factory=None):
     app = FastAPI(title="DataCoach V2", version="2.0")
 
@@ -259,7 +260,10 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             )
         return response
     root = Path(__file__).resolve().parents[2]
-    store = store or SQLiteStore(os.getenv("DATACOACH_DATABASE_PATH", str(root / "data" / "datacoach-local.sqlite3")))
+    if store is not None and db_path is not None:
+        raise ValueError("Fournis store ou db_path, pas les deux.")
+    store = store or SQLiteStore(db_path or os.getenv(
+        "DATACOACH_DATABASE_PATH", str(root / "data" / "datacoach-local.sqlite3")))
     base_identity = identity or TokenIdentityProvider.from_env()
     identity = (base_identity if isinstance(base_identity, CompositeIdentityProvider)
                 else CompositeIdentityProvider(store=store, fallback=base_identity))
@@ -1353,10 +1357,11 @@ def create_app(*, store=None, identity: IdentityProvider | None = None,
             "`savefig`, `get_figure`, `canvas`, `ax.figure`, `to_csv`, `to_json`, `to_parquet`, `to_sql`, `read_*`, `query`, `pipe`, `plt.show()`, `fig.tight_layout()` (utilise `plt.tight_layout()`).\n"
             "4. AUTORISÉS et recommandés : `plt.figure(figsize=(...))`, `plt.subplots(...)`, `plt.subplots_adjust(...)`, `plt.legend(...)`, `plt.tight_layout()`, "
             "méthodes texte/liste (`split`, `strip`, `replace`, `lower`, `upper`, `startswith`, `endswith`, `join`, `get`, `pop`), "
-            "pandas/numpy (`apply`, `explode`, `melt`, `dropna`, `fillna`, `groupby`, `value_counts`, `isin`, `nlargest`, `nsmallest`, `to_numpy`, `rolling`, `argmax`, `argmin`, `astype`, `numeric_only=True`, `set_aspect`, `axis`).\n"
+            "pandas/numpy (`apply`, `explode`, `melt`, `dropna`, `fillna`, `groupby`, `value_counts`, `isin`, `nlargest`, `nsmallest`, `to_numpy`, `rolling`, `argmax`, `argmin`, `astype`, `ones_like`, `zeros_like`, `full_like`, `numeric_only=True`, `set_aspect`, `axis`).\n"
             "5. Pour les graphiques, mets toujours des labels lisibles en français (titre, axes, légende) et évite les libellés qui se chevauchent.\n"
-            "6. Si `previous_error` est renseigné, identifie la cause exacte (nom de colonne, type mixte, NaN, règle AST Pyodide, dimension) et corrige-la proprement tout en conservant l'intention demandée.\n"
-            "7. Tiens compte de l'historique `history` pour enchaîner les retouches précédentes sur le dernier `current_code`.\n"
+            "6. Pour une matrice de corrélation, utilise `corr.iloc[:8, :8]` avant `sns.heatmap`; ne coupe pas un DataFrame avec `corr[:8, :8]`. Pour des dates hétérogènes, utilise `pd.to_datetime(col, format='mixed', dayfirst=True, errors='coerce')` au lieu d’un format ISO imposé.\n"
+            "7. Si `previous_error` est renseigné, identifie la cause exacte (nom de colonne, type mixte, NaN, règle AST Pyodide, dimension) et corrige-la proprement tout en conservant l'intention demandée, sans répéter le même code.\n"
+            "8. Tiens compte de l'historique `history` pour enchaîner les retouches précédentes sur le dernier `current_code`.\n"
             "Réponds UNIQUEMENT par un objet JSON valide de la forme :\n"
             '{"patched_code": "<code Python complet propre>", "summary": "<1 phrase courte en français expliquant le changement>"}\n'
             "Sans texte ni markdown autour."

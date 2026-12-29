@@ -2730,6 +2730,9 @@ dialog.dc-sheet input, dialog.dc-sheet select, dialog.dc-sheet textarea {
   line-height: 1.5;
 }
 .agent-reading-section ul { margin: 0; padding-left: 16px; }
+.agent-reading-answer { display: grid; gap: 6px; }
+.agent-reading-answer h1, .agent-reading-answer h2, .agent-reading-answer h3 { margin: 5px 0 0; font-size: 11px; }
+.agent-reading-answer ul, .agent-reading-answer ol { display: grid; gap: 5px; margin: 0; padding-left: 17px; }
 .agent-reading-prompt {
   display: inline-flex;
   margin: 4px 0 2px;

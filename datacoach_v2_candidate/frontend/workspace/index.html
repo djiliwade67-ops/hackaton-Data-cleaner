@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>DataCoach · Studio v2</title>
-  <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261226-st16">
+  <title>Data Cleaner AI</title>
+  <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261229-legibility">
   <link rel="stylesheet" href="/frontend/workspace/stitch-fonts.css?v=20261226-st16">
-  <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261226-st25">
-  <link rel="stylesheet" href="/frontend/workspace/agent-clean.css?v=20261228-ux1">
+  <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261228-fix2">
+  <link rel="stylesheet" href="/frontend/workspace/agent-clean.css?v=20261229-minimal">
   <link rel="stylesheet" href="/frontend/workspace/auth.css?v=20261226-a1">
   <script>
     (function () {
@@ -19,9 +19,9 @@
       } catch (e) {}
     })();
   </script>
-  <script type="module" src="/frontend/workspace/workspace.js?v=20261228-sec1"></script>
-  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261228-sec1"></script>
-  <script type="module" src="/frontend/workspace/notebook_pipeline.js?v=20261228-int2"></script>
+  <script type="module" src="/frontend/workspace/workspace.js?v=20261229-agent-front5"></script>
+  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261229-agent-front5"></script>
+  <script type="module" src="/frontend/workspace/notebook_pipeline.js?v=20261229-brand"></script>
 </head>
 <body>
 <div id="dc-v3" data-theme="light" data-auth="out" data-view="chat" data-stitch-active="projets">
@@ -31,13 +31,13 @@
     <!-- Desktop / Mobile Sidebar -->
     <aside id="st-sidebar" class="st-sidebar" aria-label="Navigation principale">
       <div class="st-sidebar-top">
-        <a class="st-brand" href="/workspace" id="st-brand-link" aria-label="DataCoach, accueil des projets">
+        <a class="st-brand" href="/workspace" id="st-brand-link" aria-label="Data Cleaner AI, accueil des projets">
           <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
             <polygon points="14,2 25,9 21,24 7,24 3,9" stroke="var(--primary)" stroke-width="1.75" fill="var(--primary-soft)"></polygon>
             <polygon points="14,6 20,11 14,21 8,11" fill="var(--cyan)" fill-opacity="0.88"></polygon>
           </svg>
           <span class="st-brand-text">
-            <span class="st-brand-name">DataCoach</span>
+            <span class="st-brand-name">Data Cleaner AI</span>
             <span class="st-brand-sub">studio · v2</span>
           </span>
         </a>
@@ -103,11 +103,13 @@
 
           <section id="file-memory" hidden aria-label="Sources du workspace" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <div class="st-pill-select-wrap" title="Projet actif">
+              <span class="st-context-label" aria-hidden="true">Projet</span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
               <select id="project-select" aria-label="Projet actif"><option value="">Aucun projet</option></select>
               <svg class="st-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
             </div>
             <div class="st-pill-select-wrap mono" title="Dataset et version actifs">
+              <span class="st-context-label" aria-hidden="true">Données</span>
               <select id="dataset-select" aria-label="Dataset actif"><option value="">Aucun dataset</option></select>
               <svg class="st-pill-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
             </div>
@@ -151,13 +153,13 @@
       <section id="auth-card" class="dc-auth-page" aria-live="polite">
         <div class="dc-auth-left">
           <div class="dc-auth-top">
-            <a class="dc-auth-brand" href="/workspace" aria-label="DataCoach Studio v2">
+            <a class="dc-auth-brand" href="/workspace" aria-label="Data Cleaner AI">
               <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
                 <polygon points="14,2 25,9 21,24 7,24 3,9" stroke="var(--auth-primary)" stroke-width="1.8" fill="var(--auth-primary-soft)"></polygon>
                 <polygon points="14,6 20,11 14,21 8,11" fill="#38bdf8" fill-opacity="0.9"></polygon>
               </svg>
               <span class="dc-auth-brand-text">
-                <span class="dc-auth-brand-name">DataCoach</span>
+                <span class="dc-auth-brand-name">Data Cleaner AI</span>
                 <span class="dc-auth-brand-sub">studio · v2</span>
               </span>
             </a>
@@ -225,7 +227,7 @@
             </svg>
           </div>
           <div class="dc-auth-right-overlay">
-            <span class="dc-auth-right-badge"><span class="dc-auth-right-badge-dot"></span>DataCoach · Studio v2</span>
+            <span class="dc-auth-right-badge"><span class="dc-auth-right-badge-dot"></span>Data Cleaner AI</span>
             <h2 class="dc-auth-right-title">Donnez vie à vos données.</h2>
             <p class="dc-auth-right-copy">Nettoyez, explorez et vérifiez chaque analyse directement dans votre navigateur, avec traçabilité complète.</p>
           </div>
@@ -251,18 +253,18 @@
       <section id="st-view-projets" class="st-view" data-stitch-view="projets">
         <div class="st-page-head">
           <div class="st-page-head-copy">
-            <span class="st-eyebrow">STUDIO D’EXPLORATION · ATLAS ANALYTIQUE</span>
-            <h1>Vos espaces de données</h1>
-            <p>Importez des jeux de données bruts, inspectez leur structure et menez vos investigations aux côtés de l’agent DataCoach.</p>
+            <span class="st-eyebrow">VOTRE ESPACE DE TRAVAIL</span>
+            <h1>Projets</h1>
+            <p>Un projet regroupe vos fichiers, leurs versions et les analyses associées.</p>
           </div>
           <div class="st-page-head-actions">
             <button type="button" class="st-btn st-btn-primary" id="st-btn-new-project">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
-              <span>Créer un projet</span>
+              <span>Nouveau projet</span>
             </button>
             <button type="button" class="st-btn st-btn-secondary" id="st-btn-go-import">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
-              <span>Importer un dataset</span>
+              <span>Ajouter un jeu de données</span>
             </button>
           </div>
         </div>
@@ -332,9 +334,9 @@
       <section id="st-view-import" class="st-view" data-stitch-view="import" hidden>
         <div class="st-page-head">
           <div class="st-page-head-copy compact">
-            <span class="st-eyebrow st-eyebrow-cyan">PARCOURS D’IMPORTATION</span>
-            <h1>Créer un projet et importer des données</h1>
-            <p>Déposez un fichier local : DataCoach détecte le schéma, vérifie l’encodage et prépare une version initiale traçable sans jamais altérer votre source.</p>
+            <span class="st-eyebrow st-eyebrow-cyan">AJOUTER DES DONNÉES</span>
+            <h1>Importer un jeu de données</h1>
+            <p>Choisissez un projet dans la barre supérieure, puis vérifiez l’aperçu avant l’analyse. Sans projet existant, Data Cleaner AI en crée un à partir du nom du fichier.</p>
           </div>
           <div class="st-page-head-actions">
             <button type="button" class="st-btn st-btn-ghost" data-go-nav="projets">← Retour aux projets</button>
@@ -348,7 +350,7 @@
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M17.5 19H9a7 7 0 116.71-9h1.79a4.5 4.5 0 110 9z"/><path d="M12 12v7M9 15l3-3 3 3"/></svg>
               </div>
               <h2>Glissez un fichier ici ou parcourez</h2>
-              <p>Taille maximale : 50 Mo par fichier · Détection automatique du séparateur, des enveloppes JSON/JSONL, des schémas Parquet, des tables SQLite et OCR images.</p>
+              <p>CSV, TSV, Excel, JSON, JSONL, Parquet, SQLite, PDF, TXT ou image · 50 Mo maximum. L’aperçu permet de vérifier les premières lignes avant l’import.</p>
               <div class="st-format-row">
                 <span class="st-format-pill">CSV</span>
                 <span class="st-format-pill">TSV</span>
@@ -376,26 +378,6 @@
               </div>
             </div>
 
-            <div class="st-card">
-              <div class="st-side-card-head">
-                <div style="display:flex;align-items:center;gap:8px">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--cyan)" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
-                  <h2 style="font-size:15px">Connexions SQL</h2>
-                </div>
-                <span class="st-badge st-badge-neutral">BIENTÔT · LECTURE SEULE</span>
-              </div>
-              <p style="margin:0;color:var(--muted);font-size:13px">Import local CSV, TSV, Excel, JSON, JSONL/NDJSON, Parquet, SQLite (.sqlite, .sqlite3, .db), PDF, TXT et images PNG, JPEG ou WebP (OCR Tesseract).</p>
-              <div class="st-sql-grid">
-                <div class="st-sql-tile" style="opacity:.65">
-                  <div><strong>PostgreSQL · Entrepôt</strong><small>Non connecté</small></div>
-                  <span class="st-badge st-badge-neutral">À venir</span>
-                </div>
-                <div class="st-sql-tile" style="opacity:.65">
-                  <div><strong>BigQuery / DuckDB</strong><small>DSN ou identifiants</small></div>
-                  <span class="st-badge st-badge-neutral">À venir</span>
-                </div>
-              </div>
-            </div>
           </div>
 
           <!-- Right live preview panel -->
@@ -465,7 +447,8 @@
         </svg>
         <h1 style="font-size:24px">Préparation de votre tableau de bord</h1>
         <p id="processing-file" class="dc-mono" style="margin:0;color:var(--muted);font-size:12.5px"></p>
-        <div class="live-progress" role="status" aria-label="Analyse en cours"><span></span></div>
+        <p id="processing-stage" class="processing-stage" role="status" aria-live="polite">En attente…</p>
+        <div class="live-progress" role="progressbar" aria-label="Étapes d’analyse" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><span></span></div>
         <ol id="processing-steps" class="proc">
           <li data-step="upload">Préparation du dataset</li>
           <li data-step="inspect">Inspection du schéma et du profil</li>
@@ -557,7 +540,7 @@
             <div class="st-chart-toolbar" aria-label="Réglages du graphique">
               <label id="dashboard-chart-group-label" for="dashboard-chart-group">Découper par</label>
               <select id="dashboard-chart-group"></select>
-              <label for="dashboard-chart-metric">Mesure</label>
+              <label for="dashboard-chart-metric">Indicateur</label>
               <select id="dashboard-chart-metric"></select>
               <label for="dashboard-chart-kind">Graphique</label>
               <select id="dashboard-chart-kind">
@@ -890,7 +873,7 @@
                   <circle cx="14" cy="14" r="3" fill="var(--cyan)"></circle>
                 </svg>
                 <div>
-                  <strong>Agent DataCoach</strong>
+                  <strong>Data Cleaner AI</strong>
                   <small id="st-agent-subtitle">Prêt · calculs locaux</small>
                 </div>
               </div>
@@ -929,7 +912,7 @@
 
             <form id="home-form" class="st-composer">
               <div class="st-composer-row">
-                <textarea id="home-input" aria-label="Question à DataCoach" rows="1" maxlength="6000" placeholder="Poser une question ou demander un graphique sur le dataset actif…" disabled></textarea>
+                <textarea id="home-input" aria-label="Question à Data Cleaner AI" rows="1" maxlength="6000" placeholder="Poser une question ou demander un graphique sur le dataset actif…" disabled></textarea>
                 <button type="submit" id="home-send" class="st-composer-send" aria-label="Envoyer" disabled>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
                 </button>
@@ -952,29 +935,38 @@
                 <h2 id="st-proof-title">Résultat visuel de l’analyse</h2>
               </div>
               <div class="st-proof-actions">
-                <select id="st-proof-type-select" class="st-select" style="width:auto;min-height:30px;padding:4px 8px;font-size:12px" aria-label="Type de graphique">
-                  <option value="auto">Type auto</option>
-                  <option value="hbar">Barres horiz.</option>
-                  <option value="bar">Barres vert.</option>
-                  <option value="line">Ligne</option>
-                  <option value="area">Aire</option>
-                  <option value="donut">Anneau</option>
-                  <option value="pie">Camembert</option>
-                  <option value="scatter">Nuage</option>
-                </select>
                 <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-edit-btn" title="Dire à l’agent quoi modifier sur ce graphique">✎ Modifier</button>
                 <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-code-btn" title="Afficher ou masquer le code Python">&lt;/&gt; Code</button>
-                <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-dl-svg" title="Télécharger en SVG">SVG ↓</button>
-                <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-expand-btn" title="Agrandir">Agrandir</button>
+                <details class="st-proof-more">
+                  <summary aria-label="Autres options du graphique">Options</summary>
+                  <div class="st-proof-more-menu">
+                    <label for="st-proof-type-select">Type de graphique</label>
+                    <select id="st-proof-type-select" class="st-select" aria-label="Type de graphique">
+                      <option value="auto">Type auto</option>
+                      <option value="hbar">Barres horiz.</option>
+                      <option value="bar">Barres vert.</option>
+                      <option value="line">Ligne</option>
+                      <option value="area">Aire</option>
+                      <option value="donut">Anneau</option>
+                      <option value="pie">Camembert</option>
+                      <option value="scatter">Nuage</option>
+                    </select>
+                    <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-dl-svg" title="Télécharger en SVG">Télécharger en SVG</button>
+                    <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-proof-expand-btn" title="Agrandir">Agrandir</button>
+                  </div>
+                </details>
                 <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-agent-hide-proof-btn" title="Fermer le panneau et élargir le chat">✕</button>
               </div>
             </div>
 
-            <div id="st-proof-chart-tabs" class="st-proof-tabs" hidden></div>
+            <details id="st-proof-secondary-wrap" class="st-proof-secondary" hidden>
+              <summary id="st-proof-secondary-label">Autres graphiques</summary>
+              <div id="st-proof-chart-tabs" class="st-proof-tabs" hidden></div>
+            </details>
 
             <div id="st-proof-canvas" class="st-proof-canvas"></div>
 
-            <!-- Editable live Python code cell (open by default, runs locally in Pyodide) -->
+            <!-- Editable live Python code cell (opens on demand, runs locally in Pyodide) -->
             <section id="st-agent-code-panel" class="st-code-cell" hidden aria-label="Cellule de code Python exécutable">
               <div class="st-code-cell-head">
                 <div class="st-code-cell-title">
@@ -1008,7 +1000,9 @@
               </div>
             </section>
 
-            <div class="st-proof-bottom">
+            <details class="st-proof-details">
+              <summary>Détails du calcul</summary>
+              <div class="st-proof-bottom">
               <div class="st-method-box">
                 <h3>MÉTHODE UTILISÉE</h3>
                 <p id="st-proof-method">Le code Python ou DuckDB exécuté et les paramètres de filtre sont consignés pour chaque réponse.</p>
@@ -1017,7 +1011,8 @@
                 <h3>LIMITES &amp; EXCLUSIONS</h3>
                 <p id="st-proof-limits">Aucune exclusion active. Les valeurs manquantes et anomalies de profil sont signalées dans l’onglet Qualité.</p>
               </div>
-            </div>
+              </div>
+            </details>
           </section>
         </div>
       </section>
@@ -1228,7 +1223,7 @@
         <article id="report-document" class="st-report-doc">
           <header class="st-report-doc-head">
             <div class="st-report-doc-meta">
-              <span class="st-eyebrow st-eyebrow-cyan">RAPPORT ANALYTIQUE · DATACOACH V2</span>
+              <span class="st-eyebrow st-eyebrow-cyan">RAPPORT ANALYTIQUE · DATA CLEANER AI</span>
               <span id="report-file" class="dc-mono" style="font-size:12px;color:var(--muted)">Dataset actif</span>
             </div>
             <h1 id="report-title">Rapport d’analyse</h1>
@@ -1386,9 +1381,9 @@
 
   <!-- Legacy Floating Drawer (still wired for workspace.js follow-up protection) -->
   <div class="v3-fab-row"><button id="open-drawer" type="button" aria-controls="drawer" aria-expanded="false">Chat</button></div>
-  <aside id="drawer" class="v3-drawer" hidden aria-label="Conversation DataCoach" role="dialog">
+  <aside id="drawer" class="v3-drawer" hidden aria-label="Conversation Data Cleaner AI" role="dialog">
     <header class="st-drawer-head">
-      <div><strong>DataCoach</strong> <small id="drawer-file" class="dc-mono" style="color:var(--muted)"></small></div>
+      <div><strong>Data Cleaner AI</strong> <small id="drawer-file" class="dc-mono" style="color:var(--muted)"></small></div>
       <button id="close-drawer" class="st-btn st-btn-ghost st-btn-sm" type="button">Fermer</button>
     </header>
     <div style="padding:6px 14px;background:var(--bg);border-bottom:1px solid var(--line);font-size:11.5px;color:var(--muted)">
@@ -1487,7 +1482,7 @@
         <option value="adapté">Choisir le plus adapté</option>
       </select>
       <label id="chart-group-label" for="chart-group">Variable ou dimension à explorer</label><select id="chart-group"></select>
-      <label for="chart-metric">Mesure Y</label><select id="chart-metric"></select>
+      <label for="chart-metric">Indicateur Y</label><select id="chart-metric"></select>
       <label id="chart-x-label" for="chart-x-column" hidden>Mesure X · nuage de points</label><select id="chart-x-column" hidden></select>
       <label for="chart-goal">Question analytique (facultatif)</label><textarea id="chart-goal" rows="2" maxlength="1000" placeholder="Ex. compare les ventes selon les régions"></textarea>
       <p id="chart-feedback" class="analysis-preview" role="status" hidden></p>

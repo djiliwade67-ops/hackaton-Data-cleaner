@@ -24,7 +24,7 @@ class WorkspacePlaywrightTests(unittest.TestCase):
             browser = p.chromium.launch()
             page = browser.new_page()
             page.goto(url, wait_until="networkidle")
-            self.assertIn("DataCoach", page.title())
+            self.assertIn("Data Cleaner AI", page.title())
             page.click('button[data-nav="agent"]')
             self.assertTrue(page.locator("#st-view-agent").is_visible())
             page.click("#theme-button")

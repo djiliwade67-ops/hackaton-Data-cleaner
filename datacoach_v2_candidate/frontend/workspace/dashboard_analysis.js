@@ -1,7 +1,7 @@
 const MONEY_HINT = /amount|montant|revenue|sales|chiffre|turnover|cost|cout|profit|budget|depense|expense|income|revenu|price|prix|loyer|rent|salary|salaire|valeur|valuation|worth|fare|tarif/i;
 const MEDIAN_HINT = /price|prix|loyer|rent|salary|salaire|valeur|valuation|worth|income|revenu|fare|tarif/i;
 const GEO_CAT_HINT = /state|etat|état|ville|town|city|region|région|country|pays|district|quartier|neighborhood|zone|canal|channel/i;
-const ID_HINT = /^(id|uuid|code|reference|ref|index|row_?id|pk)(_|$)/i;
+const ID_HINT = /^(id|uuid|code|reference|ref|index|row_?id|pk)(_|$)|(?:id|uuid|code)$/i;
 const ADDITIVE_HINT = /amount|montant|revenue|sales|chiffre|turnover|qty|quantit|count|nombre|nb_|volume|units|unites|cost|cout|profit|budget|depense|expense|income|revenu|total|sum|somme|population|pop/i;
 const INTENSIVE_HINT = /length|longueur|width|largeur|height|hauteur|depth|profondeur|weight|poids|mass|masse|size|taille|sepal|petal|age|score|rating|note|grade|temp|temperature|rate|taux|ratio|pct|percent|pourcent|speed|vitesse|distance|duration|duree|unit_?price|prix_?unitaire|lat(itude)?|lon(g|gitude)?|lng|bmi|imc|ph|density|densite/i;
 const CATEGORY_ROLES = new Set(["category", "candidate"]);
@@ -33,21 +33,38 @@ export function inferDashboardColumns(inspection) {
   const profile = inspection?.profile || {};
   const numeric = schema.filter((column) => ["integer", "number"].includes(column.physical_type));
   const meaningfulNumeric = numeric.filter((column) => !isIdColumn(column, roles)
-    && roles[column.name]?.role !== "time");
+    && !["time", "sensitive"].includes(roles[column.name]?.role));
   const measures = meaningfulNumeric.filter((column) => roles[column.name]?.role === "measure");
   const time = schema.filter((column) => roles[column.name]?.role === "time" || column.physical_type === "datetime"
     || /year|annee|année|date/i.test(column.name));
   const categorical = schema.filter((column) => {
     const role = roles[column.name]?.role;
-    return column.physical_type === "string" && CATEGORY_ROLES.has(role)
-      && (profile[column.name]?.distinct_count ?? 0) > 0;
+    const distinct = Number(profile[column.name]?.distinct_count ?? 0);
+    return ["string", "boolean", "bool"].includes(column.physical_type)
+      && (CATEGORY_ROLES.has(role) || (role === "sensitive" && distinct >= 2 && distinct <= 20))
+      && distinct > 0;
   });
-  const fallbackCategories = schema.filter((column) => column.physical_type === "string"
-    && !["identifier", "time"].includes(roles[column.name]?.role)
+  const fallbackCategories = schema.filter((column) => ["string", "boolean", "bool"].includes(column.physical_type)
+    && !["identifier", "time", "sensitive"].includes(roles[column.name]?.role)
     && (profile[column.name]?.distinct_count ?? 0) > 0);
-  const moneyMeasure = meaningfulNumeric.find((column) => MONEY_HINT.test(column.name));
-  const measure = moneyMeasure || measures[0] || meaningfulNumeric[0] || null;
-  const groups = [...new Map([...categorical, ...fallbackCategories, ...time]
+  const lowCardinalityNumeric = numeric.filter((column) => {
+    const role = roles[column.name]?.role;
+    const distinct = Number(profile[column.name]?.distinct_count ?? 0);
+    return !["identifier", "time", "sensitive"].includes(role)
+      && distinct >= 2 && distinct <= 12;
+  });
+  const missingFraction = (column) => {
+    const stats = profile[column.name] || {};
+    if (Number.isFinite(Number(stats.missing_fraction))) return Math.max(0, Math.min(1, Number(stats.missing_fraction)));
+    const rows = Number(stats.rows || inspection?.ref?.row_count || 0);
+    return rows > 0 ? Math.max(0, Math.min(1, Number(stats.missing || 0) / rows)) : 0;
+  };
+  const byCompleteness = (items) => [...items].sort((a, b) => missingFraction(a) - missingFraction(b));
+  const moneyMeasure = byCompleteness(meaningfulNumeric.filter((column) => MONEY_HINT.test(column.name)))
+    .find((column) => missingFraction(column) <= 0.15);
+  const measure = moneyMeasure || byCompleteness(measures)[0]
+    || byCompleteness(meaningfulNumeric)[0] || null;
+  const groups = [...new Map([...categorical, ...fallbackCategories, ...lowCardinalityNumeric, ...time]
     .filter((column) => column.name !== measure?.name)
     .map((column) => [column.name, column])).values()];
   return { schema, numeric, meaningfulNumeric, time, groups, measure, profile, roles };
@@ -155,9 +172,23 @@ export function createDashboardConfig(inspection) {
     };
   }
 
-  const preferred = columns.groups.find((column) => /canal|channel/i.test(column.name))
-    || columns.groups.find((column) => /region|région|country|pays|state|etat|état|ville|town|city/i.test(column.name))
-    || columns.groups.find((column) => !columns.time.includes(column))
+  const survivalOutcome = /surviv|survie|d[eé]c[eè]s|deces/i.test(columns.measure?.name || "");
+  const byCompletenessAndCardinality = (items) => [...items].sort((a, b) => {
+    const missA = Number(columns.profile[a.name]?.missing_fraction ?? 0);
+    const missB = Number(columns.profile[b.name]?.missing_fraction ?? 0);
+    const distinctA = Number(columns.profile[a.name]?.distinct_count ?? 0);
+    const distinctB = Number(columns.profile[b.name]?.distinct_count ?? 0);
+    const cardinalityA = distinctA >= 2 && distinctA <= 12 ? 0 : 1;
+    const cardinalityB = distinctB >= 2 && distinctB <= 12 ? 0 : 1;
+    return cardinalityA - cardinalityB || missA - missB || distinctA - distinctB;
+  });
+  const eligibleGroups = columns.groups.filter((column) => !columns.time.includes(column));
+  const preferred = (survivalOutcome
+      ? eligibleGroups.find((column) => /sex|gender|genre/i.test(column.name))
+      : null)
+    || eligibleGroups.find((column) => /canal|channel/i.test(column.name))
+    || eligibleGroups.find((column) => GEO_CAT_HINT.test(column.name))
+    || byCompletenessAndCardinality(eligibleGroups)[0]
     || columns.time[0] || null;
   const group = preferred;
   const distinct = group ? Number(columns.profile[group.name]?.distinct_count ?? 0) : 0;
@@ -165,6 +196,9 @@ export function createDashboardConfig(inspection) {
   const measureName = columns.measure?.name || "";
   const defaultAgg = defaultAggForMeasure(measureName);
   const additive = defaultAgg === "sum";
+  const isSurvivalRate = Boolean(columns.measure
+    && /surviv|survie/i.test(columns.measure.name)
+    && Number(columns.profile[columns.measure.name]?.distinct_count ?? 0) <= 2);
 
   if (isTime) {
     return {
@@ -178,7 +212,7 @@ export function createDashboardConfig(inspection) {
   }
 
   // Mesures intensives / physiques (ex. Iris) : nuage de points coloré par catégorie
-  if (!additive && !isMedianMeasure(measureName) && columns.meaningfulNumeric.length >= 2 && group && distinct >= 2 && distinct <= 6) {
+  if (!additive && !isMedianMeasure(measureName) && !isSurvivalRate && columns.meaningfulNumeric.length >= 2 && group && distinct >= 2 && distinct <= 6) {
     const pair = pickScatterPair(columns.meaningfulNumeric, columns.measure?.name);
     if (pair.x && pair.y) {
       return {
@@ -208,10 +242,12 @@ export function createDashboardConfig(inspection) {
 
 function py(value) { return JSON.stringify(String(value)); }
 function metricLabel(column, aggregation = "sum") {
-  if (!column) return "Nombre de lignes";
-  if (aggregation === "count") return "Nombre de lignes";
+  if (!column) return "Effectif";
+  if (aggregation === "count") return "Effectif";
   if (aggregation === "distinct") return `Valeurs distinctes · ${column.name}`;
   if (aggregation === "median") return `Médiane · ${column.name}`;
+  if (aggregation === "mean" && /surviv|survie/i.test(column.name)) return "Taux de survie";
+  if (aggregation === "mean" && /d[eé]c[eè]s|deces/i.test(column.name)) return "Taux de décès";
   if (aggregation === "mean") return `Moyenne · ${column.name}`;
   return MONEY_HINT.test(column.name) ? "Chiffre d’affaires" : `Total · ${column.name}`;
 }
@@ -242,7 +278,7 @@ function chartBlock(config, metricColumn, index, metricKey) {
   const group = config.groupColumn;
   const type = config.chartType || "bar";
   const aggregation = String(metricKey || "").split(":", 1)[0] || defaultAggForMeasure(metricColumn);
-  const yLabel = type === "scatter" ? (metricColumn || "Y") : (metricColumn ? metricLabel({ name: metricColumn }, aggregation) : "Nombre de lignes");
+  const yLabel = type === "scatter" ? (metricColumn || "Y") : (metricColumn ? metricLabel({ name: metricColumn }, aggregation) : "Effectif");
   const xLabel = type === "scatter" ? (config.xColumn || metricColumn || "X") : (group || metricColumn || "Catégorie");
   const title = config.title || (type === "histogram" ? `Distribution · ${metricColumn || "lignes"}` :
     type === "scatter" ? `${config.xColumn || "X"} vs ${metricColumn}${config.hueColumn ? ` par ${config.hueColumn}` : ""}` :

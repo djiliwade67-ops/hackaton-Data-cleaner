@@ -1,7 +1,7 @@
 import { WorkspaceApiClient } from "./api_client.js?v=20261228-int2";
-import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261228-py5";
-import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261228-sec1";
-import { buildDashboardChartCodes, buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261228-chart4";
+import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261229-merge1";
+import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261229-merge1";
+import { buildDashboardChartCodes, buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261229-merge1";
 import { renderMarkdown } from "./utils/markdown.js?v=20261225-st12";
 import { parseCsvText, formatReadingNumber, getDatasetType } from "./utils/csv_parse.js?v=20261228-formats1";
 import {
@@ -111,7 +111,7 @@ const UI_LANG = {
     langBtn: "EN",
     langAria: "Switch interface to English",
     you: "Vous",
-    thinking: "DataCoach prépare sa réponse…",
+    thinking: "Data Cleaner AI prépare sa réponse…",
     copy: "Copier",
     copied: "Copié",
     copyFail: "Indisponible",
@@ -139,7 +139,7 @@ const UI_LANG = {
     langBtn: "FR",
     langAria: "Passer l’interface en français",
     you: "You",
-    thinking: "DataCoach is thinking…",
+    thinking: "Data Cleaner AI is thinking…",
     copy: "Copy",
     copied: "Copied",
     copyFail: "Unavailable",
@@ -374,7 +374,7 @@ function addMessage(container, role, content, model = "", extras = {}) {
   }
   const bubble = document.createElement("div"); bubble.className = "v5-message-body";
   const label = document.createElement("strong"); label.className = "v5-message-label";
-  label.textContent = isUser ? uiText("you") : model ? `DataCoach · ${model}` : "DataCoach";
+  label.textContent = isUser ? uiText("you") : model ? `Data Cleaner AI · ${model}` : "Data Cleaner AI";
   const contentBox = document.createElement("div"); contentBox.className = "v5-message-content";
   if (extras.pending) {
     bubble.append(createThinkingWidget(content));
@@ -490,10 +490,25 @@ function syncThreads() {
 
 function setProcessingStep(step) {
   const order = ["upload", "inspect", "runtime", "agent"];
+  const labels = {
+    upload: "Import du fichier",
+    inspect: "Inspection des colonnes et de la qualité",
+    runtime: "Préparation du moteur d’analyse local",
+    agent: "Analyse du dataset et rédaction des résultats",
+  };
+  const index = order.indexOf(step);
+  const stage = $("processing-stage");
+  const progress = document.querySelector("#processing .live-progress");
+  if (stage) stage.textContent = index >= 0 ? `Étape ${index + 1} sur ${order.length} · ${labels[step]}` : "Préparation…";
+  if (progress) {
+    progress.setAttribute("aria-valuenow", String(Math.max(0, index + 1)));
+    progress.style.setProperty("--processing-progress", `${Math.max(0, index + 1) / order.length * 100}%`);
+    progress.dataset.step = step || "";
+  }
   for (const item of $("processing-steps").querySelectorAll("li[data-step]")) {
-    const index = order.indexOf(item.dataset.step), target = order.indexOf(step);
-    item.classList.toggle("ok1", index < target);
-    item.classList.toggle("run", index === target);
+    const itemIndex = order.indexOf(item.dataset.step);
+    item.classList.toggle("ok1", itemIndex < index);
+    item.classList.toggle("run", itemIndex === index);
   }
   emitDc("dc:processing-step", { step });
 }
@@ -718,7 +733,7 @@ function setAuthFormMode(mode) {
   if (nameWrap) nameWrap.style.display = isRegister ? "flex" : "none";
   text("auth-title", isRegister ? "Créer un compte" : "Bon retour");
   text("auth-status", isRegister
-    ? "Rejoins DataCoach et conserve tes analyses en local."
+    ? "Rejoins Data Cleaner AI et conserve tes analyses en local."
     : "Renseigne tes identifiants pour accéder à tes projets.");
   text("auth-submit", isRegister ? "Créer mon compte" : "Se connecter");
   text("auth-switch-prompt", isRegister ? "Déjà un compte ?" : "Pas encore de compte ?");
@@ -1761,8 +1776,10 @@ function renderGroundedReading(container, { inspection, sourceRows, localOperati
   const completeness = Math.max(0, Math.min(100, Math.round((1 - totalMissing / totalCells) * 1000) / 10));
 
   const inferred = inferDashboardColumns(inspection);
-  const categoricalNames = inferred.groups.filter((column) => !inferred.time.includes(column)).map((column) => column.name);
+  const categoricalNames = inferred.groups.filter((column) => !inferred.time.includes(column)
+    && roles[column.name]?.role !== "sensitive").map((column) => column.name);
   const numericNames = inferred.numeric.filter((column) => !["identifier", "time"].includes(roles[column.name]?.role)
+    && roles[column.name]?.role !== "sensitive"
     && !/^(id|uuid|code|reference|ref)(_|$)/i.test(column.name)).map((column) => column.name);
   const timeNames = inferred.time.map((column) => column.name);
   const idNames = schema.filter((column) => roles[column.name]?.role === "identifier"
@@ -1784,6 +1801,71 @@ function renderGroundedReading(container, { inspection, sourceRows, localOperati
   parts.push(`Le taux global de remplissage est de ${formatReadingNumber(completeness)} %.`);
   overview.textContent = parts.join(" ");
   addReadingSection(container, "En bref", overview);
+
+  const agentAnswer = String(state.response?.answer || "").trim();
+  const agentFailed = ["failed", "needs_review"].includes(state.response?.status)
+    || /n[’']ai pas pu vérifier cette analyse|a atteint sa limite d’étapes|dernière erreur d’exécution|KeyError:|ValueError:|TypeError:|Traceback/i.test(agentAnswer);
+  const filteredAnswerNeedsRecalculation = Boolean(filters.length && agentAnswer);
+  if (agentAnswer && !agentFailed && !filteredAnswerNeedsRecalculation) {
+    const synthesis = document.createElement("div");
+    synthesis.className = "agent-reading-answer";
+    renderMarkdown(synthesis, agentAnswer);
+    addReadingSection(container, "Insights clés et recommandations", synthesis);
+  } else if (agentFailed || filters.length) {
+    const status = document.createElement("p");
+    status.textContent = filters.length
+      ? "La vue est filtrée. La réponse de l’agent n’est pas reprise ici, car elle n’a pas été recalculée sur ce périmètre; les constats ci-dessous utilisent les KPI locaux de la vue active."
+      : "La synthèse de l’agent n’a pas abouti. Les indicateurs et graphiques locaux ci-dessous restent disponibles et calculés sur le dataset.";
+    addReadingSection(container, "État de l’analyse", status);
+
+    const localReading = document.createElement("div");
+    const localFacts = document.createElement("ul");
+    const usableKpis = (kpis || []).filter((kpi) => kpi && typeof kpi.label === "string"
+      && kpi.value != null && Number.isFinite(Number(kpi.value)));
+    for (const kpi of usableKpis.slice(0, 4)) {
+      const item = document.createElement("li");
+      item.textContent = `${kpi.label} : ${formatReadingNumber(kpi.value)}${kpi.unit ? ` ${kpi.unit}` : ""}.`;
+      localFacts.append(item);
+    }
+    const qualityIssues = filters.length ? [] : (Array.isArray(inspection?.quality_issues) ? inspection.quality_issues : []);
+    for (const issue of qualityIssues.slice(0, Math.max(0, 4 - localFacts.children.length))) {
+      const item = document.createElement("li");
+      item.textContent = `À vérifier · ${issue.column || "Dataset"} : ${issue.message || "signalement qualité"}.`;
+      localFacts.append(item);
+    }
+    if (localFacts.children.length) {
+      const heading = document.createElement("h4"); heading.textContent = "Constats calculés localement";
+      localReading.append(heading, localFacts);
+    }
+
+    const meanKpi = usableKpis.find((kpi) => /moyenne|mean/i.test(kpi.label));
+    const medianKpi = usableKpis.find((kpi) => /médiane|median/i.test(kpi.label));
+    const recommendations = document.createElement("ul");
+    if (meanKpi && medianKpi) {
+      const mean = Number(meanKpi.value), median = Number(medianKpi.value);
+      const differencePct = Math.abs(median) > 0 ? Math.abs(mean - median) / Math.abs(median) * 100 : null;
+      const item = document.createElement("li");
+      item.textContent = differencePct != null && differencePct >= 25
+        ? `La moyenne s’écarte de la médiane de ${formatReadingNumber(differencePct)} %. Vérifiez les valeurs extrêmes avant d’utiliser la moyenne comme référence métier; la médiane décrit mieux une valeur centrale dans cette situation.`
+        : "Suivez la moyenne et la médiane par segment avant de fixer un seuil ou un objectif métier.";
+      recommendations.append(item);
+    }
+    if (categoricalNames.length || timeNames.length) {
+      const dimensions = [...categoricalNames.slice(0, 2), ...timeNames.slice(0, 1)];
+      const item = document.createElement("li");
+      item.textContent = `Pour orienter une décision, comparez les indicateurs par ${dimensions.join(" et ")} et vérifiez que les écarts se maintiennent dans le temps.`;
+      recommendations.append(item);
+    }
+    if (!recommendations.children.length) {
+      const item = document.createElement("li");
+      item.textContent = "Vérifiez les signalements qualité et confirmez les unités avant d’utiliser ces indicateurs dans une décision métier.";
+      recommendations.append(item);
+    }
+    const recommendationHeading = document.createElement("h4");
+    recommendationHeading.textContent = "Recommandations à valider";
+    localReading.append(recommendationHeading, recommendations);
+    addReadingSection(container, "Insights clés et recommandations", localReading);
+  }
 
   // 2. Ce que contient le dataset — rôle clair des colonnes
   const variables = document.createElement("ul");
@@ -1892,6 +1974,15 @@ function renderDashboard(response, inspection) {
     && !operations.some((operation) => operation.code);
   const localOperation = [...operations].reverse().find((operation) => operation.local_dashboard);
   const modelOperations = operations.filter((operation) => !operation.local_dashboard && operation.status === "succeeded");
+  const modelFilters = modelOperations.flatMap((operation) => Array.isArray(operation.filters) ? operation.filters : []);
+  const configuredFilters = Array.isArray(state.dashboardConfig?.filters) ? state.dashboardConfig.filters : [];
+  const appliedFilters = configuredFilters.length ? configuredFilters
+    : modelFilters.length ? [...new Map(modelFilters.map((filter) => [JSON.stringify(filter), filter])).values()].slice(0, 8)
+    : (localOperation?.filters || []);
+  if (!configuredFilters.length && appliedFilters.length) {
+    state.dashboardConfig = { ...state.dashboardConfig, filters: appliedFilters, forceLocalView: true,
+      refKey: dashboardRefKey(state.ref) };
+  }
   const name = getDatasetName(); text("dash-file", name); text("drawer-file", name);
   const activeFilters = activeFilterContext();
   text("drawer-context-detail", activeFilters.length
@@ -2041,9 +2132,6 @@ function renderDashboard(response, inspection) {
   if (!issues.length) {
     const item = document.createElement("li"); item.textContent = "Aucune anomalie de profil détectée."; issueList.append(item);
   }
-  const modelFilters = modelOperations.flatMap((operation) => Array.isArray(operation.filters) ? operation.filters : []);
-  const appliedFilters = hasConfiguredFilters ? state.dashboardConfig.filters
-    : modelFilters.length ? modelFilters : (localOperation?.filters || []);
   const filterView = $("dashboard-filter-view");
   filterView.hidden = !appliedFilters.length;
   if (appliedFilters.length) {
@@ -2074,6 +2162,16 @@ function renderDashboard(response, inspection) {
       activePanel: document.querySelector(".v3-tabs [aria-current='page']")?.dataset.tab || "overview",
     }));
   } catch { /* la mémoire serveur permet de reprendre la conversation si le cache navigateur est plein */ }
+  const localFiltersKey = JSON.stringify(localOperation?.filters || []);
+  const activeFiltersKey = JSON.stringify(appliedFilters);
+  if (appliedFilters.length && localFiltersKey !== activeFiltersKey) {
+    text("dashboard-meta", `${$("dashboard-meta").textContent} · recalcul de la vue filtrée`);
+    const refKey = dashboardRefKey(state.ref);
+    const config = { ...state.dashboardConfig, filters: appliedFilters, forceLocalView: true, refKey };
+    setTimeout(() => {
+      if (dashboardRefKey(state.ref) === refKey) void updateDashboardView(config);
+    }, 0);
+  }
 }
 
 async function ensureProject() {
@@ -2515,7 +2613,7 @@ function populateColumnSelect(select, { allowNone = false } = {}) {
   if (!select.options.length) select.add(new Option("Aucune colonne disponible", ""));
 }
 function populateMetricColumnSelect(select, selected = "") {
-  select.replaceChildren(new Option("Nombre de lignes", "__rows__"));
+  select.replaceChildren(new Option("Effectif · nombre d’enregistrements", "__rows__"));
   for (const column of inferDashboardColumns(state.inspection).numeric) {
     if (["identifier", "time"].includes(state.inspection?.semantic_map?.[column.name]?.role)) continue;
     select.add(new Option(column.name, column.name));

@@ -6,11 +6,67 @@ import json
 import unittest
 
 from backend.agent.chart_catalog import ALLOWED_BY_DATA_TYPE, build_chart_catalog
+from backend.agent.capabilities import TOOL_SCHEMAS
 from backend.agent.orchestrator import _describe_tool_call
 from backend.data.parsers.jsonl import canonicalize_jsonl
+from backend.data.inspector import semantic_role
 
 
 class TestChartCatalog(unittest.TestCase):
+    def test_french_personal_columns_are_excluded_but_business_name_is_kept(self) -> None:
+        inspection = {
+            "ref": {"filename": "annuaire.csv", "row_count": 50},
+            "schema": [
+                {"name": "nom", "physical_type": "string"},
+                {"name": "Nom de l'élu", "physical_type": "string"},
+                {"name": "Date de naissance", "physical_type": "datetime"},
+                {"name": "name", "physical_type": "string"},
+                {"name": "type", "physical_type": "string"},
+                {"name": "url", "physical_type": "string"},
+            ],
+            "profile": {name: {"distinct_count": count} for name, count in (
+                ("nom", 49), ("Nom de l'élu", 45), ("Date de naissance", 30),
+                ("name", 20), ("type", 4), ("url", 49))},
+            "semantic_map": {name: {"role": semantic_role(name, kind)} for name, kind in (
+                ("nom", "string"), ("Nom de l'élu", "string"),
+                ("Date de naissance", "datetime"), ("name", "string"),
+                ("type", "string"), ("url", "string"))},
+        }
+        catalog = build_chart_catalog(inspection)
+        self.assertEqual(set(catalog["excluded_sensitive_columns"]), {"nom", "Nom de l'élu", "Date de naissance"})
+        detected = catalog["detected_columns"]
+        self.assertNotIn("nom", detected["categorical_high"])
+        self.assertIn("name", detected["categorical_high"])
+        self.assertIn("type", detected["categorical_low"])
+        self.assertIn("url", catalog["excluded_identifiers"])
+
+    def test_camel_case_passenger_id_is_an_identifier(self) -> None:
+        self.assertEqual(semantic_role("PassengerId", "integer"), "identifier")
+
+    def test_sparse_business_measure_does_not_win_default_chart(self) -> None:
+        inspection = {
+            "ref": {"filename": "disasters.csv", "row_count": 100},
+            "schema": [
+                {"name": "Year", "physical_type": "integer"},
+                {"name": "Disaster Group", "physical_type": "string"},
+                {"name": "Total Deaths", "physical_type": "integer"},
+                {"name": "Reconstruction Costs ('000 US$)", "physical_type": "integer"},
+            ],
+            "profile": {
+                "Year": {"distinct_count": 50, "missing_fraction": 0.0},
+                "Disaster Group": {"distinct_count": 3, "missing_fraction": 0.0},
+                "Total Deaths": {"distinct_count": 60, "missing_fraction": 0.2},
+                "Reconstruction Costs ('000 US$)": {"distinct_count": 5, "missing_fraction": 0.98},
+            },
+            "semantic_map": {
+                "Year": {"role": "time"}, "Disaster Group": {"role": "category"},
+                "Total Deaths": {"role": "measure"},
+                "Reconstruction Costs ('000 US$)": {"role": "measure"},
+            },
+        }
+        catalog = build_chart_catalog(inspection)
+        self.assertEqual(catalog["recommended_charts"][0]["columns"], ["Year", "Total Deaths"])
+
     def test_excludes_identifiers_and_flags_dirty_columns(self) -> None:
         inspection = {
             "ref": {"filename": "ventes.csv", "row_count": 100},
@@ -83,6 +139,12 @@ class TestOrchestratorLabels(unittest.TestCase):
     def test_describe_inspect_dataset(self) -> None:
         label = _describe_tool_call("inspect_dataset", {})
         self.assertIn("schéma", label.lower())
+
+    def test_inspect_tool_never_accepts_sample_rows(self) -> None:
+        tool = next(item["function"] for item in TOOL_SCHEMAS
+                    if item["function"]["name"] == "inspect_dataset")
+        self.assertEqual(tool["parameters"]["properties"], {})
+        self.assertEqual(tool["parameters"]["additionalProperties"], False)
 
 
 class TestJsonlParser(unittest.TestCase):

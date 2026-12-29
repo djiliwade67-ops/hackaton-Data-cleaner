@@ -9,11 +9,8 @@ from .contracts import DatasetRef, ExecuteRequest, InspectRequest
 TOOL_SCHEMAS = [
     {"type": "function", "function": {
         "name": "inspect_dataset",
-        "description": "Inspecte schéma, profil et carte sémantique; demande peu ou pas de valeurs d’exemple.",
-        "parameters": {"type": "object", "properties": {
-            "include_samples": {"type": "boolean"},
-            "sample_limit": {"type": "integer", "minimum": 0, "maximum": 10}},
-            "additionalProperties": False}}},
+        "description": "Inspecte le schéma, le profil agrégé et la carte sémantique. Les valeurs des lignes ne sont jamais incluses.",
+        "parameters": {"type": "object", "properties": {}, "additionalProperties": False}}},
     {"type": "function", "function": {
         "name": "execute_analysis",
         "description": "Exécute une analyse sur le dataset actif. En Python, df est déjà un DataFrame contenant les données; pandas, numpy, scipy.stats, matplotlib.pyplot (plt) et seaborn (sns) sont disponibles. Utilise les colonnes de df, n’ouvre aucun fichier, affecte les tableaux de bord à result et les indicateurs calculés à kpis. Pour les graphiques simples, ajoute des spécifications à charts; pour Matplotlib/Seaborn, crée une figure avec plt.subplots() et les graphiques seront capturés automatiquement. Les filtres structurés sont appliqués avant le calcul. En SQL, interroge uniquement la table dataset par une seule requête SELECT ou WITH; aucun accès fichiers, tables système ou paramètres SQL nommés. Après une erreur, corrige le code selon son message.",
@@ -57,7 +54,7 @@ class CapabilitySet:
 
     def call(self, name: str, arguments: dict[str, Any]):
         if name == "inspect_dataset":
-            request = InspectRequest(ref=self.ref, **arguments)
+            request = InspectRequest(ref=self.ref, include_samples=False, sample_limit=0)
             return self._inspect(request)
         if name == "execute_analysis":
             request = ExecuteRequest(ref=self.ref, **arguments)

@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 
 SAFE_NAMES = ${JSON.stringify(SAFE_BUILTINS)}
-SAFE_ATTRS = set("DataFrame Series NA NaT Categorical Index Timestamp Timedelta get_dummies factorize api types is_numeric_dtype is_string_dtype is_datetime64_any_dtype is_bool_dtype is_categorical_dtype empty T ndim size columns index shape dtype dtypes name names dt str year month day hour minute second weekday dayofweek dayofyear quarter isocalendar date time strftime tz_localize tz_convert iloc loc at iat copy to_string to_numeric to_datetime to_timedelta to_numpy to_list tolist to_dict to_frame to_records to_period to_timestamp drop_duplicates select_dtypes apply map applymap transform filter groupby agg aggregate mean median mode sum prod min max count std var sem skew kurt kurtosis quantile describe info value_counts sort_values sort_index sort_level reset_index set_index rename rename_axis droplevel swaplevel drop dropna fillna ffill bfill interpolate astype infer_objects nunique isna isnull notna notnull corr corrwith cov rank head tail sample nlargest nsmallest idxmax idxmin pct_change cumsum cumprod cummax cummin rolling expanding ewm shift diff pivot pivot_table crosstab melt explode stack unstack transpose squeeze reindex align compare equals clip between isin contains duplicated unique first last size items keys values get setdefault pop append extend insert remove clear reverse sort update concat merge join assign cut qcut split rsplit splitlines lstrip rstrip strip casefold capitalize title swapcase lower upper replace startswith endswith find rfind zfill center ljust rjust encode decode isnumeric isdigit isdecimal isalpha isalnum isspace islower isupper istitle extract extractall findall match fullmatch slice len cat pad wrap normalize nan inf pi e sqrt log log1p log10 log2 exp expm1 sin cos tan abs sign floor ceil round array asarray arange linspace logspace zeros zeros_like ones ones_like full full_like empty_like where select argmax argmin argsort flatten ravel reshape concatenate vstack hstack bincount histogram digitize corrcoef percentile polyfit polyval interp isnan isinf isfinite isclose allclose nanmean nanmedian nanstd nansum nanmin nanmax any all add sub mul div floordiv mod pow power dot tril triu float64 int64 bool_ number datetime64 le lt ge gt eq ne ttest_ind ttest_rel mannwhitneyu chi2_contingency pearsonr spearmanr kendalltau normaltest shapiro f_oneway kruskal zscore linregress ranksums wilcoxon levene bartlett kstest anderson iqr date_range".split())
+SAFE_ATTRS = set("DataFrame Series NA NaT Categorical Index Timestamp Timedelta get_dummies factorize api types is_numeric_dtype is_string_dtype is_datetime64_any_dtype is_bool_dtype is_categorical_dtype empty T ndim size columns index shape dtype dtypes name names dt str year month day hour minute second weekday dayofweek dayofyear quarter isocalendar date time strftime tz_localize tz_convert iloc loc at iat copy to_string to_numeric to_datetime to_timedelta to_numpy to_list tolist to_dict to_frame to_records to_period to_timestamp drop_duplicates select_dtypes apply map applymap transform filter groupby agg aggregate mean median mode sum prod min max count std var sem skew kurt kurtosis quantile describe info value_counts sort_values sort_index sort_level reset_index set_index rename rename_axis droplevel swaplevel drop dropna fillna ffill bfill interpolate astype infer_objects nunique isna isnull notna notnull corr corrwith cov rank head tail sample nlargest nsmallest idxmax idxmin pct_change cumsum cumprod cummax cummin rolling expanding ewm shift diff pivot pivot_table crosstab melt explode stack unstack transpose squeeze reindex align compare equals clip between isin contains duplicated unique first last size items keys values get setdefault pop append extend insert remove clear reverse sort update concat merge join assign cut qcut split rsplit splitlines lstrip rstrip strip casefold capitalize title swapcase lower upper replace startswith endswith find rfind format zfill center ljust rjust encode decode isnumeric isdigit isdecimal isalpha isalnum isspace islower isupper istitle extract extractall findall match fullmatch slice len cat pad wrap normalize nan inf pi e sqrt log log1p log10 log2 exp expm1 sin cos tan abs sign floor ceil round array asarray arange linspace logspace zeros ones ones_like zeros_like full full_like where select argmax argmin argsort flatten ravel reshape concatenate vstack hstack bincount histogram digitize corrcoef percentile polyfit polyval interp isnan isinf isfinite isclose allclose nanmean nanmedian nanstd nansum nanmin nanmax any all add sub mul div floordiv mod pow power dot tril triu float64 int64 bool_ number datetime64 le lt ge gt eq ne ttest_ind ttest_rel mannwhitneyu chi2_contingency pearsonr spearmanr kendalltau normaltest shapiro f_oneway kruskal zscore linregress ranksums wilcoxon levene bartlett kstest anderson iqr date_range".split())
 BLOCKED_ATTRS = {"read_csv", "read_table", "read_json", "read_parquet", "read_pickle", "read_excel",
                  "read_sql", "read_html", "read_fwf", "to_csv", "to_json", "to_parquet",
                  "to_pickle", "to_excel", "to_sql", "to_hdf", "to_feather", "to_stata",
@@ -166,8 +166,50 @@ def bounded_table(value, max_rows=100, max_cols=100):
         "truncated": total_rows > max_rows or total_cols > max_cols,
     }
 
+class CorrelationSliceRepair(ast.NodeTransformer):
+    def __init__(self, tree):
+        self.correlation_names = set()
+        self.fixes = 0
+        changed = True
+        while changed:
+            changed = False
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Assign):
+                    value = node.value
+                    targets = node.targets
+                elif isinstance(node, ast.AnnAssign):
+                    value = node.value
+                    targets = [node.target]
+                else:
+                    continue
+                is_corr = (isinstance(value, ast.Call)
+                           and isinstance(value.func, ast.Attribute)
+                           and value.func.attr == "corr")
+                is_alias = isinstance(value, ast.Name) and value.id in self.correlation_names
+                if is_corr or is_alias:
+                    for target in targets:
+                        for item in ast.walk(target):
+                            if isinstance(item, ast.Name) and isinstance(item.ctx, ast.Store) and item.id not in self.correlation_names:
+                                self.correlation_names.add(item.id)
+                                changed = True
+
+    def visit_Subscript(self, node):
+        self.generic_visit(node)
+        is_tuple_selection = isinstance(node.slice, ast.Tuple)
+        is_named_corr = isinstance(node.value, ast.Name) and node.value.id in self.correlation_names
+        is_inline_corr = (isinstance(node.value, ast.Call)
+                          and isinstance(node.value.func, ast.Attribute)
+                          and node.value.func.attr == "corr")
+        if is_tuple_selection and (is_named_corr or is_inline_corr):
+            node.value = ast.Attribute(value=node.value, attr="iloc", ctx=ast.Load())
+            self.fixes += 1
+        return node
+
 def execute(code, csv_text, params, filters):
     tree = ast.parse(code, mode="exec")
+    repair = CorrelationSliceRepair(tree)
+    tree = repair.visit(tree)
+    ast.fix_missing_locations(tree)
     Guard().visit(tree)
     df, applied, exclusion = apply_filters(parse_csv(csv_text), filters)
     safe = {name: getattr(builtins, name) for name in SAFE_NAMES}
@@ -214,9 +256,22 @@ def execute(code, csv_text, params, filters):
     elif last_value is not None and not printed and not output_buffer.getvalue() and len(plt.get_fignums()) == 0:
         printed.append(str(last_value))
     figure_charts = []
-    warnings = []
+    warnings = (["Sélection de la matrice de corrélation corrigée automatiquement avec .iloc."]
+                if repair.fixes else [])
     for number in plt.get_fignums()[:8]:
         figure = plt.figure(number)
+        for axis in figure.axes:
+            labels = axis.get_xticklabels()
+            if len(labels) > 14:
+                stride = max(1, math.ceil(len(labels) / 12))
+                ticks = axis.xaxis.get_major_ticks()
+                for index, label in enumerate(labels):
+                    visible = index % stride == 0 or index == len(labels) - 1
+                    label.set_visible(visible)
+                    if index < len(ticks) and not visible:
+                        ticks[index].tick1line.set_visible(False)
+                        ticks[index].tick2line.set_visible(False)
+                        ticks[index].gridline.set_visible(False)
         buffer = io.BytesIO()
         figure.savefig(buffer, format="svg", bbox_inches="tight")
         svg = buffer.getvalue().decode("utf-8", errors="replace")
@@ -258,7 +313,7 @@ self.onmessage = async ({ data }) => {
     if (data.type === "init") {
       const base = new URL(data.pyodideBaseUrl, self.location.href).href.replace(/\/$/, "") + "/";
       self.postMessage({ type: "progress", stage: "import" });
-      const { loadPyodide } = await import(base + "pyodide.mjs");
+      const { loadPyodide } = await import(base + "pyodide.mjs?v=20261229-agentfix");
       self.postMessage({ type: "progress", stage: "runtime" });
       pyodide = await loadPyodide({ indexURL: base,
         lockFileURL: base + "pyodide-lock-datacoach.json?v=20261226-5",
