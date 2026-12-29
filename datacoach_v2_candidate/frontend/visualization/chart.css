@@ -2,7 +2,19 @@
   position: relative;
   width: 100%;
   display: flex;
+  flex-direction: column;
   justify-content: center;
+}
+
+.dc-chart__caption {
+  margin: 2px auto 0;
+  color: var(--muted, #636368);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.dc-chart__caption.is-warning {
+  color: var(--coral, #b45309);
 }
 
 .dc-chart-wrap--matplotlib {

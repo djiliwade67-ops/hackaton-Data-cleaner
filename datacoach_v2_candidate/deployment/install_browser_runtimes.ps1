@@ -39,6 +39,17 @@ try {
     foreach ($name in $pyFiles) {
         Copy-Item -LiteralPath (Join-Path $pyExtract $name) -Destination $pyTarget -Force
     }
+    foreach ($item in @(
+        @{ Path = (Join-Path $pyTarget 'pyodide.mjs') },
+        @{ Path = (Join-Path $pyTarget 'pyodide.js') },
+        @{ Path = (Join-Path $duckTarget 'duckdb-browser.bundle.mjs') }
+    )) {
+        $path = $item.Path
+        $content = [System.IO.File]::ReadAllText($path)
+        $content = [System.Text.RegularExpressions.Regex]::Replace(
+            $content, '(?m)^//# sourceMappingURL=.*\r?\n?', '')
+        [System.IO.File]::WriteAllText($path, $content, [System.Text.UTF8Encoding]::new($false))
+    }
     foreach ($name in @('duckdb-browser-mvp.worker.js','duckdb-mvp.wasm')) {
         Copy-Item -LiteralPath (Join-Path $duckExtract (Join-Path 'dist' $name)) `
             -Destination $duckTarget -Force

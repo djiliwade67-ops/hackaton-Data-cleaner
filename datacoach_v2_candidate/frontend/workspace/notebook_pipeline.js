@@ -1865,7 +1865,7 @@ function renderReportPreview() {
     const todayLabel = new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
     article.append(el("header", { class: "kr-header" }, [
       el("div", { class: "kr-kicker", text: `Rapport d’analyse · ${info.datasetName}${info.versionId ? " · v" + info.versionId : ""}` }),
-      el("h1", { class: "kr-title", text: info.projectName || "Rapport DataCoach" }),
+      el("h1", { class: "kr-title", text: info.projectName || "Rapport Data Cleaner AI" }),
       el("p", {
         class: "kr-subtitle",
         text: `Analyse générée le ${todayLabel}${info.rowCount != null ? ` sur ${info.rowCount.toLocaleString("fr-FR")} lignes et ${info.columns.length} colonnes` : ""}. Chaque figure et tableau est directement issu des cellules exécutées localement.`,
@@ -2008,7 +2008,7 @@ function buildIpynbObject() {
     {
       cell_type: "markdown",
       metadata: {},
-      source: splitLines(`# ${info.projectName || "Rapport DataCoach"}\n\n**Dataset :** \`${info.datasetName}\`${info.versionId ? ` (version \`${info.versionId}\`)` : ""}\n`),
+      source: splitLines(`# ${info.projectName || "Rapport Data Cleaner AI"}\n\n**Dataset :** \`${info.datasetName}\`${info.versionId ? ` (version \`${info.versionId}\`)` : ""}\n`),
     },
   ];
 
@@ -2146,7 +2146,7 @@ function exportStandaloneHtmlReport() {
     .st-badge-danger { background: #fee2e2; color: #991b1b; }
     @media print { body { background: #fff; padding: 0; } .kr-report { border: 0; box-shadow: none; padding: 0; } .kr-code-fold { break-inside: avoid; } }
   `;
-  const htmlDoc = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(info.projectName || "Rapport DataCoach")}</title><style>${standaloneCss}</style></head><body>${reportNode.outerHTML}</body></html>`;
+  const htmlDoc = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(info.projectName || "Rapport Data Cleaner AI")}</title><style>${standaloneCss}</style></head><body>${reportNode.outerHTML}</body></html>`;
   downloadBlob(htmlDoc, "text/html;charset=utf-8", `rapport-${ctx.ref.dataset_id}.html`);
   setStatus("Rapport HTML téléchargé (prêt à ouvrir ou imprimer en PDF).", "ok");
 }

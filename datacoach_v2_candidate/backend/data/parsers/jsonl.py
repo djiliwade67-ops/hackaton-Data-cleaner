@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from typing import NamedTuple
 
 from .json_table import MAX_COLUMNS, MAX_ROWS, MAX_UPLOAD_BYTES, _cell, _unique_object
 
@@ -10,8 +11,16 @@ from .json_table import MAX_COLUMNS, MAX_ROWS, MAX_UPLOAD_BYTES, _cell, _unique_
 def _reject_non_finite(item: str):
     raise ValueError(f"Valeur JSON non finie interdite : {item}.")
 
+class JsonlCanonicalization(NamedTuple):
+    columns: list[str]
+    content: bytes
+    row_count: int
 
-def canonicalize_jsonl(raw: bytes) -> tuple[list[str], bytes, int]:
+
+def canonicalize_jsonl(raw: bytes, max_rows: int = MAX_ROWS) -> JsonlCanonicalization:
+    if not isinstance(max_rows, int) or isinstance(max_rows, bool) or max_rows < 1:
+        raise ValueError("La limite de lignes JSONL doit être un entier positif.")
+    row_limit = min(max_rows, MAX_ROWS)
     if not raw or len(raw) > MAX_UPLOAD_BYTES:
         raise ValueError("Le fichier JSONL/NDJSON est vide ou dépasse 50 Mo.")
     try:
@@ -59,8 +68,8 @@ def canonicalize_jsonl(raw: bytes) -> tuple[list[str], bytes, int]:
                     raise ValueError("Le fichier JSONL/NDJSON dépasse la limite de 500 colonnes.")
 
         records.append(obj)
-        if len(records) > MAX_ROWS:
-            raise ValueError("Le fichier JSONL/NDJSON dépasse la limite d’un million de lignes.")
+        if len(records) > row_limit:
+            raise ValueError(f"Le fichier JSONL/NDJSON dépasse la limite de {row_limit:,} lignes.")
 
     if not records:
         raise ValueError("Le fichier JSONL/NDJSON ne contient aucun enregistrement JSON.")
@@ -76,4 +85,4 @@ def canonicalize_jsonl(raw: bytes) -> tuple[list[str], bytes, int]:
     canonical = output.getvalue().encode("utf-8")
     if len(canonical) > MAX_UPLOAD_BYTES:
         raise ValueError("Le fichier JSONL/NDJSON normalisé dépasse 50 Mo.")
-    return headers, canonical, len(records)
+    return JsonlCanonicalization(headers, canonical, len(records))

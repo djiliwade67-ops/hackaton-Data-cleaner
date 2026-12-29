@@ -195,6 +195,8 @@ class ApiSmokeTests(unittest.TestCase):
                         headers=self.headers, json={"ref": ref,
                             "question": "Quelle est la moyenne des ventes ?"})
                     message = socket.receive_json()
+                    while message.get("type") != "execution.requested":
+                        message = socket.receive_json()
                     self.assertEqual(message["type"], "execution.requested")
                     task = message["task"]
                     code = task["request"]["code"]

@@ -3,7 +3,7 @@
  * Relie les 11 écrans du design Stitch au backend réel via workspace.js / api_client.js.
  * Aucune donnée fictive : tout provient de SQLite, du profilage et des exécutions locales.
  */
-import { buildStandaloneReportHtml } from "./utils/report_export.js?v=20261225-st13";
+import { buildStandaloneReportHtml } from "./utils/report_export.js?v=20261229-brand";
 
 const $ = (id) => document.getElementById(id);
 const root = $("dc-v3");
@@ -1196,11 +1196,16 @@ function renderAgentView(state, { autoScrollProof = false } = {}) {
     if (tabsHost) {
       tabsHost.replaceChildren();
       tabsHost.hidden = activeCharts.length < 2;
+      const secondaryWrap = $("st-proof-secondary-wrap");
+      const secondaryLabel = $("st-proof-secondary-label");
+      if (secondaryWrap) secondaryWrap.hidden = activeCharts.length < 2;
+      if (secondaryLabel) secondaryLabel.textContent = `Autres graphiques · ${activeCharts.length - 1}`;
       if (activeCharts.length > 1) {
         activeCharts.forEach((item, idx) => {
+          if (idx === safeIdx) return;
           tabsHost.append(el("button", {
             type: "button",
-            class: `st-btn st-btn-sm ${idx === safeIdx ? "st-btn-primary" : "st-btn-secondary"}`,
+            class: "st-btn st-btn-secondary st-btn-sm",
             text: item.spec.title ? item.spec.title.slice(0, 24) : `Figure ${idx + 1}`,
             onclick: () => {
               agentProofSelectedIdx = idx;
@@ -1248,7 +1253,7 @@ function renderAgentView(state, { autoScrollProof = false } = {}) {
   const lastCodeOp = findBestCodeOp(state, chosenOp);
   if (codePanel) {
     if (lastCodeOp?.code) {
-      loadCodeIntoEditor(lastCodeOp);
+      loadCodeIntoEditor(lastCodeOp, { reveal: !codePanel.hidden });
     } else {
       codePanel.hidden = true;
       currentCodeOp = null;
@@ -1432,12 +1437,12 @@ function renderCodeCellOutputs(op, { isError = false, savedAt = "" } = {}) {
   }
 }
 
-function loadCodeIntoEditor(op, { force = false } = {}) {
+function loadCodeIntoEditor(op, { force = false, reveal = true } = {}) {
   const codePanel = $("st-agent-code-panel");
   const input = $("st-agent-code-input");
   if (!codePanel || !input || !op?.code) return;
   const sameOp = currentCodeOp?.operation_id && op.operation_id && currentCodeOp.operation_id === op.operation_id;
-  codePanel.hidden = false;
+  codePanel.hidden = !reveal;
   $("st-agent-code-label").textContent = `Code ${String(op.language || "python").toUpperCase()} exécutable`;
   $("st-agent-code-meta").textContent = op.duration_ms != null ? `${op.duration_ms} ms` : "vérifié";
   const sha = (op.code_sha256 || "—").slice(0, 12);

@@ -45,6 +45,8 @@ def _label_tokens(text: Any) -> set[str]:
     aliases = {"moyenne": "mean", "average": "mean", "avg": "mean", "somme": "total",
                "part": "share", "taux": "share", "proportion": "share", "pourcentage": "share",
                "percentage": "share", "percent": "share", "nombre": "count", "effectif": "count",
+               "observation": "count", "observations": "count", "enregistrement": "count",
+               "enregistrements": "count", "passager": "count", "passagers": "count",
                "lignes": "count", "rows": "count", "revenus": "revenue", "revenu": "revenue",
                "ventes": "sales", "vente": "sales", "montant": "amount", "median": "median",
                "minimum": "minimum", "maximum": "maximum"}

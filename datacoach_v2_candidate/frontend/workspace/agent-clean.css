@@ -3234,3 +3234,294 @@ html[data-theme="dark"] .st-composer:focus-within,
   border-color: #818cf8;
   box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.18);
 }
+
+/* Agent: quiet, focused workspace. Advanced controls stay available on demand. */
+#st-view-agent .st-agent-layout {
+  width: min(100%, 1120px);
+  margin-inline: auto;
+  gap: 14px;
+}
+
+#st-view-agent .st-agent-layout.has-visual {
+  width: min(100%, 1420px);
+  grid-template-columns: minmax(320px, 0.82fr) minmax(0, 1.45fr);
+  align-items: start;
+}
+
+#st-view-agent .st-agent-chat-panel,
+#st-view-agent .st-agent-proof-panel {
+  background: var(--surface, #fff);
+}
+
+#st-view-agent .st-agent-head {
+  min-height: 58px;
+  padding: 10px 16px;
+}
+
+#st-view-agent .st-agent-head-id svg {
+  width: 21px;
+  height: 21px;
+}
+
+#st-view-agent .st-thread-select {
+  max-width: 150px;
+  min-width: 100px;
+}
+
+#st-view-agent #st-thread-new-btn {
+  white-space: nowrap;
+}
+
+#st-view-agent .st-agent-thread {
+  padding: 18px clamp(16px, 3vw, 32px);
+  gap: 18px;
+}
+
+#st-view-agent .v5-message-row.bot .v5-message-body {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  padding: 4px 0;
+}
+
+#st-view-agent .v5-message-row.user .v5-message-body {
+  max-width: min(82%, 620px);
+  background: var(--surface-alt, #f5f5f4);
+}
+
+#st-view-agent .st-composer {
+  margin: 0 12px 12px;
+  box-shadow: none;
+}
+
+#st-view-agent .st-composer-tools span {
+  font-size: 11px;
+}
+
+#st-view-agent .st-proof-head-row {
+  align-items: flex-start;
+}
+
+#st-view-agent .st-proof-actions {
+  justify-content: flex-end;
+  align-items: center;
+}
+
+#st-view-agent .st-proof-more {
+  position: relative;
+}
+
+#st-view-agent .st-proof-more > summary {
+  list-style: none;
+  cursor: pointer;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+
+#st-view-agent .st-proof-more > summary::-webkit-details-marker,
+#st-view-agent .st-proof-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+#st-view-agent .st-proof-more > summary::after,
+#st-view-agent .st-proof-details > summary::after {
+  content: "⌄";
+  margin-left: 6px;
+  font-size: 13px;
+}
+
+#st-view-agent .st-proof-more[open] > summary,
+#st-view-agent .st-proof-more > summary:hover {
+  background: var(--surface-alt, rgba(148, 163, 184, 0.1));
+  color: var(--ink, #1e293b);
+}
+
+#st-view-agent .st-proof-more-menu {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 190px;
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1);
+}
+
+#st-view-agent .st-proof-more-menu label {
+  font-size: 11px;
+  color: var(--muted, #64748b);
+}
+
+#st-view-agent .st-proof-more-menu select {
+  width: 100%;
+  min-height: 32px;
+}
+
+#st-view-agent .st-proof-more-menu button {
+  justify-content: flex-start;
+}
+
+#st-view-agent .st-proof-details {
+  border-top: 1px solid var(--border, rgba(148, 163, 184, 0.18));
+  padding-top: 8px;
+}
+
+#st-view-agent .st-proof-details > summary {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+
+#st-view-agent .st-proof-details[open] > summary {
+  margin-bottom: 10px;
+  color: var(--ink, #1e293b);
+}
+
+#st-view-agent .st-proof-bottom {
+  margin: 0;
+}
+
+#st-view-agent .st-code-cell[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 980px) {
+  #st-view-agent .st-agent-layout.has-visual {
+    width: min(100%, 820px);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  #st-view-agent .st-agent-chat-panel {
+    min-height: min(68vh, 620px);
+  }
+
+  #st-view-agent .st-proof-head-row {
+    flex-wrap: wrap;
+  }
+
+  #st-view-agent .st-proof-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  #st-view-agent .st-agent-head {
+    align-items: flex-start;
+  }
+
+  #st-view-agent .st-agent-head-actions {
+    max-width: 55%;
+  }
+
+  #st-view-agent .st-thread-select {
+    max-width: 116px;
+  }
+
+  #st-view-agent .v5-message-row.user .v5-message-body {
+    max-width: 92%;
+  }
+
+  #st-view-agent .st-composer {
+    position: sticky;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    z-index: 4;
+    background: var(--surface, #fff);
+  }
+
+  #st-view-agent .st-agent-chat-panel {
+    min-height: min(72vh, 700px);
+  }
+
+  #st-view-agent .st-agent-thread {
+    min-height: 230px;
+  }
+}
+
+/* Secondary figures and context cues */
+#st-view-agent .st-proof-secondary {
+  padding: 10px 0 0;
+  border-top: 1px solid var(--border, rgba(148, 163, 184, 0.18));
+}
+
+#st-view-agent .st-proof-secondary > summary {
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted, #64748b);
+  font-size: 12px;
+}
+
+#st-view-agent .st-proof-secondary > summary::-webkit-details-marker {
+  display: none;
+}
+
+#st-view-agent .st-proof-secondary > summary::after {
+  content: "⌄";
+  margin-left: 6px;
+}
+
+#st-view-agent .st-proof-secondary[open] > summary {
+  margin-bottom: 8px;
+  color: var(--ink, #1e293b);
+}
+
+#st-view-agent .st-proof-secondary .st-proof-tabs {
+  padding: 0;
+  gap: 5px;
+}
+
+#file-memory .st-context-label {
+  color: var(--muted, #64748b);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+#file-memory .st-pill-select-wrap {
+  gap: 7px;
+}
+
+#processing-stage {
+  margin: 0;
+  min-height: 20px;
+  color: var(--ink, #1e293b);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+#processing .live-progress span {
+  width: var(--processing-progress, 0%);
+  animation: none;
+  transition: width 260ms ease;
+}
+
+#processing .proc li {
+  transition: color 160ms ease, opacity 160ms ease;
+}
+
+@media (max-width: 720px) {
+  #file-memory .st-context-label {
+    display: none;
+  }
+
+  #dc-v3[data-stitch-active="agent"] .st-topbar .st-pill-select-wrap {
+    max-width: min(37vw, 170px);
+  }
+
+  #dc-v3[data-stitch-active="agent"] .st-topbar .st-pill-select-wrap.mono {
+    max-width: min(39vw, 185px);
+  }
+}

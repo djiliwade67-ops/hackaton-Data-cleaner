@@ -1,4 +1,4 @@
-# DATA CLEANER AI V2 (DataCoach Studio v2)
+# Data Cleaner AI
 
 Workspace web local pour importer des données multi-formats, inspecter leur profil
 et leur qualité, explorer un carnet Python/SQL/Texte interactif et dialoguer avec

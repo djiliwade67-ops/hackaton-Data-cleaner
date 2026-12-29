@@ -89,7 +89,10 @@ ALLOWED_BY_DATA_TYPE: dict[str, list[dict[str, str]]] = {
 def _is_identifier(name: str, role: str | None, distinct_count: int, row_count: int) -> bool:
     if role == "identifier":
         return True
-    if _ID_NAME_RE.search(name):
+    normalized_name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
+    if _ID_NAME_RE.search(normalized_name) or re.search(
+        r"(^|_)(dis_no|disaster_no|event_id|serial|sequence|seq)($|_)", normalized_name, re.IGNORECASE
+    ):
         return True
     # Heuristique prudente : unicité presque totale sur des chaînes/entiers techniques
     if row_count >= 20 and distinct_count >= int(row_count * 0.98) and re.search(r"num|key|cle|hash|token|mail|email|tel|phone", name, re.IGNORECASE):
@@ -156,6 +159,7 @@ def build_chart_catalog(inspection: dict[str, Any] | None) -> dict[str, Any]:
     source_name = str(ref.get("filename") or ref.get("name") or inspection.get("name") or "").lower()
 
     excluded_identifiers: list[str] = []
+    excluded_sensitive: list[str] = []
     quality_warnings: list[dict[str, str]] = []
     numeric_cols: list[str] = []
     cat_low_cols: list[str] = []
@@ -182,6 +186,10 @@ def build_chart_catalog(inspection: dict[str, Any] | None) -> dict[str, Any]:
             (missing_count / row_count * 100.0) if row_count > 0 else 0.0,
         )
         invalid_count = int(stats.get("invalid_count") or stats.get("coerced_nulls") or 0)
+
+        if role == "sensitive":
+            excluded_sensitive.append(name)
+            continue
 
         # Alertes qualité déterministes (sans inventer de chiffres)
         if missing_pct >= 25.0:
@@ -268,6 +276,15 @@ def build_chart_catalog(inspection: dict[str, Any] | None) -> dict[str, Any]:
         })
         chart_idx += 1
 
+    def missing_fraction(name: str) -> float:
+        stats = profile.get(name) if isinstance(profile.get(name), dict) else {}
+        if stats.get("missing_fraction") is not None:
+            return max(0.0, min(1.0, _safe_float(stats.get("missing_fraction"))))
+        if row_count > 0:
+            missing = stats.get("missing_count", stats.get("missing", 0))
+            return max(0.0, min(1.0, _safe_float(missing) / row_count))
+        return 0.0
+
     # Priorité 1 : Document texte / PDF / OCR
     if dataset_kind in {"text_document", "mixed"} and text_cols:
         txt_col = text_cols[0]
@@ -288,8 +305,14 @@ def build_chart_catalog(inspection: dict[str, Any] | None) -> dict[str, Any]:
 
     # Priorité 2 : Sélection de la mesure principale (hors ID)
     non_geo_numeric = [c for c in numeric_cols if c not in geo_pair]
-    money_cols = [c for c in non_geo_numeric if _MONEY_HINT_RE.search(c)]
-    primary_measure = money_cols[0] if money_cols else (non_geo_numeric[0] if non_geo_numeric else None)
+    semantic_measures = [c for c in non_geo_numeric
+                         if str((semantic_map.get(c) or {}).get("role") or "").lower() == "measure"]
+    semantic_measures.sort(key=missing_fraction)
+    reliable_money = [c for c in non_geo_numeric
+                      if _MONEY_HINT_RE.search(c) and missing_fraction(c) <= 0.15]
+    primary_measure = (semantic_measures[0] if semantic_measures else
+                       reliable_money[0] if reliable_money else
+                       min(non_geo_numeric, key=missing_fraction) if non_geo_numeric else None)
     primary_agg = ("sum" if _is_additive(primary_measure) else "mean") if primary_measure else "count"
 
     # Priorité 3 : Série temporelle
@@ -407,6 +430,7 @@ def build_chart_catalog(inspection: dict[str, Any] | None) -> dict[str, Any]:
     return {
         "dataset_kind": dataset_kind,
         "excluded_identifiers": excluded_identifiers,
+        "excluded_sensitive_columns": excluded_sensitive,
         "quality_warnings": quality_warnings,
         "detected_columns": {
             "numeric": non_geo_numeric,

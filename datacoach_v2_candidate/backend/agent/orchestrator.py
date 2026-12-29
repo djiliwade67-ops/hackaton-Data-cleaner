@@ -75,7 +75,7 @@ def _describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
 
 class Orchestrator:
     def __init__(self, gateway: Gateway, capabilities: CapabilitySet,
-                 memory: AnalyticMemory, max_steps: int = 8):
+                 memory: AnalyticMemory, max_steps: int = 6):
         self.gateway = gateway
         self.capabilities = capabilities
         self.memory = memory
@@ -105,6 +105,9 @@ class Orchestrator:
         request_usage: dict[str, dict[str, int]] = {}
         wants_chart = bool(_CHART_REQUEST_RE.search(question or ""))
         chart_nudged = False
+        failed_execution_count = 0
+        last_execution_error = ""
+        recovered_execution_error = False
         try:
             for step_idx in range(self.max_steps):
                 if step_idx > 0:
@@ -139,7 +142,13 @@ class Orchestrator:
                         op.get("status") == "succeeded" and bool(op.get("charts"))
                         for op in operations
                     )
-                    if (wants_chart or _ASCII_CHART_RE.search(answer)) and not has_coded_chart and not chart_nudged:
+                    failed_chart_attempt = any(
+                        op.get("status") == "failed"
+                        and re.search(r"plt\.|sns\.|charts\.append", str(op.get("code") or ""))
+                        for op in operations
+                    )
+                    if ((wants_chart or _ASCII_CHART_RE.search(answer)) and not has_coded_chart
+                            and not failed_chart_attempt and not chart_nudged):
                         chart_nudged = True
                         await self._emit(on_event, {
                             "id": "chart_nudge",
@@ -182,12 +191,13 @@ class Orchestrator:
                             "label": "Vérification des chiffres avec les sorties réelles",
                             "status": "done",
                         })
-                    failed = [operation for operation in operations if operation.get("status") == "failed"]
-                    if failed:
-                        warnings.append("Au moins une exécution a échoué; les résultats correspondants ne sont pas présentés comme vérifiés.")
+                    if recovered_execution_error and failed_execution_count == 0:
+                        warnings.append("Une tentative a échoué puis a été corrigée; la réponse finale repose sur une exécution réussie.")
+                    blocking_warnings = [warning for warning in warnings
+                                         if not warning.startswith("Une tentative a échoué puis a été corrigée;")]
                     self.memory.append_turn("user", question)
                     self.memory.append_turn("assistant", answer)
-                    return AgentResponse(answer, "succeeded" if not warnings and not failed else "needs_review",
+                    return AgentResponse(answer, "succeeded" if not blocking_warnings else "needs_review",
                                          evidence, operations, warnings,
                                          request_usage, models_used)
 
@@ -226,8 +236,19 @@ class Orchestrator:
                             if op_status == "failed":
                                 err = operation.get("error") or {}
                                 detail = str(err.get("message") or "échec d’exécution")[:120]
+                                failed_execution_count += 1
+                                last_execution_error = detail
                             elif isinstance(duration_ms, (int, float)) and duration_ms > 0:
+                                if failed_execution_count:
+                                    recovered_execution_error = True
+                                failed_execution_count = 0
+                                last_execution_error = ""
                                 detail = f"{duration_ms / 1000:.1f} s" if duration_ms >= 1000 else f"{int(duration_ms)} ms"
+                            else:
+                                if failed_execution_count:
+                                    recovered_execution_error = True
+                                failed_execution_count = 0
+                                last_execution_error = ""
                             await self._emit(on_event, {
                                 "id": event_id,
                                 "label": step_label,
@@ -275,8 +296,19 @@ class Orchestrator:
                                                   ensure_ascii=False)
                     messages.append({"role": "tool", "tool_call_id": call_id,
                                      "content": tool_content[:20_000]})
+                    if name == "execute_analysis" and failed_execution_count >= 2:
+                        warnings.append("Deux exécutions Python ont échoué; arrêt des relances pour éviter une boucle.")
+                        answer = ("Je n’ai pas pu vérifier cette analyse après deux tentatives. "
+                                  f"Dernière erreur : {last_execution_error or 'exécution Python échouée'}. "
+                                  "Simplifie le graphique ou vérifie les formats des colonnes concernées.")
+                        self.memory.append_turn("user", question)
+                        self.memory.append_turn("assistant", answer)
+                        return AgentResponse(answer, "needs_review", evidence, operations,
+                                             warnings, request_usage, models_used)
             warnings.append("Nombre maximal d’étapes atteint.")
-            return AgentResponse("L’analyse n’a pas produit de réponse finale vérifiée.",
+            answer = ("L’analyse a atteint sa limite d’étapes sans résultat final vérifié. "
+                      + (f"Dernière erreur d’exécution : {last_execution_error}." if last_execution_error else ""))
+            return AgentResponse(answer,
                                  "needs_review", evidence, operations, warnings,
                                  request_usage, models_used)
         except ModelGatewayError as exc:

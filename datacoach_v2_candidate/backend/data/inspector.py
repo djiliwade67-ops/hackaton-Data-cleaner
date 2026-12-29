@@ -7,6 +7,7 @@ import io
 import math
 import random
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -31,8 +32,13 @@ def canonicalize_csv(raw: bytes, delimiter_hint: str | None = None):
         raise ValueError("Le CSV est vide ou dépasse 50 Mo.")
     try:
         text = raw.decode("utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise ValueError("Le fichier doit être encodé en UTF-8.") from exc
+    except UnicodeDecodeError:
+        # Les exports francophones sont encore souvent enregistrés en Windows-1252.
+        # Le contenu canonique sera réécrit en UTF-8 après lecture.
+        try:
+            text = raw.decode("cp1252")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Le CSV doit être encodé en UTF-8 ou Windows-1252.") from exc
     if "\x00" in text:
         raise ValueError("Le fichier contient un octet NUL interdit.")
     if delimiter_hint == "\t":
@@ -117,8 +123,16 @@ def quantile(sorted_values: list[float], fraction: float):
 
 
 def semantic_role(name: str, physical_type: str):
-    key = re.sub(r"[^a-z0-9]+", "_", name.casefold()).strip("_")
-    if re.search(r"(^|_)(id|uuid|code|key)($|_)", key):
+    name_with_words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
+    folded = unicodedata.normalize("NFKD", name_with_words.casefold())
+    folded = "".join(char for char in folded if not unicodedata.combining(char))
+    key = re.sub(r"[^a-z0-9]+", "_", folded).strip("_")
+    if (re.search(r"(^|_)(nom|prenom|first_name|last_name|full_name|person_name|email|mail|telephone|tel|phone|adresse|address)($|_)", key)
+            or re.search(r"(^|_)(nom|prenom)_de_l?_?elu($|_)", key)
+            or re.search(r"(date|lieu)_?(de_?)?naissance|birth_?(date|day)", key)
+            or re.search(r"(^|_)(elu|elue|elected|personne)_?(nom|prenom|name)($|_)", key)):
+        return "sensitive"
+    if re.search(r"(^|_)(id|uuid|code|key|url|uri|website|link|lien|dis_no|disaster_no|event_id|serial|sequence|seq)($|_)", key):
         return "identifier"
     if is_date_column(name) or physical_type == "datetime":
         return "time"
@@ -128,7 +142,7 @@ def semantic_role(name: str, physical_type: str):
         return "measure"
     if physical_type in {"integer", "number"}:
         return "numeric_candidate"
-    if re.search(r"category|type|status|region|country|city|segment|group", key):
+    if re.search(r"category|type|status|region|country|city|segment|group|libelle|departement|commune|secteur|fonction|categorie|sexe|ville", key):
         return "category"
     return "candidate"
 

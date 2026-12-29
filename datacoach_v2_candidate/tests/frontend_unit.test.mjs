@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import { parseCsvText, getDatasetType, formatReadingNumber } from "../frontend/workspace/utils/csv_parse.js";
 import {
@@ -11,6 +12,7 @@ import {
   loadActiveThreadId,
 } from "../frontend/workspace/utils/storage_keys.js";
 import { normalizeChartSpec } from "../frontend/visualization/chart_renderer.js";
+import { BrowserExecutionClient } from "../frontend/execution/execution_channel.js";
 import { inferDashboardColumns, createDashboardConfig, buildDashboardCode } from "../frontend/workspace/dashboard_analysis.js";
 import { buildStandaloneReportHtml } from "../frontend/workspace/utils/report_export.js";
 
@@ -50,6 +52,39 @@ test("storage keys strictly isolate project, dataset, and version", () => {
   assert.equal(loadActiveThreadId(refB, fakeStorage), "thread-b");
   saveActiveThreadId(refA, "", fakeStorage);
   assert.equal(loadActiveThreadId(refA, fakeStorage), "");
+});
+
+test("follow-up analyses reuse the CSV within one dataset version", async () => {
+  let downloads = 0;
+  const executions = [];
+  const sent = [];
+  const client = new BrowserExecutionClient({
+    transport: { send: (message) => sent.push(JSON.parse(message)) },
+    runner: { run: async (request) => { executions.push(request); return { status: "succeeded" }; } },
+    sqlRunner: { run: async () => ({ status: "succeeded" }) },
+    getDatasetCsv: async () => { downloads += 1; return "region,value\nNord,12\n"; },
+  });
+  const ref = { project_id: "p1", dataset_id: "d1", version_id: "v1" };
+  await client.runLocalAnalysis({ ref, code: "result = 1" });
+  await client.runLocalAnalysis({ ref, code: "result = 2" });
+  assert.equal(downloads, 1);
+  assert.equal(executions.length, 2);
+  assert.equal(executions[0].csvText, executions[1].csvText);
+
+  const followupCode = "result = 4";
+  const codeSha = createHash("sha256").update(followupCode).digest("hex");
+  await client.onMessage({ data: JSON.stringify({ type: "execution.requested", task: {
+    operation_id: "op-followup",
+    request: { ref, language: "python", code: followupCode, parameters: {}, filters: [] },
+    code_sha256: codeSha,
+  } }) });
+  assert.equal(downloads, 1, "une question de suivi ne doit pas recharger le CSV");
+  assert.equal(executions.length, 3);
+  assert.equal(sent.at(-1).type, "execution.completed");
+
+  const nextVersion = { ...ref, version_id: "v2" };
+  await client.runLocalAnalysis({ ref: nextVersion, code: "result = 3" });
+  assert.equal(downloads, 2, "une nouvelle version doit recharger sa propre source");
 });
 
 test("normalizeChartSpec normalizes aliases and arrays", () => {
@@ -106,8 +141,34 @@ test("dashboard_analysis infers columns and generates executable Python code", (
   assert.equal(config.metricColumn, "montant");
   const code = buildDashboardCode(inspection, config);
   assert.ok(code.includes("kpis.append"));
-  assert.ok(code.includes("charts.append"));
+  assert.ok(code.includes('"graphiques": len(plt.get_fignums())'));
   assert.ok(code.includes("montant"));
+  const temporalCode = buildDashboardCode(inspection, { ...config, chartType: "line", groupColumn: "date" });
+  assert.ok(temporalCode.includes("tail(28)"), "la courbe conserve plusieurs périodes récentes");
+});
+
+test("dashboard treats PassengerId as an identifier and Survived as a category", () => {
+  const inspection = {
+    ref: { row_count: 418 },
+    schema: [
+      { name: "PassengerId", physical_type: "integer" },
+      { name: "Survived", physical_type: "boolean" },
+    ],
+    semantic_map: {
+      PassengerId: { role: "identifier" },
+      Survived: { role: "candidate" },
+    },
+    profile: {
+      PassengerId: { rows: 418, missing: 0, distinct_count: 418 },
+      Survived: { rows: 418, missing: 0, distinct_count: 2 },
+    },
+  };
+  const columns = inferDashboardColumns(inspection);
+  assert.equal(columns.measure, null);
+  assert.deepEqual(columns.groups.map((column) => column.name), ["Survived"]);
+  const config = createDashboardConfig(inspection);
+  assert.equal(config.groupColumn, "Survived");
+  assert.equal(config.metricKey, "count:__rows__");
 });
 
 test("buildStandaloneReportHtml escapes user text and embeds SVG, audit, and SHA-256", () => {

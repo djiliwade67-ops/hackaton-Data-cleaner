@@ -10,7 +10,7 @@ function esc(value) {
 }
 
 export function buildStandaloneReportHtml({
-  title = "Rapport d’analyse DataCoach",
+  title = "Rapport d’analyse Data Cleaner AI",
   projectName = "",
   datasetName = "Dataset actif",
   versionId = "",
@@ -149,7 +149,7 @@ export function buildStandaloneReportHtml({
   <article class="doc">
     <header>
       <div class="meta">
-        <span>DataCoach V2 · Rapport analytique autonome</span>
+        <span>Data Cleaner AI · Rapport analytique autonome</span>
         <span>${esc(exportedAt)}</span>
       </div>
       <h1>${esc(title)}</h1>
@@ -177,7 +177,7 @@ export function buildStandaloneReportHtml({
     ${evidenceHtml}
 
     <footer>
-      <span>Généré localement par DataCoach V2 (hors-ligne, sans dépendance externe)</span>
+      <span>Généré localement par Data Cleaner AI (hors-ligne, sans dépendance externe)</span>
       <span>${esc(datasetName)}</span>
     </footer>
   </article>

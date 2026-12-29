@@ -10,6 +10,14 @@ from backend.data.parsers.json_table import canonicalize_json
 
 
 class ImportEdgeCaseTests(unittest.TestCase):
+    def test_csv_accepts_windows_1252_and_canonicalizes_to_utf8(self):
+        raw = "ville;prix\nDakar;école\n".encode("cp1252")
+        columns, canonical, count = canonicalize_csv(raw)
+        self.assertEqual(columns, ["ville", "prix"])
+        self.assertEqual(count, 1)
+        self.assertIn("école".encode("utf-8"), canonical)
+        self.assertEqual(canonical.decode("utf-8"), "ville,prix\nDakar,école\n")
+
     def workbook_bytes(self, sheets):
         workbook = Workbook()
         first_name, first_rows = sheets[0]
