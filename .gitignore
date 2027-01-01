@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 .venv/
 venv/
 __pycache__/
@@ -7,7 +9,13 @@ __pycache__/
 datacoach_v2/runtime/
 /sauvegarde-230.zip
 
+# Local prototype copy and generated presentation previews
+/datacoach_v2_maquette_test/
+/build/
+**/.local-token
+
 # DataCoach V2 local credentials and runtime databases
 datacoach_v2_candidate/.local-token
 datacoach_v2_candidate/.env
 datacoach_v2_candidate/data/
+datacoach_v2_candidate/tmp/

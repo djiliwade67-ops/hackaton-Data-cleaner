@@ -49,19 +49,39 @@ class ReportDraftTests(unittest.TestCase):
             json={"upstream_cell_id": c1, "downstream_cell_id": c2, "link_kind": "data"},
             headers=self.headers,
         )
+        claim = self.client.post(
+            f"{self.base}/claims",
+            json={"statement": "Le rapport reprend les conclusions enregistrées.",
+                  "source_cell_id": c1, "status": "needs_review"},
+            headers=self.headers,
+        )
+        self.assertEqual(claim.status_code, 200)
 
         res = self.client.get(f"{self.base}/report-draft", headers=self.headers)
         self.assertEqual(res.status_code, 200)
         data = res.json()
         self.assertEqual(data["reproducibility"]["execution_order"], [c1, c2])
         self.assertEqual(len(data["sections"]), 2)
+        self.assertFalse(data["empty"])
+        self.assertEqual(len(data["claims"]), 1)
         self.assertIn("Analyse exploratoire du catalogue.", data["markdown"])
+        self.assertIn("Le rapport reprend les conclusions enregistrées.", data["markdown"])
 
         md_res = self.client.get(f"{self.base}/report-draft", params={"format": "markdown"}, headers=self.headers)
         self.assertEqual(md_res.status_code, 200)
         self.assertIn("text/markdown", md_res.headers["content-type"])
         self.assertIn("## 1. Contexte", md_res.text)
         self.assertIn("## 2. Calcul", md_res.text)
+        self.assertIn("Conclusions vérifiables", md_res.text)
+
+    def test_empty_report_explains_how_to_add_content(self) -> None:
+        response = self.client.get(f"{self.base}/report-draft", headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertTrue(data["empty"])
+        self.assertEqual(data["sections"], [])
+        self.assertEqual(data["claims"], [])
+        self.assertIn("Ajoutez une cellule", data["markdown"])
 
     def test_report_draft_forbidden_for_other_user(self) -> None:
         other = self.client.post("/api/auth/register", json={

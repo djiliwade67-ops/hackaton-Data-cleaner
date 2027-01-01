@@ -3,6 +3,7 @@
 import csv
 import io
 from .ocr import configure_tesseract
+from .ocr_layout import table_from_ocr_data, table_to_csv
 
 MAX_BYTES = 50 * 1024 * 1024
 MAX_LINES = 1_000_000
@@ -66,6 +67,13 @@ def canonicalize_image(raw: bytes) -> tuple[list[str], bytes, int, str]:
         raise ValueError("Image invalide ou illisible.") from exc
     configure_tesseract()
     try:
+        data = pytesseract.image_to_data(
+            prepared, lang="fra+eng", timeout=30, output_type=pytesseract.Output.DICT,
+        )
+        table = table_from_ocr_data(data)
+        if table:
+            columns, canonical, count = table_to_csv(table)
+            return columns, canonical, count, "image_ocr"
         text = pytesseract.image_to_string(prepared, lang="fra+eng", timeout=30)
     except (OSError, RuntimeError, pytesseract.TesseractError) as exc:
         raise ValueError("La lecture de l’image nécessite Tesseract avec les langues française et anglaise.") from exc

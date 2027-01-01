@@ -274,7 +274,8 @@ class DatasetInspector:
                             "minimum": None, "maximum": None, "sum": 0.0,
                             "numeric_count": 0, "numeric_invalid": 0, "integer_only": True,
                             "numeric_sample": [], "numeric_seen": 0, "date_valid": 0,
-                            "date_invalid": 0} for name in headers}
+                            "date_invalid": 0, "category_counts": {},
+                            "category_counts_capped": False} for name in headers}
         sample_rng = random.Random(20261224)
         numeric_sample_limit = 10_000
         row_count = 0
@@ -287,6 +288,17 @@ class DatasetInspector:
                     state["missing"] += 1
                     continue
                 state["present"] += 1
+                if types[name] in {"string", "boolean"} and not state["category_counts_capped"]:
+                    if len(value) > 120:
+                        state["category_counts_capped"] = True
+                        state["category_counts"].clear()
+                    elif value in state["category_counts"]:
+                        state["category_counts"][value] += 1
+                    elif len(state["category_counts"]) < 12:
+                        state["category_counts"][value] = 1
+                    else:
+                        state["category_counts_capped"] = True
+                        state["category_counts"].clear()
                 if len(state["distinct"]) < 2000:
                     state["distinct"].add(value)
                 elif value not in state["distinct"]:
@@ -397,7 +409,8 @@ class DatasetInspector:
                                     "distinct_count_exact": not state["distinct_capped"]}
             if physical_type in {"integer", "number"} and state["numeric_count"]:
                 item.update(min=state["minimum"], max=state["maximum"],
-                            mean=round(state["sum"] / state["numeric_count"], 6))
+                            mean=round(state["sum"] / state["numeric_count"], 6),
+                            numeric_count=state["numeric_count"])
             if name in date_candidates:
                 item["invalid_date_count"] = state["date_invalid"]
             if name in numeric_candidates:
@@ -408,6 +421,13 @@ class DatasetInspector:
                                 outlier_lower=round(bounds["lower"], 6),
                                 outlier_upper=round(bounds["upper"], 6),
                                 outlier_count=state.get("outlier_count", 0))
+            if (physical_type in {"string", "boolean"}
+                    and not state["category_counts_capped"]
+                    and 2 <= len(state["category_counts"]) <= 12):
+                item["value_counts"] = [
+                    {"value": value, "count": count}
+                    for value, count in sorted(state["category_counts"].items(), key=lambda pair: (-pair[1], pair[0].casefold()))
+                ]
             profile[name] = item
             role = semantic_role(name, physical_type)
             semantic_map[name] = {"role": role, "physical_type": physical_type,

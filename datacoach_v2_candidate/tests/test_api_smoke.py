@@ -286,6 +286,30 @@ class ApiSmokeTests(unittest.TestCase):
         self.assertEqual(len(remaining), 1)
         self.assertEqual(remaining[0]["thread_id"], legacy_id)
 
+    def test_global_conversations_are_grouped_with_dataset_context_and_private(self):
+        project_id, ref = self.create_dataset()
+        thread = self.store.create_thread("thread-global", project_id, ref["dataset_id"],
+                                          ref["version_id"], "Analyse des ventes")
+        self.store.append_thread_message("message-global", thread["thread_id"], "user",
+                                         "Compare les ventes par région.")
+
+        response = self.client.get("/api/conversations", headers=self.headers)
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        conversations = response.json()["conversations"]
+        self.assertEqual(len(conversations), 1)
+        self.assertEqual(conversations[0]["thread_id"], "thread-global")
+        self.assertEqual(conversations[0]["project_id"], project_id)
+        self.assertEqual(conversations[0]["project_name"], "Smoke")
+        self.assertEqual(conversations[0]["dataset_name"], "ventes.csv")
+        self.assertEqual(conversations[0]["message_count"], 1)
+        self.assertEqual(conversations[0]["last_message"], "Compare les ventes par région.")
+
+        denied = self.client.get("/api/conversations", headers={"Authorization": f"Bearer {OTHER_TOKEN}"})
+        self.assertEqual(denied.status_code, 200)
+        self.assertEqual(denied.json()["conversations"], [])
+
     def test_viewer_can_read_threads_but_cannot_change_persisted_state(self):
         project_id, ref = self.create_dataset()
         self.store.add_member(project_id, "other-1", "viewer")

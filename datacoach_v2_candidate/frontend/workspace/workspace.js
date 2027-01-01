@@ -1,8 +1,9 @@
-import { WorkspaceApiClient } from "./api_client.js?v=20261228-int2";
-import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20261229-merge1";
+import { WorkspaceApiClient } from "./api_client.js?v=20270103-report-email-v1";
+import { createWorkspaceRuntime } from "./workspace_runtime.js?v=20270103-notebook-fixes-v1";
 import { normalizeChartSpec, renderChart } from "../visualization/chart_renderer.js?v=20261229-merge1";
 import { buildDashboardChartCodes, buildDashboardCode, createDashboardConfig, inferDashboardColumns } from "./dashboard_analysis.js?v=20261229-merge1";
-import { renderMarkdown } from "./utils/markdown.js?v=20261225-st12";
+import { renderMarkdown } from "./utils/markdown.js?v=20270103-notebook-fixes-v1";
+import { buildAutomaticReportInsights } from "./utils/report_insights.js?v=20270105-report-relevance-v2";
 import { parseCsvText, formatReadingNumber, getDatasetType } from "./utils/csv_parse.js?v=20261228-formats1";
 import {
   dashboardRefKey,
@@ -60,12 +61,21 @@ function setTheme(theme, persist = true) {
   const label = $("st-theme-label");
   if (label) label.textContent = next === "dark" ? "Clair" : "Sombre";
   else if ($("theme-button")) $("theme-button").textContent = next === "dark" ? "Clair" : "Sombre";
+  const icon = $("st-theme-icon");
+  if (icon) icon.innerHTML = next === "dark"
+    ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2m10-10h-2M4 12H2m17.07 7.07-1.42-1.42M6.35 6.35 4.93 4.93m14.14 0-1.42 1.42M6.35 17.65l-1.42 1.42"/>'
+    : '<path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>';
   if (persist) try { localStorage.setItem("dc-theme", next); } catch { /* facultatif */ }
   document.dispatchEvent(new CustomEvent("dc:theme", { detail: { theme: next } }));
 }
 try {
   const savedTheme = localStorage.getItem("dc-theme");
-  const initialTheme = savedTheme || (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const themeMigration = localStorage.getItem("dc-theme-migration");
+  const initialTheme = themeMigration === "navy-yellow-v1" ? (savedTheme || "light") : "light";
+  if (themeMigration !== "navy-yellow-v1") {
+    localStorage.setItem("dc-theme", "light");
+    localStorage.setItem("dc-theme-migration", "navy-yellow-v1");
+  }
   setTheme(initialTheme, false);
 } catch { setTheme("light", false); }
 
@@ -73,6 +83,14 @@ function emitDc(name, detail = {}) {
   document.dispatchEvent(new CustomEvent(name, { detail }));
 }
 function emitState() { emitDc("dc:state", { state }); }
+
+function withoutDecorativeEmoji(value) {
+  try {
+    return String(value || "").replace(/\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\uFE0E)?)*\uFE0F?/gu, "");
+  } catch {
+    return String(value || "");
+  }
+}
 
 function showView(view) {
   root.dataset.view = view;
@@ -374,7 +392,7 @@ function addMessage(container, role, content, model = "", extras = {}) {
   }
   const bubble = document.createElement("div"); bubble.className = "v5-message-body";
   const label = document.createElement("strong"); label.className = "v5-message-label";
-  label.textContent = isUser ? uiText("you") : model ? `Data Cleaner AI · ${model}` : "Data Cleaner AI";
+  label.textContent = isUser ? uiText("you") : "Data Cleaner AI";
   const contentBox = document.createElement("div"); contentBox.className = "v5-message-content";
   if (extras.pending) {
     bubble.append(createThinkingWidget(content));
@@ -411,7 +429,7 @@ function addMessage(container, role, content, model = "", extras = {}) {
       bubble.append(details);
     }
     const message = document.createElement("div"); message.className = "v5-message-text";
-    renderMarkdown(message, content);
+    renderMarkdown(message, isUser ? content : withoutDecorativeEmoji(content));
     bubble.append(message);
     if (!isUser && extras.kpis?.length) {
       const kpiStrip = document.createElement("div");
@@ -437,8 +455,8 @@ function addMessage(container, role, content, model = "", extras = {}) {
       openBtn.type = "button";
       openBtn.className = "st-chat-chart-link";
       openBtn.textContent = extras.charts.length > 1
-        ? `📊 Voir les ${extras.charts.length} diagrammes interactifs →`
-        : `📊 Voir le diagramme : ${extras.charts[0].title || "Visualisation"} →`;
+        ? `Voir les ${extras.charts.length} graphiques interactifs`
+        : `Ouvrir le graphique : ${extras.charts[0].title || "Visualisation"}`;
       openBtn.addEventListener("click", () => emitDc("dc:open-visual", { chart: extras.charts[0], messageId: extras.messageId || "", operations: extras.operations || [] }));
       bubble.append(openBtn);
     }
@@ -1339,6 +1357,46 @@ function renderReportContents({ inspection, sourceRows, localOperation, filters,
   }
   if (!chartHost.children.length) { const empty = document.createElement("p"); empty.textContent = "Aucun graphique calculé exploitable pour cette vue."; chartHost.append(empty); }
 
+  const automaticHost = $("report-auto-insights");
+  if (automaticHost) {
+    automaticHost.replaceChildren();
+    const automaticInsights = buildAutomaticReportInsights({ inspection, sourceRows, chartRows });
+    if (automaticInsights.length) {
+      for (const insight of automaticInsights) {
+        const card = document.createElement("article");
+        card.className = `report-auto-insight is-${insight.type}`;
+        const label = document.createElement("span");
+        label.className = "report-auto-kind";
+        label.textContent = ({ quality: "Qualité", distribution: "Mesures", attention: "Vigilance",
+          segments: "Segmentation", comparison: "Comparaison" })[insight.type] || "Analyse";
+        const heading = document.createElement("h3"); heading.textContent = insight.title;
+        const fact = document.createElement("p");
+        fact.className = "report-auto-fact";
+        fact.textContent = insight.fact || insight.text || "";
+        const hypothesisLabel = document.createElement("strong");
+        hypothesisLabel.className = "report-auto-subhead";
+        hypothesisLabel.textContent = "Explication possible · hypothèse";
+        const hypothesis = document.createElement("p");
+        hypothesis.className = "report-auto-hypothesis";
+        hypothesis.textContent = insight.hypothesis || "Aucune explication causale n’a été testée.";
+        const takeawayLabel = document.createElement("strong");
+        takeawayLabel.className = "report-auto-subhead";
+        takeawayLabel.textContent = "À retenir";
+        const takeaway = document.createElement("p");
+        takeaway.className = "report-auto-takeaway";
+        takeaway.textContent = insight.takeaway || "Interpréter ce constat avec les limites de la méthode.";
+        card.dataset.certainty = insight.certainty || "Constat descriptif; aucune causalité établie.";
+        card.append(label, heading, fact, hypothesisLabel, hypothesis, takeawayLabel, takeaway);
+        automaticHost.append(card);
+      }
+    } else {
+      const empty = document.createElement("p");
+      empty.className = "report-auto-empty";
+      empty.textContent = "Le profil chargé ne contient pas encore assez de statistiques pour produire des constats automatiques. Les KPI et graphiques ci-dessus restent disponibles.";
+      automaticHost.append(empty);
+    }
+  }
+
   const schema = Array.isArray(inspection?.schema) ? inspection.schema : [];
   const profile = inspection?.profile || {};
   const missing = Object.values(profile).reduce((sum, item) => sum + (Number(item.missing) || 0), 0);
@@ -2219,6 +2277,7 @@ function renderDashboard(response, inspection) {
       candidate?.spec?.chart_type === row.spec.chart_type
       && candidate.spec.title.trim().toLocaleLowerCase("fr") === row.spec.title.trim().toLocaleLowerCase("fr")) === index)
     .slice(0, 8);
+  state.reportChartSpecs = chartRows.map(({ spec }) => spec).filter((spec) => spec && typeof spec === "object");
   let renderedChartCount = 0;
   let chartFailure = "";
   for (const { operation, spec } of chartRows) {
@@ -2310,8 +2369,8 @@ function renderDashboard(response, inspection) {
   }
 }
 
-async function ensureProject() {
-  if ($("project-select").value) return $("project-select").value;
+async function ensureProject({ forceNew = false } = {}) {
+  if (!forceNew && $("project-select").value) return $("project-select").value;
   const name = (state.file?.name || "Mon premier projet").replace(/\.(csv|tsv|xlsx|xls|json|jsonl|ndjson|parquet|sqlite|sqlite3|db|pdf|txt|png|jpg|jpeg|webp)$/i, "").slice(0, 120) || "Mon premier projet";
   const result = await state.api.createProject(name);
   await refreshProjects(result.project_id);
@@ -2359,7 +2418,7 @@ async function updateDashboardView(config) {
     text("quality-state", "Vue inchangée"); error(failure.message || "Impossible de recalculer cette vue.");
   } finally { state.busy = false; panel.inert = false; panel.removeAttribute("aria-busy"); }
 }
-async function runAnalysis(question, file = null) {
+async function runAnalysis(question, file = null, options = {}) {
   if (state.busy) return;
   const contextEpoch = state.contextEpoch;
   const contextIsCurrent = () => contextEpoch === state.contextEpoch;
@@ -2382,13 +2441,23 @@ async function runAnalysis(question, file = null) {
   try {
     if (file) {
       if (file.size > 50 * 1024 * 1024) throw new Error("Le fichier dépasse la limite de 50 Mo.");
-      const projectId = await ensureProject();
+      const projectId = await ensureProject({ forceNew: options.createProject === true });
       const result = await state.api.uploadDataset(projectId, file,
         { sheetName: state.sheetName, headerRow: state.headerRow });
       if (!contextIsCurrent()) return;
       await refreshDatasets(`${result.ref.dataset_id}:${result.ref.version_id}`);
       if (!contextIsCurrent()) return;
       state.ref = result.ref;
+      // Un nouvel import démarre une conversation propre, même s’il est ajouté
+      // au projet actif. L’historique précédent appartient à l’ancien dataset.
+      state.history = [{ role: "user", content: ask }];
+      state.threadId = null;
+      state.threads = [];
+      state.response = null;
+      state.lastRef = "";
+      state.pendingSteps = [];
+      state.runtime?.close();
+      state.runtime = null;
       state.dashboardConfig = null;
       // Le fichier vient d’être enregistré par le serveur. Le conserver dans state.file
       // provoquerait une seconde importation si le formulaire d’accueil était réutilisé.
@@ -2547,9 +2616,13 @@ async function runAnalysis(question, file = null) {
       operations: (response.operations || []).filter((op) => !op.local_dashboard) });
     syncThreads(); renderDashboard(response, state.inspection);
     if (!isFollowup) showView("dashboard");
+    if (!isFollowup && response.status === "succeeded") {
+      void window.__dcAutoSendFullReport?.();
+    }
   } catch (failure) {
     if (!contextIsCurrent()) return;
     stopThinking();
+    if (root.dataset.auth !== "in") return;
     state.history.push({ role: "assistant", content: `L’analyse n’a pas abouti : ${failure.message || "erreur inconnue"}` });
     syncThreads(); error(failure.message || "Une erreur est survenue pendant l’analyse.");
     if (!isFollowup) showView("chat");
@@ -2868,6 +2941,12 @@ function showCodeEvidence(operationId = state.response?.operations?.at(-1)?.oper
   (codeBlock || proof || $("dashboard-evidence")).scrollIntoView({ behavior: "smooth", block: "center" });
 }
 $("retry-session").addEventListener("click", connectLocalSession);
+window.addEventListener("dc:auth-required", (event) => {
+  if (root.dataset.auth !== "in") return;
+  state.api = null;
+  state.token = "";
+  showAuthCard(event.detail?.message || "La session a expiré. Reconnecte-toi pour reprendre l’analyse.");
+});
 $("indicator-dialog").addEventListener("click", (event) => { if (event.target === $("indicator-dialog")) $("indicator-dialog").close(); });
 $("chart-dialog").addEventListener("click", (event) => { if (event.target === $("chart-dialog")) $("chart-dialog").close(); });
 $("close-indicator").addEventListener("click", () => $("indicator-dialog").close());
@@ -3208,8 +3287,59 @@ async function switchThread(threadId) {
     if (!isCurrent()) return;
     syncThreads();
     emitState();
+    return true;
   } catch (failure) {
     if (isCurrent()) error(failure.message || "Impossible d’ouvrir cette conversation.");
+    return false;
+  }
+}
+
+async function openConversation(ref, threadId) {
+  if (!state.api || !ref?.project_id || !ref?.dataset_id || !ref?.version_id || !threadId) {
+    error("Cette discussion ne contient pas de contexte complet.");
+    return false;
+  }
+  resetSourceView({ keepView: true });
+  try {
+    await refreshProjects(ref.project_id);
+    const dataset = state.datasets.find((row) => row.dataset_id === ref.dataset_id && row.version_id === ref.version_id);
+    if (!dataset) throw new Error("Le dataset de cette discussion n’est plus disponible dans ce projet.");
+    const datasetSelect = $("dataset-select");
+    const value = `${ref.dataset_id}:${ref.version_id}`;
+    if (![...datasetSelect.options].some((option) => option.value === value)) {
+      datasetSelect.add(new Option(`${dataset.name} · v${ref.version_id.slice(0, 8)} · historique`, value));
+    }
+    datasetSelect.value = value;
+    state.ref = { project_id: ref.project_id, dataset_id: ref.dataset_id, version_id: ref.version_id };
+    state.inspection = await state.api.inspectDataset(state.ref);
+    state.dashboardConfig = { ...createDashboardConfig(state.inspection), refKey: dashboardRefKey(state.ref) };
+    state.threads = await state.api.listThreads(state.ref);
+    state.threadId = threadId;
+    try { localStorage.setItem(activeDatasetKey(ref.project_id), value); } catch { /* stockage facultatif */ }
+    saveActiveThreadId(state.ref, threadId);
+    const opened = await switchThread(threadId);
+    if (!opened) return false;
+    showView("chat");
+    return true;
+  } catch (failure) {
+    error(failure.message || "Impossible d’ouvrir cette discussion.");
+    return false;
+  }
+}
+
+async function renameActiveThread() {
+  if (!state.api || !state.ref || !state.threadId) return;
+  const active = (state.threads || []).find((thread) => thread.thread_id === state.threadId);
+  if (!active) return;
+  const title = window.prompt("Nom de la discussion", active.title || "");
+  if (title == null || !title.trim()) return;
+  try {
+    await state.api.renameThread(state.ref, state.threadId, title.trim());
+    state.threads = await state.api.listThreads(state.ref);
+    syncThreads();
+    emitState();
+  } catch (failure) {
+    error(failure.message || "Impossible de renommer cette discussion.");
   }
 }
 
@@ -3244,39 +3374,60 @@ async function createNewThread() {
   }
 }
 
-async function deleteActiveThread() {
-  if (!state.api || !state.ref || !state.threadId) return;
-  const active = (state.threads || []).find((t) => t.thread_id === state.threadId);
-  if (!window.confirm(`Supprimer la conversation « ${active?.title || "active"} » ?`)) return;
-  const ref = state.ref;
-  const refKey = dashboardRefKey(ref);
-  const threadId = state.threadId;
-  const contextEpoch = state.contextEpoch;
-  const transitionId = ++threadTransitionId;
-  const isCurrent = () => contextEpoch === state.contextEpoch
-    && refKey === dashboardRefKey(state.ref) && transitionId === threadTransitionId;
+function confirmThreadDeletion(title) {
+  const dialog = $("thread-delete-dialog");
+  if (!dialog || dialog.open) return Promise.resolve(false);
+  const titleNode = $("thread-delete-title");
+  if (titleNode) titleNode.textContent = `Supprimer « ${title || "cette discussion"} » ?`;
+  dialog.returnValue = "cancel";
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "delete"), { once: true });
+    dialog.showModal();
+  });
+}
+
+async function deleteThreadByRef(ref, threadId, title = "") {
+  if (!state.api || !ref?.project_id || !ref?.dataset_id || !ref?.version_id || !threadId) return false;
+  const currentRefKey = dashboardRefKey(ref);
+  const knownThread = (state.threads || []).find((thread) => thread.thread_id === threadId);
+  if (!await confirmThreadDeletion(title || knownThread?.title || "cette discussion")) return false;
+
   try {
     await state.api.deleteThread(ref, threadId);
-    if (!isCurrent()) return;
-    const remaining = await state.api.listThreads(ref);
-    if (!isCurrent()) return;
-    state.threads = remaining;
-    if (remaining.length) {
-      await switchThread(remaining[0].thread_id);
+    if (state.ref && dashboardRefKey(state.ref) === currentRefKey) {
+      let remaining = (state.threads || []).filter((thread) => thread.thread_id !== threadId);
+      try { remaining = await state.api.listThreads(ref); } catch { /* le fil supprimé est déjà retiré localement */ }
+      state.threads = remaining;
+      if (state.threadId === threadId) {
+        if (remaining.length) {
+          await switchThread(remaining[0].thread_id);
+        } else {
+          state.threadId = null;
+          saveActiveThreadId(ref, "");
+          state.history = [];
+          state.pending = "";
+          state.response = null;
+          state.lastRef = "";
+          syncThreads();
+          emitDc("dc:thread-reset", { threadId: null });
+          emitState();
+        }
+      } else {
+        emitState();
+      }
     } else {
-      state.threadId = null;
-      saveActiveThreadId(ref, "");
-      state.history = [];
-      state.pending = "";
-      state.response = null;
-      state.lastRef = "";
-      syncThreads();
-      emitDc("dc:thread-reset", { threadId: null });
       emitState();
     }
+    return true;
   } catch (failure) {
-    if (isCurrent()) error(failure.message || "Impossible de supprimer la conversation.");
+    error(failure.message || "Impossible de supprimer la conversation.");
+    return false;
   }
+}
+
+async function deleteActiveThread() {
+  if (!state.ref || !state.threadId) return false;
+  return deleteThreadByRef(state.ref, state.threadId);
 }
 
 window.__dcWorkspace = {
@@ -3286,6 +3437,13 @@ window.__dcWorkspace = {
     if (!state.ref) throw new Error("Aucun dataset actif.");
     await ensureDashboardRuntime();
     return state.runtime.execution.runLocalAnalysis({
+      ref: state.ref, code, parameters, filters, timeoutMs,
+    });
+  },
+  runLocalSql: async (code, { parameters = {}, filters = [], timeoutMs = 60_000 } = {}) => {
+    if (!state.ref) throw new Error("Aucun dataset actif.");
+    await ensureDashboardRuntime();
+    return state.runtime.execution.runLocalSql({
       ref: state.ref, code, parameters, filters, timeoutMs,
     });
   },
@@ -3317,8 +3475,11 @@ window.__dcWorkspace = {
     emitState();
   },
   switchThread: (threadId) => switchThread(threadId),
+  openConversation: (ref, threadId) => openConversation(ref, threadId),
   createNewThread: () => createNewThread(),
+  renameActiveThread: () => renameActiveThread(),
   deleteActiveThread: () => deleteActiveThread(),
+  deleteThreadByRef: (ref, threadId, title) => deleteThreadByRef(ref, threadId, title),
   prepareDataset: (kind) => prepareSelectedDataset(kind),
   refreshProjects: async (selected = "") => { await refreshProjects(selected); emitState(); },
   refreshDatasets: async (preferred = "") => { await refreshDatasets(preferred); emitState(); },

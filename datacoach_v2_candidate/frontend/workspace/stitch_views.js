@@ -3,7 +3,7 @@
  * Relie les 11 écrans du design Stitch au backend réel via workspace.js / api_client.js.
  * Aucune donnée fictive : tout provient de SQLite, du profilage et des exécutions locales.
  */
-import { buildStandaloneReportHtml } from "./utils/report_export.js?v=20261228-sec1";
+import { buildStandaloneReportHtml } from "./utils/report_export.js?v=20270104-structured-report-v1";
 import { safeMatplotlibSvg } from "../visualization/chart_renderer.js?v=20261228-sec1";
 
 const $ = (id) => document.getElementById(id);
@@ -21,8 +21,7 @@ const DIST_PALETTE = [
   "var(--primary)",
   "var(--coral)",
 ];
-const PROJECT_VIZ_COLORS = ["var(--cyan)", "var(--lime)", "var(--primary)", "var(--solar)", "var(--muted)", "var(--coral)"];
-const VIEWS = ["projets", "import", "workspace", "explorer", "quality", "semantic", "agent", "notebook", "detail", "report", "history", "settings"];
+const VIEWS = ["projets", "discussions", "import", "workspace", "explorer", "quality", "semantic", "agent", "notebook", "detail", "report", "history", "settings"];
 
 let activeNav = "projets";
 let selectedExplorerCol = "";
@@ -41,6 +40,8 @@ let agentProofTypeOverride = "auto";
 let lastRenderedProofSvg = null;
 let lastRenderedProofTitle = "diagramme";
 let pendingDuplicateDataset = null;
+let conversationIndex = [];
+let conversationIndexRequest = 0;
 
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (ch) => (
@@ -75,6 +76,20 @@ function fmtDate(raw) {
   const parsed = new Date(String(raw).includes("T") ? raw : String(raw).replace(" ", "T") + "Z");
   if (Number.isNaN(parsed.getTime())) return String(raw);
   return parsed.toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function conversationPreview(value, limit = 160) {
+  const clean = String(value || "")
+    .replace(/```[\s\S]*?```/g, " bloc de code ")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s*/gm, "")
+    .replace(/^\s*(?:[-*+]\s+|\d+[.)]\s+)/gm, "")
+    .replace(/(?:\*\*|__|~~|`)/g, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\s*\n\s*/g, " ")
+    .trim();
+  const chars = Array.from(clean);
+  return chars.length > limit ? `${chars.slice(0, limit).join("").trimEnd()}…` : clean;
 }
 
 function shortRef(ref) {
@@ -134,6 +149,8 @@ function setNav(nav, { persist = true } = {}) {
   updateSidebarStatus(state);
 
   if (nav === "projets") void renderProjectsView(state);
+  else if (nav === "discussions") void renderDiscussionsView(state);
+  else if (nav === "import") syncImportDestination();
   else if (nav === "workspace") renderWorkspaceView(state);
   else if (nav === "explorer") {
     void ws()?.loadDatasetExplorer().then(() => enhanceExplorerTable());
@@ -260,16 +277,12 @@ function renderRealChartPreview(host, chartRow, fallbackNode = null) {
   return false;
 }
 
-function buildDecorativeProjectBars(project, datasets, idx) {
-  const wrap = el("div", { class: "st-project-card-viz", "aria-hidden": "true" });
-  const latest = datasets?.[0];
-  const seed = (project.project_id?.charCodeAt(0) || 1) + (project.name?.length || 1);
-  for (let i = 0; i < 6; i++) {
-    const h = latest ? 16 + ((seed * (i + 3) + (datasets?.length || 0) * 11) % 36) : 10;
-    const color = latest ? PROJECT_VIZ_COLORS[(idx + i) % PROJECT_VIZ_COLORS.length] : "var(--line)";
-    wrap.append(el("span", { style: `height:${h}px;background:${color}` }));
-  }
-  return wrap;
+function buildProjectChartPlaceholder(hasDataset) {
+  return el("div", { class: "st-project-card-viz is-empty" }, [
+    el("span", { class: "st-project-viz-empty", text: hasDataset
+      ? "Aucun graphique enregistré pour ce projet"
+      : "Importez des données pour commencer" }),
+  ]);
 }
 
 /* ---------- 01 · Projets ---------- */
@@ -313,6 +326,12 @@ async function renderProjectsView(state) {
 
   // Fetch dataset list AND real saved session charts per project in parallel
   const chartByProject = new Map();
+  let conversations = [];
+  try { conversations = await state.api.listConversations(); } catch { /* les projets restent accessibles */ }
+  const conversationsByProject = new Map();
+  for (const conversation of conversations) {
+    conversationsByProject.set(conversation.project_id, (conversationsByProject.get(conversation.project_id) || 0) + 1);
+  }
   await Promise.all(projects.map(async (project) => {
     try {
       const ds = await state.api.listDatasets(project.project_id);
@@ -333,6 +352,18 @@ async function renderProjectsView(state) {
     } catch { /* ignore individual read errors */ }
   }));
 
+  const datasetTotal = projects.reduce((total, project) => {
+    const datasets = cachedDatasetsByProject.get(project.project_id) || [];
+    return total + new Set(datasets.map((dataset) => dataset.dataset_id)).size;
+  }, 0);
+  const projectStat = $("st-stat-projects");
+  const datasetStat = $("st-stat-datasets");
+  const conversationStat = $("st-stat-conversations");
+  if (projectStat) projectStat.textContent = String(projects.length);
+  if (datasetStat) datasetStat.textContent = String(datasetTotal);
+  if (conversationStat) conversationStat.textContent = String(conversations.length);
+  renderHomeRecentConversations(conversations);
+
   if (!grid) return;
   grid.replaceChildren();
   if (!projects.length) {
@@ -347,13 +378,14 @@ async function renderProjectsView(state) {
     const datasets = cachedDatasetsByProject.get(project.project_id) || [];
     const latest = datasets[0];
     const isCurrent = activeProject?.project_id === project.project_id;
-    const badgeText = latest ? `${datasets.length} ver.` : "Vide";
+    const datasetCount = new Set(datasets.map((dataset) => dataset.dataset_id)).size;
+    const badgeText = latest ? `${datasetCount} dataset${datasetCount > 1 ? "s" : ""}` : "Vide";
     const badgeClass = latest ? (idx % 3 === 0 ? "st-badge-lime" : idx % 3 === 1 ? "st-badge-solar" : "st-badge-cyan") : "st-badge-neutral";
 
     const realChart = chartByProject.get(project.project_id) || null;
     const vizBox = realChart
       ? el("div", { class: "st-project-card-viz", "aria-label": realChart.spec.title || "Aperçu graphique" })
-      : buildDecorativeProjectBars(project, datasets, idx);
+      : buildProjectChartPlaceholder(Boolean(latest));
     if (realChart) renderRealChartPreview(vizBox, realChart);
 
     const card = el("article", {
@@ -380,7 +412,7 @@ async function renderProjectsView(state) {
       el("p", {
         class: "st-project-card-desc",
         text: latest
-          ? `${realChart?.spec?.title ? `${realChart.spec.title} · ` : ""}${latest.version_kind === "prepared" ? "Version nettoyée" : "Source originale"} · rôle ${project.role}.`
+          ? `${realChart?.spec?.title ? `${realChart.spec.title} · ` : ""}${datasetCount} dataset${datasetCount > 1 ? "s" : ""} · ${conversationsByProject.get(project.project_id) || 0} discussion(s) · rôle ${project.role}.`
           : "Cliquez pour importer un premier fichier dans cet espace.",
       }),
       el("div", { class: "st-project-card-foot" }, [
@@ -390,6 +422,153 @@ async function renderProjectsView(state) {
     ]);
     grid.append(card);
   }
+}
+
+function renderHomeRecentConversations(conversations) {
+  const host = $("st-home-recent-conversations");
+  if (!host) return;
+  host.replaceChildren();
+  if (!conversations.length) {
+    host.append(el("div", { class: "dc-overview-activity-empty" }, [
+      el("span", { class: "dc-overview-activity-empty-icon", text: "◷" }),
+      el("strong", { text: "Pas encore de discussion" }),
+      el("p", { text: "Importez un dataset puis posez une question à l’agent. Chaque échange sera classé dans son projet." }),
+      el("button", { type: "button", class: "st-btn st-btn-secondary st-btn-sm", text: "Ajouter des données →", onclick: () => setNav("import") }),
+    ]));
+    return;
+  }
+  for (const thread of conversations.slice(0, 5)) {
+    host.append(el("button", {
+      type: "button",
+      class: "dc-overview-activity-item",
+      "aria-label": `Ouvrir ${thread.title || "la discussion"} dans ${thread.project_name || "le projet"}`,
+      onclick: () => void ws()?.openConversation({
+        project_id: thread.project_id,
+        dataset_id: thread.dataset_id,
+        version_id: thread.version_id,
+      }, thread.thread_id),
+    }, [
+      el("span", { class: "dc-overview-activity-icon", text: "↗" }),
+      el("span", { class: "dc-overview-activity-copy" }, [
+        el("strong", { text: thread.title || "Nouvelle discussion" }),
+        el("small", { text: `${thread.dataset_name || "Dataset"} · ${thread.project_name || "Projet"}` }),
+      el("span", { text: conversationPreview(thread.last_message) || "Aucun message pour l’instant." }),
+      ]),
+      el("span", { class: "dc-overview-activity-time", text: fmtDate(thread.updated_at) }),
+    ]));
+  }
+}
+
+function renderConversationRows() {
+  const host = $("st-discussions-list");
+  if (!host) return;
+  const query = $("st-discussions-search")?.value?.trim().toLocaleLowerCase("fr") || "";
+  const filtered = conversationIndex.filter((thread) => [thread.title, thread.project_name,
+    thread.dataset_name, thread.last_message].some((value) => String(value || "").toLocaleLowerCase("fr").includes(query)));
+  const count = $("st-discussions-count");
+  if (count) count.textContent = `${filtered.length} discussion${filtered.length === 1 ? "" : "s"}`;
+  host.replaceChildren();
+  if (!filtered.length) {
+    const isEmpty = !conversationIndex.length;
+    host.append(el("div", { class: "st-card st-discussions-empty" }, [
+      el("strong", { text: isEmpty ? "Aucune discussion enregistrée" : "Aucun résultat" }),
+      el("p", { text: isEmpty
+        ? "Chaque fil sera classé sous le projet et le dataset qui ont servi à l’analyse. Ouvre un dataset puis démarre une discussion avec l’agent."
+        : "Essaie un autre titre, un autre projet ou un autre dataset." }),
+      isEmpty ? el("button", { type: "button", class: "st-btn st-btn-primary st-btn-sm", text: "Choisir un dataset", onclick: () => setNav("projets") }) : null,
+    ]));
+    return;
+  }
+
+  const projects = new Map();
+  for (const thread of filtered) {
+    if (!projects.has(thread.project_id)) projects.set(thread.project_id, { name: thread.project_name, datasets: new Map() });
+    const project = projects.get(thread.project_id);
+    const key = `${thread.dataset_id}:${thread.version_id}`;
+    if (!project.datasets.has(key)) project.datasets.set(key, { name: thread.dataset_name, version_id: thread.version_id, threads: [] });
+    project.datasets.get(key).threads.push(thread);
+  }
+  for (const [projectId, project] of projects) {
+    const groups = [];
+    for (const [key, dataset] of project.datasets) {
+      groups.push(el("section", { class: "st-discussions-dataset" }, [
+        el("h3", { text: `${dataset.name} · v${shortVersion(dataset.version_id)}` }),
+        ...dataset.threads.map((thread) => el("div", { class: "st-discussion-entry" }, [
+          el("button", {
+            type: "button",
+            class: "st-discussion-row",
+            onclick: () => void ws()?.openConversation({
+              project_id: projectId,
+              dataset_id: thread.dataset_id,
+              version_id: thread.version_id,
+            }, thread.thread_id),
+          }, [
+            el("span", { class: "st-discussion-row-main" }, [
+              el("strong", { text: thread.title || "Nouvelle conversation" }),
+              el("span", { class: "st-discussion-preview", text: conversationPreview(thread.last_message) || "Aucun message pour l’instant." }),
+            ]),
+            el("span", { class: "st-discussion-meta" }, [
+              el("span", { text: `${thread.message_count || 0} message${thread.message_count === 1 ? "" : "s"}` }),
+              el("span", { text: fmtDate(thread.updated_at) }),
+              el("span", { class: "st-discussion-open", text: "Ouvrir →" }),
+            ]),
+          ]),
+          el("button", {
+            type: "button",
+            class: "st-discussion-delete",
+            "aria-label": `Supprimer la discussion ${thread.title || "sans titre"}`,
+            text: "Supprimer",
+            onclick: (event) => {
+              event.stopPropagation();
+              void ws()?.deleteThreadByRef({
+                project_id: projectId,
+                dataset_id: thread.dataset_id,
+                version_id: thread.version_id,
+              }, thread.thread_id, thread.title || "cette discussion");
+            },
+          }),
+        ])),
+      ]));
+    }
+    host.append(el("article", { class: "st-discussions-project" }, [
+      el("h2", { text: project.name || "Projet sans nom" }),
+      ...groups,
+    ]));
+  }
+}
+
+async function renderDiscussionsView(state) {
+  const host = $("st-discussions-list");
+  if (!host || !state?.api) return;
+  const requestId = ++conversationIndexRequest;
+  host.replaceChildren(el("div", { class: "st-card st-discussions-empty", text: "Chargement des discussions…" }));
+  try {
+    conversationIndex = await state.api.listConversations();
+    if (requestId === conversationIndexRequest && activeNav === "discussions") renderConversationRows();
+  } catch (failure) {
+    if (requestId !== conversationIndexRequest) return;
+    host.replaceChildren(el("div", { class: "st-card st-discussions-empty" }, [
+      el("strong", { text: "Impossible de charger les discussions" }),
+      el("p", { text: failure?.message || "Vérifie la connexion à l’API puis actualise la page." }),
+    ]));
+  }
+}
+
+function syncImportDestination() {
+  const select = $("st-import-project-mode");
+  const hint = $("st-import-project-hint");
+  if (!select) return;
+  const state = ws()?.getState();
+  const project = state?.projects?.find((item) => item.project_id === $("project-select")?.value);
+  const activeOption = select.querySelector('option[value="active"]');
+  if (activeOption) {
+    activeOption.disabled = !project;
+    activeOption.textContent = project ? `Ajouter au projet actif : ${project.name}` : "Ajouter au projet actif (aucun projet sélectionné)";
+  }
+  if (!project && select.value === "active") select.value = "new";
+  if (hint) hint.textContent = select.value === "active"
+    ? "Le fichier rejoindra le projet affiché dans la barre supérieure."
+    : "Par défaut, ce fichier démarre son propre espace. Choisis le projet actif seulement si les datasets font partie du même travail.";
 }
 
 /* ---------- 02 · Import ---------- */
@@ -422,7 +601,9 @@ async function updateImportPreview(file) {
 
   // Check SHA-256 duplicate against active project (non-blocking)
   const st = ws()?.getState();
-  const projectId = $("project-select")?.value || st?.ref?.project_id;
+  const projectId = $("st-import-project-mode")?.value === "active"
+    ? ($("project-select")?.value || st?.ref?.project_id)
+    : "";
   if (st?.api && projectId && window.crypto?.subtle) {
     try {
       const hashBuf = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
@@ -1109,6 +1290,7 @@ let lastAgentRefKey = "";
 function renderThreadControls(state) {
   const select = $("st-thread-select");
   const delBtn = $("st-thread-del-btn");
+  const renameBtn = $("st-thread-rename-btn");
   const newBtn = $("st-thread-new-btn");
   if (!select) return;
   const threads = Array.isArray(state?.threads) ? state.threads : [];
@@ -1126,6 +1308,7 @@ function renderThreadControls(state) {
     if (activeId) select.value = activeId;
   }
   if (delBtn) delBtn.hidden = !activeId || !threads.length;
+  if (renameBtn) renameBtn.hidden = !activeId || !threads.length;
   if (newBtn) newBtn.disabled = !state?.ref;
 }
 
@@ -1272,6 +1455,17 @@ let codeCellRunning = false;
 function findBestCodeOp(state, preferredOp = null) {
   if (preferredOp?.code) return preferredOp;
   const ops = (state?.response?.operations || []).filter((o) => o && typeof o === "object");
+  const profile = state?.inspection?.profile || {};
+  const profileColumnsDetailed = (Array.isArray(state?.inspection?.schema) ? state.inspection.schema : [])
+    .slice(0, 30).map((column) => {
+      const stats = profile[column.name] || {};
+      return {
+        name: String(column.name || "Variable"),
+        physical_type: String(column.physical_type || column.type || "inconnu"),
+        missing: Number(stats.missing || stats.missing_count || 0),
+        distinct_count: Number(stats.distinct_count ?? stats.distinct ?? 0),
+      };
+    });
   const agentOps = ops.filter((o) => !o.local_dashboard);
   const fromAgent = [...agentOps].reverse().find((o) => o.code);
   if (fromAgent) return fromAgent;
@@ -1955,6 +2149,10 @@ document.addEventListener("dc:dashboard", () => {
   if (activeNav === "semantic") renderSemanticTable(state);
   if (activeNav === "history") renderHistoryView(state);
 });
+document.addEventListener("dc:state", () => {
+  if (activeNav === "discussions") void renderDiscussionsView(ws()?.getState());
+  if (activeNav === "import") syncImportDestination();
+});
 
 /* ---------- Click bindings ---------- */
 document.querySelectorAll(".st-nav-item[data-nav]").forEach((btn) => {
@@ -2001,6 +2199,12 @@ $("st-import-open-existing")?.addEventListener("click", () => {
   }
   setNav("workspace");
 });
+$("st-discussions-search")?.addEventListener("input", () => renderConversationRows());
+$("st-import-project-mode")?.addEventListener("change", () => {
+  syncImportDestination();
+  const file = ws()?.getState()?.file;
+  if (file) void updateImportPreview(file);
+});
 $("st-import-dismiss-dup")?.addEventListener("click", () => {
   pendingDuplicateDataset = null;
   if ($("st-import-duplicate-banner")) $("st-import-duplicate-banner").hidden = true;
@@ -2012,7 +2216,8 @@ $("st-import-launch-btn")?.addEventListener("click", () => {
   if (!state?.file) { ws()?.error("Sélectionnez un fichier avant de lancer l’analyse."); return; }
   const goal = $("st-import-goal")?.value?.trim() || "";
   if ($("st-import-goal")) $("st-import-goal").value = "";
-  void ws()?.runAnalysis(goal, state.file);
+  const projectDestination = $("st-import-project-mode")?.value || "new";
+  void ws()?.runAnalysis(goal, state.file, { createProject: projectDestination !== "active" });
 });
 
 // Dropzone drag/drop styling
@@ -2144,6 +2349,7 @@ $("st-thread-select")?.addEventListener("change", () => {
   void ws()?.switchThread(tid);
 });
 $("st-thread-new-btn")?.addEventListener("click", () => void ws()?.createNewThread());
+$("st-thread-rename-btn")?.addEventListener("click", () => void ws()?.renameActiveThread());
 $("st-thread-del-btn")?.addEventListener("click", () => void ws()?.deleteActiveThread());
 
 document.addEventListener("dc:open-visual", ({ detail: { chart, messageId, operations } }) => {
@@ -2643,7 +2849,7 @@ $("st-agent-code-copy")?.addEventListener("click", async () => {
   setTimeout(() => { btn.textContent = "Copier"; }, 1600);
 });
 
-$("st-export-html-report")?.addEventListener("click", () => {
+function buildFullReportData() {
   const state = ws()?.getState();
   const project = getActiveProject(state);
   const ds = getActiveDataset(state);
@@ -2663,9 +2869,18 @@ $("st-export-html-report")?.addEventListener("click", () => {
   const profileColumns = [...document.querySelectorAll("#report-profile-columns li")]
     .map((li) => li.textContent?.trim() || "")
     .filter(Boolean);
+  const automaticInsights = [...document.querySelectorAll("#report-auto-insights .report-auto-insight")].map((node) => ({
+    kind: node.querySelector(".report-auto-kind")?.textContent?.trim() || "Analyse automatique",
+    title: node.querySelector("h3")?.textContent?.trim() || "",
+    text: node.querySelector(".report-auto-fact")?.textContent?.trim() || "",
+    fact: node.querySelector(".report-auto-fact")?.textContent?.trim() || "",
+    hypothesis: node.querySelector(".report-auto-hypothesis")?.textContent?.trim() || "",
+    takeaway: node.querySelector(".report-auto-takeaway")?.textContent?.trim() || "",
+    certainty: node.dataset.certainty || "Constat descriptif; aucune causalité établie.",
+  }));
   const ops = (state?.response?.operations || []).filter((o) => o && typeof o === "object");
 
-  const html = buildStandaloneReportHtml({
+  return {
     title: $("report-title")?.textContent?.trim() || "Rapport d’analyse",
     projectName: project?.name || "",
     datasetName: ds?.name || $("report-file")?.textContent?.trim() || "Dataset actif",
@@ -2673,14 +2888,38 @@ $("st-export-html-report")?.addEventListener("click", () => {
     sha256: ds?.sha256 || "",
     scope: $("report-scope")?.textContent?.trim() || "",
     kpis,
+    automaticInsights,
     chartSvgs,
     summaryText: $("report-summary")?.textContent?.trim() || "",
     warnings,
     cleaningOperations: Array.isArray(ds?.operations) ? ds.operations : [],
     profileSummary: $("report-profile-summary")?.textContent?.trim() || "",
     profileColumns,
+    profileColumnsDetailed,
     evidenceOperations: ops,
-  });
+    charts: (Array.isArray(state?.reportChartSpecs) ? state.reportChartSpecs : []).map((spec) => ({
+      title: String(spec.title || "Graphique"),
+      chart_type: String(spec.chart_type || "bar"),
+      x_label: String(spec.x_label || ""),
+      y_label: String(spec.y_label || ""),
+      points: (Array.isArray(spec.points) ? spec.points : []).slice(0, 24).map((point) => ({
+        x: point?.x ?? point?.label ?? "Groupe",
+        y: point?.y ?? point?.value ?? null,
+      })),
+    })),
+  };
+}
+
+function buildFullReportHtml() {
+  return buildStandaloneReportHtml(buildFullReportData());
+}
+
+window.__dcBuildFullReportHtml = buildFullReportHtml;
+
+$("st-export-html-report")?.addEventListener("click", () => {
+  const state = ws()?.getState();
+  const ds = getActiveDataset(state);
+  const html = buildFullReportHtml();
 
   const safeBase = (ds?.name || "rapport-datacoach").replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "-");
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
@@ -2693,6 +2932,92 @@ $("st-export-html-report")?.addEventListener("click", () => {
   link.remove();
   URL.revokeObjectURL(url);
 });
+
+const reportRecipientKey = "dc-report-email-recipient";
+const reportAutoSendKey = "dc-report-email-auto-send";
+const reportRecipientInput = $("report-email-recipient");
+const reportAutoSendInput = $("report-email-auto");
+const reportEmailStatus = $("report-email-status");
+const reportEmailSendButton = $("report-email-send");
+try {
+  if (reportRecipientInput) reportRecipientInput.value = localStorage.getItem(reportRecipientKey) || "";
+  if (reportAutoSendInput) reportAutoSendInput.checked = localStorage.getItem(reportAutoSendKey) === "true";
+} catch { /* Préférences de navigateur facultatives. */ }
+
+reportRecipientInput?.addEventListener("input", () => {
+  try { localStorage.setItem(reportRecipientKey, reportRecipientInput.value.trim()); } catch {}
+});
+reportAutoSendInput?.addEventListener("change", () => {
+  try { localStorage.setItem(reportAutoSendKey, String(reportAutoSendInput.checked)); } catch {}
+  if (reportEmailStatus) reportEmailStatus.textContent = reportAutoSendInput.checked
+    ? "L’envoi automatique est activé pour les prochaines analyses initiales."
+    : "L’envoi automatique est désactivé.";
+});
+
+async function sendFullReportEmail({ automatic = false } = {}) {
+  if (automatic) document.querySelector(".report-email-panel")?.setAttribute("open", "");
+  const recipient = (reportRecipientInput?.value || "").trim();
+  if (!recipient) {
+    if (reportEmailStatus) reportEmailStatus.textContent = "Renseigne d’abord l’adresse du destinataire.";
+    if (!automatic) reportRecipientInput?.focus();
+    return false;
+  }
+  const state = ws()?.getState();
+  if (!state?.api || !state?.ref) {
+    if (reportEmailStatus) reportEmailStatus.textContent = "Aucun dataset actif : le rapport ne peut pas être envoyé.";
+    return false;
+  }
+  const originalLabel = reportEmailSendButton?.textContent || "Envoyer le rapport complet";
+  if (!automatic && reportEmailSendButton) {
+    reportEmailSendButton.disabled = true;
+    reportEmailSendButton.textContent = "Envoi…";
+  }
+  if (reportEmailStatus) reportEmailStatus.textContent = automatic
+    ? `Envoi automatique du rapport à ${recipient}…`
+    : `Envoi du rapport complet à ${recipient}…`;
+  try {
+    const datasetName = getActiveDataset(state)?.name || $("report-file")?.textContent?.trim() || "Dataset actif";
+    const title = $("report-title")?.textContent?.trim() || "Rapport d’analyse";
+    const report = buildFullReportData();
+    const html = buildStandaloneReportHtml(report);
+    await state.api.sendReportEmail(state.ref, {
+      recipient, dataset_name: datasetName, title, html,
+      report: {
+        project_name: report.projectName,
+        dataset_name: report.datasetName,
+        version_id: report.versionId,
+        sha256: report.sha256,
+        scope: report.scope,
+        kpis: report.kpis,
+        findings: report.automaticInsights,
+        charts: report.charts,
+        summary_text: report.summaryText,
+        profile_summary: report.profileSummary,
+        profile_columns: report.profileColumnsDetailed,
+        warnings: report.warnings,
+        cleaning_operations: report.cleaningOperations.map((operation) => ({
+          kind: operation.kind, rows_before: operation.rows_before, rows_after: operation.rows_after,
+          detail: operation.detail, reason: operation.reason,
+        })),
+      },
+    });
+    if (reportEmailStatus) reportEmailStatus.textContent = `Rapport complet envoyé à ${recipient}.`;
+    return true;
+  } catch (error) {
+    if (reportEmailStatus) reportEmailStatus.textContent = `Échec de l’envoi : ${error?.message || "erreur SMTP"}`;
+    return false;
+  } finally {
+    if (reportEmailSendButton) {
+      reportEmailSendButton.disabled = false;
+      reportEmailSendButton.textContent = originalLabel;
+    }
+  }
+}
+
+reportEmailSendButton?.addEventListener("click", () => void sendFullReportEmail());
+window.__dcAutoSendFullReport = () => reportAutoSendInput?.checked
+  ? sendFullReportEmail({ automatic: true })
+  : Promise.resolve(false);
 
 document.addEventListener("dc:chart-drilldown", async ({ detail: { label, spec } }) => {
   const query = String(label || "").trim();

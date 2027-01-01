@@ -37,7 +37,7 @@ export function validateReadOnlySql(source) {
   const withoutFinalSemicolon = masked.replace(/;\s*$/, "");
   if (!/^\s*(?:select|with)\b/i.test(withoutFinalSemicolon)
       || withoutFinalSemicolon.includes(";")) {
-    throw new Error("Une seule requête SELECT ou WITH est autorisée.");
+    throw new Error("Une seule requête SELECT ou WITH est autorisée. Regroupe les étapes dans des CTE; pour une analyse en plusieurs étapes ou un graphique, utilise Python.");
   }
   if (DENIED.test(masked)) throw new Error("Instruction ou fonction SQL non autorisée.");
   if (/\bfrom\s*['"`]/i.test(source)) throw new Error("La lecture de fichiers directs est interdite.");

@@ -26,6 +26,18 @@ fermeture de l’onglet. Garde le jeton et
 le fichier local privés. La base se trouve dans `data/`.
 `/workspace` ouvre l’interface, `/docs` la documentation API.
 
+L’envoi manuel ou automatique du rapport complet utilise SMTP. Dans `.env`,
+configure `DATACOACH_SMTP_HOST`, `DATACOACH_SMTP_PORT` (587 par défaut),
+`DATACOACH_SMTP_USERNAME`, `DATACOACH_SMTP_PASSWORD` et
+`DATACOACH_SMTP_FROM` (facultatif si identique au nom d’utilisateur).
+`DATACOACH_SMTP_STARTTLS=true` est la valeur par défaut. Ne partage pas le
+fichier `.env`. Redémarre le serveur après avoir modifié ces réglages. Dans
+Rapports, saisis le destinataire; le bouton envoie le rapport complet dans le
+message HTML et en pièce jointe PDF. Le PDF comprend les conclusions, les faits
+mesurés, les hypothèses, les graphiques disponibles, les niveaux de certitude
+et les limites méthodologiques. La case d’envoi automatique est facultative et
+envoie uniquement après une analyse initiale réussie.
+
 Le chemin SQLite est défini par `DATACOACH_DATABASE_PATH`; sauvegarder ce
 fichier et le volume qui le contient. Avant une exposition réseau, remplacer le
 bootstrap par le fournisseur d’identité réel. Le

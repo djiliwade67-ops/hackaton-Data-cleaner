@@ -1202,6 +1202,28 @@ class SQLiteStore:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def list_user_threads(self, user_id: str, limit: int = 500) -> list[dict[str, Any]]:
+        """Liste les discussions de l’utilisateur avec leur contexte projet/dataset."""
+        bounded_limit = max(1, min(int(limit), 1000))
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT t.thread_id,t.project_id,p.name AS project_name,t.dataset_id,"
+                "d.name AS dataset_name,t.version_id,t.title,t.created_at,t.updated_at,"
+                "COUNT(m.message_id) AS message_count,"
+                "(SELECT m2.content FROM thread_messages m2 WHERE m2.thread_id=t.thread_id "
+                "ORDER BY m2.rowid DESC LIMIT 1) AS last_message "
+                "FROM threads t "
+                "JOIN project_members pm ON pm.project_id=t.project_id AND pm.user_id=? "
+                "JOIN projects p ON p.project_id=t.project_id "
+                "JOIN datasets d ON d.project_id=t.project_id AND d.dataset_id=t.dataset_id "
+                "AND d.version_id=t.version_id "
+                "LEFT JOIN thread_messages m ON m.thread_id=t.thread_id "
+                "GROUP BY t.thread_id "
+                "ORDER BY t.updated_at DESC,t.rowid DESC LIMIT ?",
+                (user_id, bounded_limit),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def get_thread(self, thread_id: str) -> dict[str, Any] | None:
         with self._db() as db:
             row = db.execute(

@@ -143,6 +143,39 @@ def bounded(value):
     if isinstance(value, (list, tuple)): return [bounded(v) for v in value[:500]]
     return json_default(value)
 
+def normalize_kpis(value):
+    if isinstance(value, pd.Series): value = value.to_dict()
+    if isinstance(value, dict):
+        if "label" in value and "value" in value:
+            entries = [value]
+        else:
+            entries = []
+            for label, item in list(value.items())[:8]:
+                if isinstance(item, dict):
+                    entry = dict(item)
+                    entry.setdefault("label", str(label)[:120])
+                else:
+                    entry = {"label": str(label).replace("_", " ")[:120], "value": item}
+                entries.append(entry)
+    elif isinstance(value, (list, tuple)):
+        entries = list(value[:8])
+    else:
+        entries = []
+    return [bounded(item) for item in entries[:8] if isinstance(item, dict)]
+
+def normalize_charts(value):
+    if isinstance(value, pd.Series): value = value.to_dict()
+    if isinstance(value, dict):
+        if "chart_type" in value or "type" in value:
+            entries = [value]
+        else:
+            entries = [item for item in list(value.values())[:8] if isinstance(item, dict)]
+    elif isinstance(value, (list, tuple)):
+        entries = list(value[:8])
+    else:
+        entries = []
+    return [bounded(item) for item in entries[:8] if isinstance(item, dict)]
+
 def bounded_table(value, max_rows=100, max_cols=100):
     if isinstance(value, pd.Series):
         name = str(value.name) if value.name is not None else "valeur"
@@ -292,9 +325,9 @@ def execute(code, csv_text, params, filters):
         if tables:
             raw_result = {**raw_result, "tables": tables[:6]}
     result = json.loads(json.dumps(bounded(raw_result), default=json_default))
-    charts = json.loads(json.dumps(bounded(scope.get("charts", []))[:8], default=json_default))
+    charts = json.loads(json.dumps(normalize_charts(scope.get("charts", [])), default=json_default))
     charts.extend(figure_charts)
-    kpis = json.loads(json.dumps(bounded(scope.get("kpis", []))[:8], default=json_default))
+    kpis = json.loads(json.dumps(normalize_kpis(scope.get("kpis", [])), default=json_default))
     return {"status": "succeeded", "results": result, "charts": charts, "kpis": kpis,
             "filters": applied, "exclusions": [exclusion], "warnings": warnings}
 

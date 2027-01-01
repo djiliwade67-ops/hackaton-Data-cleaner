@@ -56,20 +56,51 @@
 /* Dark theme tokens (matches both html and #dc-v3 data-theme="dark") */
 html[data-theme="dark"] .dc-auth-page,
 #dc-v3[data-theme="dark"] .dc-auth-page {
-  --auth-bg: #0b0d14;
-  --auth-text: #f1f5f9;
-  --auth-muted: #94a3b8;
-  --auth-border: #23283a;
-  --auth-input-bg: #131722;
-  --auth-input-text: #f8fafc;
-  --auth-input-placeholder: #64748b;
-  --auth-primary: #6d59f0;
-  --auth-primary-hover: #7c6bf3;
-  --auth-primary-soft: rgba(109, 89, 240, 0.2);
-  --auth-danger: #f87171;
-  --auth-danger-bg: rgba(248, 113, 113, 0.14);
-  --auth-toggle-bg: #161b28;
-  --auth-toggle-text: #cbd5e1;
+  --auth-bg: #171A1C;
+  --auth-text: #F0F2EE;
+  --auth-muted: #B0B8B2;
+  --auth-border: #3A423D;
+  --auth-input-bg: #202425;
+  --auth-input-text: #F0F2EE;
+  --auth-input-placeholder: #89958D;
+  --auth-primary: #B8CBB7;
+  --auth-primary-hover: #C9D8C8;
+  --auth-primary-soft: rgba(184, 203, 183, 0.14);
+  --auth-danger: #E38F84;
+  --auth-danger-bg: #3B2927;
+  --auth-toggle-bg: #2B3230;
+  --auth-toggle-text: #E2E7E1;
+}
+html[data-theme="dark"] .dc-auth-right-badge,
+#dc-v3[data-theme="dark"] .dc-auth-right-badge {
+  backdrop-filter: none;
+  background: #252829;
+  border-color: #4B5650;
+}
+html[data-theme="dark"] .dc-auth-right,
+#dc-v3[data-theme="dark"] .dc-auth-right {
+  background: #303936;
+  border: 1px solid #4A5850;
+  color: #F0F2EE;
+}
+html[data-theme="dark"] .dc-auth-visual-grid,
+#dc-v3[data-theme="dark"] .dc-auth-visual-grid {
+  background-image:
+    linear-gradient(rgba(232, 239, 233, .035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(232, 239, 233, .035) 1px, transparent 1px);
+  mask-image: linear-gradient(to bottom, transparent, black 24%, black 80%, transparent);
+}
+html[data-theme="dark"] .dc-auth-right-badge-dot,
+#dc-v3[data-theme="dark"] .dc-auth-right-badge-dot {
+  background: #B8CBB7;
+}
+html[data-theme="dark"] .dc-auth-right-title,
+#dc-v3[data-theme="dark"] .dc-auth-right-title {
+  color: #F0F2EE;
+}
+html[data-theme="dark"] .dc-auth-right-copy,
+#dc-v3[data-theme="dark"] .dc-auth-right-copy {
+  color: #D5DDD6;
 }
 
 /* Left column: brand header + form */
@@ -354,7 +385,7 @@ html[data-theme="dark"] .dc-auth-page,
   padding: 5px 12px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(8px);
+  backdrop-filter: none;
   border: 1px solid rgba(255, 255, 255, 0.22);
   font-size: 12px;
   font-weight: 500;

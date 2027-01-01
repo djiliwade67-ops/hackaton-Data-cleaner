@@ -18,12 +18,20 @@ $previousAccessTokens = $env:DATACOACH_ACCESS_TOKENS_JSON
 $previousDatabasePath = $env:DATACOACH_DATABASE_PATH
 $previousAllowedOrigins = $env:DATACOACH_ALLOWED_ORIGINS
 $previousCookieSecure = $env:DATACOACH_COOKIE_SECURE
+$previousSmtpHost = $env:DATACOACH_SMTP_HOST
+$previousSmtpPort = $env:DATACOACH_SMTP_PORT
+$previousSmtpUsername = $env:DATACOACH_SMTP_USERNAME
+$previousSmtpPassword = $env:DATACOACH_SMTP_PASSWORD
+$previousSmtpFrom = $env:DATACOACH_SMTP_FROM
+$previousSmtpStartTls = $env:DATACOACH_SMTP_STARTTLS
 
 $candidateRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $envFile = Join-Path $candidateRoot ".env"
 $localEnvironmentNames = @("DATACOACH_PROVIDER", "DATACOACH_MODEL",
     "DATACOACH_FALLBACK_MODEL", "DATACOACH_MODEL_TIMEOUT", "DATACOACH_LOCAL_TOKEN",
-    "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY")
+    "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY",
+    "DATACOACH_SMTP_HOST", "DATACOACH_SMTP_PORT", "DATACOACH_SMTP_USERNAME", "DATACOACH_SMTP_PASSWORD",
+    "DATACOACH_SMTP_FROM", "DATACOACH_SMTP_STARTTLS")
 if (Test-Path -LiteralPath $envFile) {
     foreach ($line in Get-Content -LiteralPath $envFile) {
         if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$') {
@@ -162,4 +170,10 @@ try {
     $env:DATACOACH_DATABASE_PATH = $previousDatabasePath
     $env:DATACOACH_ALLOWED_ORIGINS = $previousAllowedOrigins
     $env:DATACOACH_COOKIE_SECURE = $previousCookieSecure
+    $env:DATACOACH_SMTP_HOST = $previousSmtpHost
+    $env:DATACOACH_SMTP_PORT = $previousSmtpPort
+    $env:DATACOACH_SMTP_USERNAME = $previousSmtpUsername
+    $env:DATACOACH_SMTP_PASSWORD = $previousSmtpPassword
+    $env:DATACOACH_SMTP_FROM = $previousSmtpFrom
+    $env:DATACOACH_SMTP_STARTTLS = $previousSmtpStartTls
 }

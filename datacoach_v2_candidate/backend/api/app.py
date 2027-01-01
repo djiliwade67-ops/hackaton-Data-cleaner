@@ -6,6 +6,7 @@ import hashlib
 import io
 import ipaddress
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -39,6 +40,8 @@ from ..security.auth import (
 )
 from ..security.privacy import LocalPrivacyFilter
 from ..security.rate_limit import LoginFailureTracker, SlidingWindowRateLimiter
+from ..security.report_email import report_email_configured, send_report_email as deliver_report_email
+from ..reports.pdf_report import build_analytical_report_pdf
 from ..storage.sqlite_store import SQLiteStore
 
 
@@ -167,6 +170,91 @@ class NotebookCellUpdateInput(BaseModel):
     summary: str = Field(default="Mise à jour", max_length=240)
 
 
+class ReportEmailKpiInput(BaseModel):
+    label: str = Field(min_length=1, max_length=120)
+    value: str = Field(min_length=1, max_length=160)
+
+
+class ReportEmailFindingInput(BaseModel):
+    kind: str = Field(default="Analyse automatique", max_length=80)
+    title: str = Field(min_length=1, max_length=180)
+    text: str = Field(default="", max_length=1800)
+    fact: str = Field(default="", max_length=1800)
+    hypothesis: str = Field(default="", max_length=1800)
+    takeaway: str = Field(default="", max_length=1800)
+    certainty: str = Field(default="", max_length=240)
+
+
+class ReportEmailChartInput(BaseModel):
+    title: str = Field(default="Graphique", max_length=180)
+    chart_type: str = Field(default="bar", max_length=32)
+    x_label: str = Field(default="", max_length=80)
+    y_label: str = Field(default="", max_length=80)
+    points: list[dict] = Field(default_factory=list, max_length=24)
+
+
+class ReportEmailCleaningInput(BaseModel):
+    kind: str = Field(default="Opération", max_length=120)
+    rows_before: int | str | None = None
+    rows_after: int | str | None = None
+    detail: str = Field(default="", max_length=400)
+    reason: str = Field(default="", max_length=400)
+
+
+class ReportEmailProfileColumnInput(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    physical_type: str = Field(default="inconnu", max_length=40)
+    missing: int = Field(default=0, ge=0)
+    distinct_count: int = Field(default=0, ge=0)
+
+
+class ReportEmailReportInput(BaseModel):
+    project_name: str = Field(default="", max_length=200)
+    dataset_name: str = Field(default="Dataset actif", max_length=240)
+    version_id: str = Field(default="", max_length=128)
+    sha256: str = Field(default="", max_length=128)
+    scope: str = Field(default="", max_length=1000)
+    kpis: list[ReportEmailKpiInput] = Field(default_factory=list, max_length=8)
+    findings: list[ReportEmailFindingInput] = Field(default_factory=list, max_length=8)
+    charts: list[ReportEmailChartInput] = Field(default_factory=list, max_length=8)
+    summary_text: str = Field(default="", max_length=8000)
+    profile_summary: str = Field(default="", max_length=1000)
+    profile_columns: list[ReportEmailProfileColumnInput] = Field(default_factory=list, max_length=30)
+    warnings: list[str] = Field(default_factory=list, max_length=20)
+    cleaning_operations: list[ReportEmailCleaningInput] = Field(default_factory=list, max_length=20)
+
+
+class ReportEmailInput(BaseModel):
+    recipient: str = Field(min_length=5, max_length=254)
+    dataset_name: str = Field(min_length=1, max_length=240)
+    title: str = Field(min_length=1, max_length=160)
+    html: str = Field(min_length=15, max_length=5_000_000)
+    report: ReportEmailReportInput
+
+    @field_validator("recipient")
+    @classmethod
+    def valid_report_recipient(cls, value):
+        email = (value or "").strip()
+        if not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
+            raise ValueError("Adresse e-mail destinataire invalide.")
+        return email
+
+    @field_validator("title", "dataset_name")
+    @classmethod
+    def clean_report_header(cls, value):
+        value = (value or "").strip()
+        if "\r" in value or "\n" in value:
+            raise ValueError("Le titre du rapport contient des caractères invalides.")
+        return value
+
+    @field_validator("html")
+    @classmethod
+    def complete_html_report(cls, value):
+        if not value.lstrip().lower().startswith("<!doctype html"):
+            raise ValueError("Le rapport HTML complet est manquant.")
+        return value
+
+
 class CellInterpretInput(BaseModel):
     title: str = Field(default="", max_length=200)
     code: str = Field(default="", max_length=50000)
@@ -278,6 +366,7 @@ def create_app(*, store=None, db_path: str | Path | None = None,
     auth_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
     llm_limiter = SlidingWindowRateLimiter(max_requests=30, window_seconds=60)
     upload_limiter = SlidingWindowRateLimiter(max_requests=20, window_seconds=60)
+    report_email_limiter = SlidingWindowRateLimiter(max_requests=5, window_seconds=3600)
     login_failures = LoginFailureTracker(max_failures=5, window_seconds=300, lockout_seconds=300)
 
     def _client_ip(request: Request) -> str:
@@ -472,6 +561,11 @@ def create_app(*, store=None, db_path: str | Path | None = None,
     def list_projects(user_id: str = Depends(current_user)):
         return {"projects": store.list_projects(user_id)}
 
+    @app.get("/api/conversations")
+    def list_user_conversations(response: Response, user_id: str = Depends(current_user)):
+        response.headers["Cache-Control"] = "private, no-store"
+        return {"conversations": store.list_user_threads(user_id)}
+
     @app.post("/api/projects", status_code=201)
     def create_project(payload: ProjectInput, user_id: str = Depends(current_user)):
         project_id = uuid4().hex
@@ -552,6 +646,7 @@ def create_app(*, store=None, db_path: str | Path | None = None,
             "fallback_configured": bool(fallback and provider_configured),
             "local_auth": os.getenv("DATACOACH_LOCAL_AUTH", "false").casefold() == "true",
             "max_upload_mb": 50,
+            "report_email_configured": report_email_configured(),
             "supported_formats": ["CSV", "TSV", "XLSX", "XLS", "JSON", "JSONL", "NDJSON", "PARQUET", "SQLITE", "PDF", "TXT", "PNG", "JPEG", "WEBP"],
             "user_id": user_id,
         }
@@ -1596,6 +1691,7 @@ def create_app(*, store=None, db_path: str | Path | None = None,
         if not store.authorize(user_id, ref):
             raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
         cells = store.list_notebook_cells(project_id, dataset_id, version_id)
+        claims = store.list_claims(project_id, dataset_id, version_id)
         plan = store.compute_reproducibility_plan(project_id, dataset_id, version_id)
         ops = store.list_operations(project_id, dataset_id, version_id, limit=100)
         op_by_id = {op.get("operation_id"): op for op in ops if isinstance(op, dict) and op.get("operation_id")}
@@ -1667,6 +1763,22 @@ def create_app(*, store=None, db_path: str | Path | None = None,
                 md_lines.append(f"\n*Traçabilité* : `sha256:{section['code_sha256'][:12]}`")
             md_lines.append("")
 
+        if claims:
+            md_lines.extend(["## Conclusions vérifiables", ""])
+            status_labels = {"verified": "Vérifiée", "needs_review": "À vérifier", "unsupported": "Sans preuve"}
+            for claim in claims:
+                label = status_labels.get(claim.get("status"), "À vérifier")
+                md_lines.append(f"- **[{label}]** {claim.get('statement', '')}")
+            md_lines.append("")
+        is_empty = not sections and not claims
+        if is_empty:
+            md_lines.extend([
+                "## À compléter",
+                "",
+                "Aucune cellule ni conclusion n’est enregistrée dans le Carnet. Ajoutez une cellule pour construire ce rapport.",
+                "",
+            ])
+
         markdown = "\n".join(md_lines).strip() + "\n"
         if format.lower() == "markdown":
             return Response(
@@ -1684,9 +1796,34 @@ def create_app(*, store=None, db_path: str | Path | None = None,
                 "execution_order": ordered_ids,
                 "dependencies_count": len(plan.get("dependencies") or []),
             },
+            "empty": is_empty,
             "sections": sections,
+            "claims": claims,
             "markdown": markdown,
         }
+
+    @app.post("/api/projects/{project_id}/datasets/{dataset_id}/versions/{version_id}/report-email")
+    def email_dataset_report(project_id: str, dataset_id: str, version_id: str,
+                             payload: ReportEmailInput,
+                             user_id: str = Depends(current_user)):
+        ref = DatasetRef(project_id=project_id, dataset_id=dataset_id, version_id=version_id)
+        if not store.authorize(user_id, ref):
+            raise HTTPException(status_code=403, detail="Accès au dataset refusé.")
+        _enforce_rate_limit(
+            report_email_limiter, f"report-email:{user_id}",
+            "Limite d’envoi de rapports atteinte. Réessaie plus tard.",
+        )
+        if not report_email_configured():
+            raise HTTPException(status_code=503, detail="L’envoi e-mail n’est pas configuré sur le serveur.")
+        subject = f"Data Cleaner AI — {payload.title} · {payload.dataset_name}"
+        try:
+            pdf_bytes = build_analytical_report_pdf(payload.report.model_dump())
+            deliver_report_email(payload.recipient, subject, payload.dataset_name, payload.html, pdf_bytes)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Le serveur SMTP n’a pas accepté l’envoi du rapport.") from exc
+        return {"sent": True, "recipient": payload.recipient, "dataset_id": dataset_id}
 
     # ---------- Verifiable claims linked to evidence (Étape 6) ----------
 

@@ -86,7 +86,7 @@ class PreparationRecord(DataContract):
 class Inspection(DataContract):
     quality_version: int = Field(default=2, ge=1)
     ref: DatasetRef
-    schema: list[InspectedColumn]
+    schema_: list[InspectedColumn] = Field(alias="schema")
     profile: dict[str, dict[str, Any]]
     semantic_map: dict[str, dict[str, Any]]
     quality_issues: list[QualityIssue] = Field(default_factory=list)

@@ -11,7 +11,7 @@ from .capabilities import CapabilitySet, TOOL_SCHEMAS
 from .context_builder import build_messages
 from .memory import AnalyticMemory
 from .model_gateway import Gateway, ModelGatewayError
-from .verification import numeric_claims_supported, validate_execution
+from .verification import sanitize_answer, validate_execution
 
 _CHART_REQUEST_RE = re.compile(
     r"\b(diagramm?e?|graphique|graphe|figure|courbe|histogramm?e?|camembert|anneau|"
@@ -73,6 +73,36 @@ def _describe_tool_call(name: str, arguments: dict[str, Any]) -> str:
             return f"Python : {' · '.join(found)}"
         return "Exécution de code Python sur le DataFrame"
     return f"Appel outil : {name}" if name else "Action de l’agent"
+
+
+def _execution_retry_guidance(language: str, error: str) -> str:
+    """Ajoute une correction ciblée aux erreurs fréquentes avant le nouvel appel modèle."""
+    message = str(error or "").casefold()
+    if language == "sql" and ("une seule requête" in message or "requête select" in message):
+        return (
+            "Correction : fournis une seule instruction SELECT/WITH. Pour plusieurs étapes SQL, "
+            "utilise une chaîne de CTE; si tu dois tracer ou enchaîner plusieurs calculs, relance en Python."
+        )
+    if "slice(none" in message or ("keyerror" in message and "slice" in message):
+        return (
+            "Correction : pandas n’accepte pas un slice 2D sur un DataFrame avec `frame[:n, :m]`. "
+            "Utilise `frame.iloc[:n, :m]`; pour une liste ou un dictionnaire, convertis d’abord en liste."
+        )
+    if "nameerror" in message:
+        return (
+            "Correction : chaque appel Python repart dans un interpréteur neuf. Réécris un bloc complet "
+            "et autonome, importe les bibliothèques nécessaires et définis chaque variable avant son usage; "
+            "seul `df` est conservé d’un appel à l’autre."
+        )
+    if "syntaxerror" in message or "indentationerror" in message:
+        return (
+            "Correction : réécris le code complet avec une syntaxe Python valide et une indentation cohérente; "
+            "chaque appel repart dans un interpréteur neuf, donc ne renvoie pas seulement un fragment de correction."
+        )
+    return (
+        "Correction : lis l’erreur exacte, change sa cause et renvoie un bloc Python complet qui peut "
+        "s’exécuter seul sur `df`. Chaque appel repart dans un interpréteur neuf; ne répète pas le même code."
+    )
 
 
 class Orchestrator:
@@ -197,8 +227,11 @@ class Orchestrator:
                             "label": "Vérification des chiffres avec les sorties réelles",
                             "status": "active",
                         })
-                    if not numeric_claims_supported(answer, evidence):
-                        warnings.append("Certains chiffres de la réponse ne figurent pas directement dans les preuves; consultez les résultats structurés pour les vérifier.")
+                    answer, unsupported_claims = sanitize_answer(answer, evidence)
+                    if "numeric" in unsupported_claims:
+                        warnings.append("Une affirmation chiffrée sans preuve d’exécution correspondante a été retirée; consultez les résultats structurés.")
+                    if "causal" in unsupported_claims:
+                        warnings.append("Une affirmation causale non démontrée par les données a été retirée.")
                     if evidence:
                         await self._emit(on_event, {
                             "id": "verify_numbers",
@@ -289,8 +322,19 @@ class Orchestrator:
                                 "label": step_label,
                                 "status": "done",
                             })
-                        safe_result = (self.privacy_filter.redact_tool_result(result)
-                                       if self.privacy_filter else result)
+                        safe_result = (result.model_dump(mode="json")
+                                       if hasattr(result, "model_dump") else result)
+                        if self.privacy_filter:
+                            safe_result = self.privacy_filter.redact_tool_result(safe_result)
+                        if (name == "execute_analysis" and isinstance(safe_result, dict)
+                                and safe_result.get("status") == "failed"):
+                            err = safe_result.get("error") or {}
+                            err_message = err.get("message", "") if isinstance(err, dict) else str(err)
+                            safe_result = {
+                                **safe_result,
+                                "correction_guidance": _execution_retry_guidance(
+                                    str(arguments.get("language") or "python").lower(), err_message),
+                            }
                         tool_content = self.capabilities.tool_result(safe_result)
                     except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
                         await self._emit(on_event, {
@@ -299,8 +343,14 @@ class Orchestrator:
                             "status": "error",
                             "detail": str(exc)[:120],
                         })
-                        tool_content = json.dumps({"status": "failed", "error": str(exc)[:300]},
-                                                  ensure_ascii=False)
+                        error_message = str(exc)[:300]
+                        failure = {"status": "failed", "error": error_message}
+                        if name == "execute_analysis":
+                            failed_execution_count += 1
+                            last_execution_error = error_message
+                            failure["correction_guidance"] = _execution_retry_guidance(
+                                str(arguments.get("language") or "python").lower(), error_message)
+                        tool_content = json.dumps(failure, ensure_ascii=False)
                     except Exception:
                         await self._emit(on_event, {
                             "id": event_id,
@@ -309,16 +359,21 @@ class Orchestrator:
                             "detail": "La capacité a échoué.",
                         })
                         # Ne pas exposer de trace, chemin, secret ou contenu interne au modèle.
-                        tool_content = json.dumps({"status": "failed",
-                                                   "error": "La capacité a échoué; aucun résultat n’est disponible."},
-                                                  ensure_ascii=False)
+                        error_message = "La capacité a échoué; aucun résultat n’est disponible."
+                        failure = {"status": "failed", "error": error_message}
+                        if name == "execute_analysis":
+                            failed_execution_count += 1
+                            last_execution_error = error_message
+                            failure["correction_guidance"] = _execution_retry_guidance(
+                                str(arguments.get("language") or "python").lower(), error_message)
+                        tool_content = json.dumps(failure, ensure_ascii=False)
                     messages.append({"role": "tool", "tool_call_id": call_id,
                                      "content": tool_content[:20_000]})
                     if name == "execute_analysis" and failed_execution_count >= 2:
-                        warnings.append("Deux exécutions Python ont échoué; arrêt des relances pour éviter une boucle.")
+                        warnings.append("Deux exécutions d’analyse ont échoué; arrêt des relances pour éviter une boucle.")
                         answer = ("Je n’ai pas pu vérifier cette analyse après deux tentatives. "
                                   f"Dernière erreur : {last_execution_error or 'exécution Python échouée'}. "
-                                  "Simplifie le graphique ou vérifie les formats des colonnes concernées.")
+                                  "Aucun résultat n’est présenté comme vérifié; corrige le code ou relance avec une question plus ciblée.")
                         stored_question = (self.privacy_filter.redact_text(question)
                                            if self.privacy_filter else question)
                         self.memory.append_turn("user", stored_question)

@@ -7,21 +7,27 @@
   <title>Data Cleaner AI</title>
   <link rel="stylesheet" href="/frontend/visualization/chart.css?v=20261229-legibility">
   <link rel="stylesheet" href="/frontend/workspace/stitch-fonts.css?v=20261226-st16">
-  <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20261228-fix2">
-  <link rel="stylesheet" href="/frontend/workspace/agent-clean.css?v=20261229-ui2">
-  <link rel="stylesheet" href="/frontend/workspace/auth.css?v=20261226-a1">
+  <link rel="stylesheet" href="/frontend/workspace/stitch.css?v=20270102-navy-yellow-v1">
+  <link rel="stylesheet" href="/frontend/workspace/agent-clean.css?v=20270102-navy-yellow-v1">
+  <link rel="stylesheet" href="/frontend/workspace/auth.css?v=20270102-navy-yellow-v1">
+  <link rel="stylesheet" href="/frontend/workspace/navy-yellow-theme.css?v=20270104-structured-report-v1">
   <script>
     (function () {
       try {
         var saved = localStorage.getItem("dc-theme");
-        var theme = saved || (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+        var migration = localStorage.getItem("dc-theme-migration");
+        var theme = migration === "navy-yellow-v1" ? (saved || "light") : "light";
+        if (migration !== "navy-yellow-v1") {
+          localStorage.setItem("dc-theme", "light");
+          localStorage.setItem("dc-theme-migration", "navy-yellow-v1");
+        }
         document.documentElement.dataset.theme = theme;
       } catch (e) {}
     })();
   </script>
-  <script type="module" src="/frontend/workspace/workspace.js?v=20261229-org3"></script>
-  <script type="module" src="/frontend/workspace/stitch_views.js?v=20261229-ui1"></script>
-  <script type="module" src="/frontend/workspace/notebook_pipeline.js?v=20261229-fix1"></script>
+  <script type="module" src="/frontend/workspace/workspace.js?v=20270104-structured-report-v1"></script>
+  <script type="module" src="/frontend/workspace/stitch_views.js?v=20270104-structured-report-v1"></script>
+  <script type="module" src="/frontend/workspace/notebook_pipeline.js?v=20270103-notebook-files-v1"></script>
 </head>
 <body>
 <div id="dc-v3" data-theme="light" data-auth="out" data-view="chat" data-stitch-active="projets">
@@ -46,6 +52,10 @@
           <button type="button" class="st-nav-item" data-nav="projets" aria-current="page">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/><circle cx="12" cy="7" r="3"/><path d="M9.5 15l1.5-5M14.5 15L13 10M10 17h4"/></svg>
             <span>Projets</span>
+          </button>
+          <button type="button" class="st-nav-item" data-nav="discussions">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 01-7.5 7.5H6l-3 2v-5.5A7.5 7.5 0 1112.5 19"/><path d="M8 10h8M8 13.5h5"/></svg>
+            <span>Discussions</span>
           </button>
           <button type="button" class="st-nav-item" data-nav="workspace">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 16v-4M12 16V8M16 16v-6"/></svg>
@@ -139,8 +149,6 @@
             <svg id="st-theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
             <span id="st-theme-label">Sombre</span>
           </button>
-          <button id="logout-button" class="st-btn st-btn-ghost st-btn-sm" type="button" hidden>Déconnexion</button>
-          <button id="new-analysis" class="st-btn st-btn-ghost st-btn-sm" type="button" hidden>Réinitialiser</button>
           <button id="st-avatar-btn" class="st-avatar" type="button" title="Paramètres du projet">DC</button>
         </div>
       </header>
@@ -161,7 +169,7 @@
             <a class="dc-auth-brand" href="/workspace" aria-label="Data Cleaner AI">
               <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
                 <polygon points="14,2 25,9 21,24 7,24 3,9" stroke="var(--auth-primary)" stroke-width="1.8" fill="var(--auth-primary-soft)"></polygon>
-                <polygon points="14,6 20,11 14,21 8,11" fill="#38bdf8" fill-opacity="0.9"></polygon>
+                <polygon points="14,6 20,11 14,21 8,11" fill="#FFD23F" fill-opacity="0.95"></polygon>
               </svg>
               <span class="dc-auth-brand-text">
                 <span class="dc-auth-brand-name">Data Cleaner AI</span>
@@ -211,23 +219,23 @@
           <div class="dc-auth-visual">
             <div class="dc-auth-visual-grid"></div>
             <svg class="dc-auth-visual-svg" viewBox="0 0 600 720" preserveAspectRatio="xMidYMid slice" fill="none">
-              <polygon points="320,90 470,190 420,390 220,390 170,190" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" fill="rgba(91,70,232,0.18)"/>
-              <polygon points="320,150 410,220 320,350 230,220" fill="rgba(56,189,248,0.24)" stroke="rgba(56,189,248,0.45)" stroke-width="1.2"/>
+              <polygon points="320,90 470,190 420,390 220,390 170,190" stroke="rgba(255,255,255,0.22)" stroke-width="1.5" fill="rgba(40,103,189,0.2)"/>
+              <polygon points="320,150 410,220 320,350 230,220" fill="rgba(255,210,63,0.18)" stroke="rgba(255,210,63,0.58)" stroke-width="1.2"/>
               <g transform="translate(110 265)">
                 <rect width="220" height="124" rx="16" fill="rgba(15,23,42,0.46)" stroke="rgba(255,255,255,0.18)"/>
                 <rect x="20" y="22" width="72" height="8" rx="4" fill="rgba(255,255,255,0.35)"/>
                 <rect x="20" y="40" width="110" height="20" rx="6" fill="rgba(255,255,255,0.9)"/>
-                <path d="M20 98 L58 84 L96 90 L138 68 L178 74 L200 56" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-                <circle cx="200" cy="56" r="4.5" fill="#38bdf8"/>
+                <path d="M20 98 L58 84 L96 90 L138 68 L178 74 L200 56" stroke="#FFD23F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="200" cy="56" r="4.5" fill="#FFD23F"/>
               </g>
               <g transform="translate(310 140)">
                 <rect width="190" height="102" rx="16" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.22)"/>
                 <rect x="20" y="22" width="60" height="7" rx="3.5" fill="rgba(255,255,255,0.45)"/>
-                <rect x="20" y="64" width="20" height="20" rx="4" fill="rgba(56,189,248,0.85)"/>
-                <rect x="50" y="48" width="20" height="36" rx="4" fill="rgba(167,139,250,0.85)"/>
-                <rect x="80" y="56" width="20" height="28" rx="4" fill="rgba(56,189,248,0.65)"/>
+                <rect x="20" y="64" width="20" height="20" rx="4" fill="rgba(255,210,63,0.95)"/>
+                <rect x="50" y="48" width="20" height="36" rx="4" fill="rgba(114,169,238,0.84)"/>
+                <rect x="80" y="56" width="20" height="28" rx="4" fill="rgba(255,210,63,0.74)"/>
                 <rect x="110" y="38" width="20" height="46" rx="4" fill="rgba(255,255,255,0.85)"/>
-                <rect x="140" y="46" width="20" height="38" rx="4" fill="rgba(167,139,250,0.75)"/>
+                <rect x="140" y="46" width="20" height="38" rx="4" fill="rgba(114,169,238,0.78)"/>
               </g>
             </svg>
           </div>
@@ -258,9 +266,9 @@
       <section id="st-view-projets" class="st-view" data-stitch-view="projets">
         <div class="st-page-head">
           <div class="st-page-head-copy">
-            <span class="st-eyebrow">VOTRE ESPACE DE TRAVAIL</span>
-            <h1>Projets</h1>
-            <p>Un projet regroupe vos fichiers, leurs versions et les analyses associées.</p>
+            <span class="st-eyebrow">DATA CLEANER AI · STUDIO</span>
+            <h1>Votre espace d’analyse</h1>
+            <p>Projets, datasets et discussions, réunis pour vous aider à reprendre le fil.</p>
           </div>
           <div class="st-page-head-actions">
             <button type="button" class="st-btn st-btn-primary" id="st-btn-new-project">
@@ -273,6 +281,30 @@
             </button>
           </div>
         </div>
+
+        <div class="dc-overview-stats" aria-label="Résumé du studio">
+          <article class="dc-overview-stat">
+            <span class="dc-overview-stat-icon">▱</span>
+            <span class="dc-overview-stat-label">Projets</span>
+            <strong id="st-stat-projects">0</strong>
+            <small>espaces de travail</small>
+          </article>
+          <article class="dc-overview-stat">
+            <span class="dc-overview-stat-icon">▤</span>
+            <span class="dc-overview-stat-label">Datasets</span>
+            <strong id="st-stat-datasets">0</strong>
+            <small>fichiers importés</small>
+          </article>
+          <article class="dc-overview-stat">
+            <span class="dc-overview-stat-icon">◷</span>
+            <span class="dc-overview-stat-label">Discussions</span>
+            <strong id="st-stat-conversations">0</strong>
+            <small>analyses conservées</small>
+          </article>
+        </div>
+
+        <div class="dc-overview-main">
+          <div class="dc-overview-primary">
 
         <!-- Reprendre là où vous en étiez -->
         <div id="st-resume-section" hidden>
@@ -315,6 +347,20 @@
           <div id="st-projects-grid" class="st-projects-grid"></div>
         </div>
 
+          </div>
+          <aside class="dc-overview-activity">
+            <div class="dc-overview-activity-head">
+              <div><span class="st-eyebrow">VOTRE TRAVAIL</span><h2>Activité récente</h2></div>
+              <button type="button" class="st-btn st-btn-ghost st-btn-sm" data-go-nav="discussions">Tout voir →</button>
+            </div>
+            <div id="st-home-recent-conversations" class="dc-overview-activity-list" aria-live="polite"></div>
+            <div class="dc-overview-trace-note">
+              <span aria-hidden="true">✓</span>
+              <div><strong>Chaque analyse garde son contexte.</strong><small>Projet, dataset, code et exécutions restent reliés.</small></div>
+            </div>
+          </aside>
+        </div>
+
         <!-- État vide / incitation premier import -->
         <div class="st-empty-dashed" id="st-projects-empty-banner">
           <div class="st-empty-dashed-left">
@@ -331,6 +377,25 @@
             <span>Importer un fichier</span>
           </button>
         </div>
+      </section>
+
+      <section id="st-view-discussions" class="st-view" data-stitch-view="discussions" hidden>
+        <div class="st-page-head">
+          <div class="st-page-head-copy compact">
+            <span class="st-eyebrow st-eyebrow-cyan">HISTORIQUE ORGANISÉ</span>
+            <h1>Discussions</h1>
+            <p>Retrouvez chaque conversation dans son projet, son dataset et sa version.</p>
+          </div>
+          <div class="st-page-head-actions">
+            <button type="button" class="st-btn st-btn-primary" data-go-nav="agent">Ouvrir l’agent</button>
+          </div>
+        </div>
+        <div class="st-discussions-toolbar">
+          <label for="st-discussions-search">Rechercher dans les discussions</label>
+          <input id="st-discussions-search" class="st-input" type="search" placeholder="Titre, projet, dataset ou message…" autocomplete="off">
+          <span id="st-discussions-count" class="st-eyebrow" aria-live="polite"></span>
+        </div>
+        <div id="st-discussions-list" class="st-discussions-list" aria-live="polite"></div>
       </section>
 
       <!-- ================================================================
@@ -427,6 +492,15 @@
 
             <div id="st-import-empty-hint" class="st-card-soft" style="font-size:13px;color:var(--muted)">
               Sélectionnez un fichier pour prévisualiser ses premières colonnes, vérifier les valeurs manquantes et choisir la feuille Excel ou la ligne d’en-tête avant l’import.
+            </div>
+
+            <div class="st-field">
+              <label for="st-import-project-mode">Destination du dataset</label>
+              <select id="st-import-project-mode" class="st-select">
+                <option value="new">Créer un projet dédié à ce dataset</option>
+                <option value="active">Ajouter au projet actif</option>
+              </select>
+              <small id="st-import-project-hint" style="display:block;margin-top:6px;color:var(--muted);line-height:1.45">Par défaut, ce fichier démarre son propre espace. Choisis le projet actif seulement si les datasets font partie du même travail.</small>
             </div>
 
             <div class="st-field">
@@ -888,7 +962,8 @@
                     <option value="">Conversation</option>
                   </select>
                   <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-thread-new-btn" title="Nouvelle conversation">+ Nouveau</button>
-                  <button type="button" class="st-btn st-btn-ghost st-btn-sm v3-icon" id="st-thread-del-btn" title="Supprimer cette conversation" aria-label="Supprimer cette conversation" hidden>×</button>
+                  <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-thread-rename-btn" title="Renommer cette conversation" hidden>Renommer</button>
+                  <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-thread-del-btn" title="Supprimer cette conversation" hidden>Supprimer</button>
                 </div>
                 <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-agent-show-proof-btn" hidden>
                   <span>Afficher la figure</span>
@@ -1039,6 +1114,7 @@
             </div>
             <div class="hex-topbar-right">
               <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-import-charts" title="Importer les graphiques Matplotlib/Seaborn du Workspace"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:5px"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Importer</button>
+              <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-save-all" disabled>Tout est enregistré</button>
               <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-pipe-run-all">▶ Run all</button>
               <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-pipe-refresh" title="Actualiser le carnet">↻</button>
             </div>
@@ -1057,7 +1133,7 @@
                 <div id="hex-df-columns" class="hex-df-columns"></div>
               </div>
               <div class="hex-side-section">
-                <div class="hex-side-title">Cellules <span id="st-pipe-cells-count" class="st-badge st-badge-neutral">0</span></div>
+                <div class="hex-side-title">Fichiers du Carnet <span id="st-pipe-cells-count" class="st-badge st-badge-neutral">0</span></div>
                 <div id="hex-cell-outline" class="hex-cell-outline"></div>
               </div>
             </aside>
@@ -1066,9 +1142,10 @@
               <div id="st-pipe-cells" class="hex-cells"></div>
 
               <div class="hex-add-bar">
-                <span class="hex-add-label">+ Ajouter une cellule</span>
-                <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="python">Code</button>
-                <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="text">Texte</button>
+                <span class="hex-add-label">Nouveau fichier</span>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="python">Python .py</button>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="sql">SQL .sql</button>
+                <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="text">Markdown .md</button>
                 <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="result">Résultat</button>
                 <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-pipe-add-ai"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:5px"><polygon points="12 2 20 6.5 20 17.5 12 22 4 17.5 4 6.5 12 2"/></svg>Cellule IA</button>
               </div>
@@ -1105,12 +1182,20 @@
                   <summary>Rapport assemblé (graphiques &amp; Markdown)</summary>
                   <div class="st-pipe-accordion-body">
                     <div class="st-pipe-btn-group">
-                      <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-pipe-report-btn">Générer le rapport</button>
+                      <button type="button" class="st-btn st-btn-primary st-btn-sm" id="st-pipe-report-btn" disabled>Générer le rapport</button>
                       <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-report-tab-visual" hidden>Aperçu visuel</button>
                       <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-pipe-report-tab-md" hidden>Source Markdown</button>
-                      <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-report-dl-html">Télécharger .html</button>
-                      <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-report-dl-ipynb">Exporter .ipynb</button>
-                      <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-pipe-report-dl">Télécharger .md</button>
+                      <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-report-dl-html" disabled>Télécharger .html</button>
+                      <button type="button" class="st-btn st-btn-secondary st-btn-sm" id="st-pipe-report-dl-ipynb" disabled>Exporter .ipynb</button>
+                      <button type="button" class="st-btn st-btn-ghost st-btn-sm" id="st-pipe-report-dl" disabled>Télécharger .md</button>
+                    </div>
+                    <div id="st-pipe-report-empty" class="st-pipe-empty-box" aria-live="polite">
+                      <strong>Le rapport attend son premier contenu.</strong>
+                      <span>Ajoutez une note ou une cellule de code au Carnet. Le rapport reprendra ensuite les cellules, leurs résultats et les conclusions enregistrées.</span>
+                      <div class="st-pipe-btn-group">
+                        <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="text">+ Ajouter une note</button>
+                        <button type="button" class="st-btn st-btn-secondary st-btn-sm" data-pipe-add="python">+ Ajouter du code</button>
+                      </div>
                     </div>
                     <div id="st-pipe-report-visual" class="hex-report-visual" hidden></div>
                     <pre id="st-pipe-report-pre" class="st-pipe-report-pre" hidden></pre>
@@ -1225,6 +1310,19 @@
           </div>
         </div>
 
+        <details class="report-email-panel">
+          <summary>Envoi e-mail du rapport complet</summary>
+          <div class="report-email-controls">
+            <label for="report-email-recipient">Adresse du destinataire</label>
+            <div class="report-email-send-row">
+              <input id="report-email-recipient" class="st-input" type="email" maxlength="254" autocomplete="email" placeholder="nom@exemple.com">
+              <button id="report-email-send" class="st-btn st-btn-primary" type="button">Envoyer le rapport complet</button>
+            </div>
+            <label class="report-email-auto-label"><input id="report-email-auto" type="checkbox"> Envoyer automatiquement après chaque analyse initiale réussie</label>
+            <p id="report-email-status" class="report-email-status" aria-live="polite">Renseigne un destinataire. Le serveur vérifiera sa configuration au moment de l’envoi.</p>
+          </div>
+        </details>
+
         <article id="report-document" class="st-report-doc">
           <header class="st-report-doc-head">
             <div class="st-report-doc-meta">
@@ -1238,6 +1336,14 @@
           <section>
             <h2 style="font-family:var(--font-body);font-size:16px;font-weight:700;margin-bottom:10px">Indicateurs clés</h2>
             <div id="report-kpis" class="report-kpis"></div>
+          </section>
+
+          <section class="report-auto-section">
+            <div class="report-auto-heading">
+              <div><span class="st-eyebrow">LECTURE AUTOMATIQUE · PROFIL DU DATASET</span><h2>Analyses à retenir</h2></div>
+              <span class="report-auto-badge">Calculées sur la version active</span>
+            </div>
+            <div id="report-auto-insights" class="report-auto-insights" aria-live="polite"></div>
           </section>
 
           <section>
@@ -1323,12 +1429,23 @@
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
               <div>
                 <h2 style="font-family:var(--font-body);font-size:16px;font-weight:700;margin-bottom:2px">Apparence</h2>
-                <p style="margin:0;font-size:13px;color:var(--muted)">Choisissez entre le mode clair papier millimétré et le mode sombre.</p>
+                <p style="margin:0;font-size:13px;color:var(--muted)">Choisissez entre le thème clair et le thème graphite.</p>
               </div>
               <div class="st-theme-switch" role="group" aria-label="Thème de l’interface">
                 <button type="button" id="st-theme-light-btn" aria-pressed="true">Clair</button>
                 <button type="button" id="st-theme-dark-btn" aria-pressed="false">Sombre</button>
               </div>
+            </div>
+          </section>
+
+          <section class="st-card st-session-actions">
+            <div>
+              <h2 style="font-family:var(--font-body);font-size:16px;font-weight:700;margin-bottom:3px">Session</h2>
+              <p style="margin:0;font-size:13px;color:var(--muted)">Démarrez une autre analyse ou fermez votre session.</p>
+            </div>
+            <div class="st-session-actions-buttons">
+              <button id="new-analysis" class="st-btn st-btn-secondary" type="button" hidden>Nouvelle analyse</button>
+              <button id="logout-button" class="st-btn st-btn-ghost" type="button" hidden>Déconnexion</button>
             </div>
           </section>
 
@@ -1427,6 +1544,18 @@
   </div>
 
   <!-- Dialogs -->
+  <dialog id="thread-delete-dialog" class="dc-sheet st-thread-delete-dialog" aria-labelledby="thread-delete-title" aria-describedby="thread-delete-description">
+    <form method="dialog">
+      <span class="st-eyebrow">GESTION DES DISCUSSIONS</span>
+      <h2 id="thread-delete-title">Supprimer cette discussion ?</h2>
+      <p id="thread-delete-description">Les messages de ce fil seront supprimés. Le projet et le dataset resteront intacts.</p>
+      <div class="dialog-actions">
+        <button class="st-btn st-btn-secondary" value="cancel">Annuler</button>
+        <button class="st-btn st-btn-danger" value="delete">Supprimer la discussion</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="project-dialog" class="dc-sheet">
     <form id="project-form">
       <h2>Nouveau projet</h2>

@@ -4,6 +4,7 @@ import csv
 import io
 import re
 from .ocr import configure_tesseract
+from .ocr_layout import table_from_ocr_data
 
 MAX_PAGES = 1_000
 MAX_OCR_PAGES = 20
@@ -25,12 +26,19 @@ def _unique_headers(values):
     return headers
 
 
-def _ocr_page(pdf_doc, page_number: int, language: str) -> str:
+def _ocr_page(pdf_doc, page_number: int, language: str) -> tuple[str, list[list[str]] | None]:
     try:
         import pytesseract
         configure_tesseract()
         bitmap = pdf_doc[page_number - 1].render(scale=2.0)
-        return pytesseract.image_to_string(bitmap.to_pil(), lang=language, timeout=30)
+        image = bitmap.to_pil()
+        try:
+            data = pytesseract.image_to_data(
+                image, lang=language, timeout=30, output_type=pytesseract.Output.DICT,
+            )
+            return pytesseract.image_to_string(image, lang=language, timeout=30), table_from_ocr_data(data)
+        finally:
+            image.close()
     except Exception as exc:
         raise ValueError("Ce PDF scanné nécessite Tesseract installé localement avec les langues française et anglaise.") from exc
 
@@ -51,7 +59,7 @@ def canonicalize_pdf(raw: bytes) -> tuple[list[str], bytes, int, str]:
             raise ValueError("Le PDF ne contient aucune page.")
         if len(document.pages) > MAX_PAGES:
             raise ValueError("Le PDF dépasse la limite de 1 000 pages.")
-        tables, text_rows, ocr_used, ocr_pages = [], [], False, 0
+        tables, text_rows, ocr_used, ocr_table_used, ocr_pages = [], [], False, False, 0
         pdfium_doc = None
         try:
             for page_number, page in enumerate(document.pages, start=1):
@@ -71,11 +79,15 @@ def canonicalize_pdf(raw: bytes) -> tuple[list[str], bytes, int, str]:
                             pdfium_doc = pypdfium2.PdfDocument(raw)
                         except Exception as exc:
                             raise ValueError("Ce PDF scanné nécessite Tesseract et pypdfium2 installés localement.") from exc
-                    ocr_text = _ocr_page(pdfium_doc, page_number, "fra+eng")
+                    ocr_text, ocr_table = _ocr_page(pdfium_doc, page_number, "fra+eng")
                     ocr_pages += 1
                     if len(ocr_text.strip()) > len(page_text.strip()):
                         page_text = ocr_text
                     ocr_used = True
+                    if ocr_table:
+                        tables.append((page_number, ocr_table))
+                        found_valid_table = True
+                        ocr_table_used = True
                 if page_text and not found_valid_table:
                     for line in page_text.splitlines():
                         line = _clean(line)
@@ -117,7 +129,7 @@ def canonicalize_pdf(raw: bytes) -> tuple[list[str], bytes, int, str]:
                     count += 1
                     if count > MAX_ROWS:
                         raise ValueError("Le PDF dépasse la limite d’un million de lignes.")
-            source_kind = "pdf_tables"
+            source_kind = "pdf_ocr" if ocr_table_used else "pdf_tables"
         else:
             if not text_rows:
                 raise ValueError("Aucun texte ni tableau n’a pu être extrait du PDF.")

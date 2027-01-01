@@ -1,4 +1,7 @@
 /* Carnet style Hex : topbar (Projet / Notebook / Agent / Run all), sidebar Sources (df & colonnes), cellules Code/SQL/Texte Markdown exécutable, résultats alignés & Rapport visuel avec graphiques */
+import { notebookReportHasContent } from "./utils/notebook_report_state.js";
+import { notebookSqlResultTable } from "./utils/notebook_outputs.js?v=20270103-notebook-fixes-v1";
+import { notebookFileName, uniqueNotebookFileName } from "./utils/notebook_files.js?v=20270103-notebook-files-v1";
 
 const $ = (id) => document.getElementById(id);
 const ws = () => window.__dcWorkspace;
@@ -6,6 +9,8 @@ const ws = () => window.__dcWorkspace;
 const state = {
   refKey: "",
   cells: [],
+  dirtyCellIds: new Set(),
+  activeCellId: null,
   deps: [],
   plan: null,
   claims: [],
@@ -17,6 +22,7 @@ const state = {
   runningCellId: null,
   runningAll: false,
   lastFocusedTextarea: null,
+  lastFocusedCellType: "python",
   cellErrors: new Map(),
   fixingCellId: null,
   fixProposals: new Map(),
@@ -545,10 +551,11 @@ function renderDataTable(tbl) {
   const wrap = el("div", { class: "hex-df-wrap" });
   const scroller = el("div", { class: "hex-df-scroll" });
   const table = el("table", { class: "hex-df-table" });
+  const showIndex = tbl.show_index !== false;
 
   const thead = el("thead");
   const headRow = el("tr");
-  headRow.append(el("th", { class: "hex-df-idx-head", text: tbl.index_name || "" }));
+  if (showIndex) headRow.append(el("th", { class: "hex-df-idx-head", text: tbl.index_name || "" }));
   const numFlags = Array.isArray(tbl.numeric_cols) ? tbl.numeric_cols : [];
   tbl.columns.forEach((col, ci) => {
     headRow.append(el("th", {
@@ -565,7 +572,7 @@ function renderDataTable(tbl) {
   tbl.rows.forEach((row, ri) => {
     const tr = el("tr");
     const idxLabel = ri < idxVals.length ? idxVals[ri] : ri;
-    tr.append(el("td", { class: "hex-df-idx", text: idxLabel == null ? "" : String(idxLabel) }));
+    if (showIndex) tr.append(el("td", { class: "hex-df-idx", text: idxLabel == null ? "" : String(idxLabel) }));
     (Array.isArray(row) ? row : []).forEach((cellVal, ci) => {
       if (cellVal === null || cellVal === undefined || cellVal === "") {
         tr.append(el("td", { class: `hex-df-null${numFlags[ci] ? " is-num" : ""}`, text: "NaN" }));
@@ -588,7 +595,9 @@ function renderDataTable(tbl) {
   const totalRows = Number.isFinite(tbl.total_rows) ? tbl.total_rows : tbl.rows.length;
   const totalCols = Number.isFinite(tbl.total_cols) ? tbl.total_cols : tbl.columns.length;
   const metaText = tbl.truncated
-    ? `${tbl.rows.length} affichées sur ${totalRows.toLocaleString("fr-FR")} lignes × ${totalCols} colonnes`
+    ? (totalRows > tbl.rows.length
+      ? `${tbl.rows.length} affichées sur au moins ${totalRows.toLocaleString("fr-FR")} lignes · ${totalCols} colonnes`
+      : `${tbl.rows.length} lignes affichées · résultat tronqué · ${totalCols} colonnes`)
     : `${totalRows.toLocaleString("fr-FR")} ligne${totalRows > 1 ? "s" : ""} × ${totalCols} colonne${totalCols > 1 ? "s" : ""}`;
   wrap.append(el("div", { class: "hex-df-meta", text: metaText }));
   return wrap;
@@ -683,7 +692,9 @@ function insertIntoActiveCell(text) {
   }
   const start = ta.selectionStart ?? ta.value.length;
   const end = ta.selectionEnd ?? ta.value.length;
-  const token = `'${text}'`;
+  const token = state.lastFocusedCellType === "sql"
+    ? `"${String(text).replaceAll('"', '""')}"`
+    : `'${String(text).replaceAll("'", "\\'")}'`;
   ta.value = ta.value.slice(0, start) + token + ta.value.slice(end);
   ta.focus();
   ta.selectionStart = ta.selectionEnd = start + token.length;
@@ -700,7 +711,7 @@ function renderHexHeaderAndSidebar() {
   const runAllBtn = $("st-pipe-run-all");
 
   if (runAllBtn) {
-    runAllBtn.disabled = state.runningAll || !state.cells.some((c) => c.cell_type === "python");
+    runAllBtn.disabled = state.runningAll || !state.cells.some((c) => c.cell_type === "python" || c.cell_type === "sql");
     runAllBtn.textContent = state.runningAll ? "Exécution…" : "▶ Run all";
   }
 
@@ -748,24 +759,81 @@ function renderHexHeaderAndSidebar() {
     if (!state.cells.length) {
       outlineHost.append(el("span", { class: "hex-muted", text: "Aucune cellule." }));
     } else {
-      const icons = { python: "<>", sql: "SQL", text: "MD", result: "OUT" };
       for (const cell of state.cells) {
         const isStale = staleSet.has(cell.cell_id);
+        const isDirty = state.dirtyCellIds.has(cell.cell_id);
         outlineHost.append(el("button", {
           type: "button",
-          class: `hex-outline-item${isStale ? " is-stale" : ""}`,
+          class: `hex-outline-item${isStale ? " is-stale" : ""}${state.activeCellId === cell.cell_id ? " is-active" : ""}`,
           onclick: () => {
+            state.activeCellId = cell.cell_id;
+            renderHexHeaderAndSidebar();
             const node = document.querySelector(`[data-hex-cell-id="${cell.cell_id}"]`);
             node?.scrollIntoView({ behavior: "smooth", block: "center" });
+            node?.querySelector(".hex-cell-editor, .hex-cell-title")?.focus({ preventScroll: true });
           },
         }, [
-          el("span", { class: "hex-outline-icon", text: icons[cell.cell_type] || "•" }),
-          el("span", { class: "hex-outline-title", text: cell.title || (cell.cell_type === "python" ? "Code" : cell.cell_type) }),
+          el("span", { class: `hex-file-type is-${cell.cell_type}`, text: cell.cell_type === "python" ? "PY" : cell.cell_type === "sql" ? "SQL" : cell.cell_type === "text" ? "MD" : "OUT" }),
+          el("span", { class: "hex-outline-title", text: notebookFileName(cell) }),
+          isDirty ? el("span", { class: "hex-file-dirty", title: "Modifications non enregistrées", text: "●" }) : null,
           isStale ? el("span", { class: "hex-outline-dot", title: "Obsolète" }) : null,
         ]));
       }
     }
   }
+  const saveAllBtn = $("st-pipe-save-all");
+  if (saveAllBtn) {
+    saveAllBtn.disabled = state.dirtyCellIds.size === 0;
+    saveAllBtn.textContent = state.dirtyCellIds.size ? `Enregistrer tout · ${state.dirtyCellIds.size}` : "Tout est enregistré";
+  }
+}
+
+function markCellDirty(cellId) {
+  state.dirtyCellIds.add(cellId);
+  const card = document.querySelector(`[data-hex-cell-id="${cellId}"]`);
+  const saveButton = card?.querySelector(".hex-cell-save-btn");
+  if (saveButton) saveButton.disabled = false;
+  renderHexHeaderAndSidebar();
+}
+
+async function saveCell(cell, card, { refresh = true } = {}) {
+  const ctx = getContext();
+  if (!ctx || !cell || !card) return false;
+  const titleInput = card.querySelector(".hex-cell-title");
+  const sourceInput = card.querySelector(".hex-cell-editor");
+  try {
+    await ctx.api.updateCell(ctx.ref, cell.cell_id, {
+      title: titleInput?.value.trim() || notebookFileName(cell),
+      source: sourceInput?.value ?? cell.source ?? "",
+      summary: "Enregistré depuis le Carnet",
+    });
+    state.dirtyCellIds.delete(cell.cell_id);
+    if (state.openRevisions.has(cell.cell_id)) {
+      state.revisionsByCell.set(cell.cell_id, await ctx.api.listCellRevisions(ctx.ref, cell.cell_id));
+    }
+    if (refresh) await refreshPipeline();
+    else renderHexHeaderAndSidebar();
+    return true;
+  } catch (err) {
+    setStatus(err?.message || "Erreur lors de l’enregistrement du fichier.", "error");
+    return false;
+  }
+}
+
+async function saveAllFiles() {
+  const pending = [...state.dirtyCellIds];
+  if (!pending.length) return setStatus("Tous les fichiers sont déjà enregistrés.", "neutral");
+  let saved = 0;
+  for (const cellId of pending) {
+    const cell = state.cells.find((item) => item.cell_id === cellId);
+    const card = document.querySelector(`[data-hex-cell-id="${cellId}"]`);
+    if (await saveCell(cell, card, { refresh: false })) saved += 1;
+  }
+  await refreshPipeline();
+  setStatus(saved === pending.length
+    ? `${saved} fichier(s) enregistré(s).`
+    : `${saved} fichier(s) enregistré(s) sur ${pending.length}. Vérifiez les erreurs restantes.`,
+  saved === pending.length ? "ok" : "error");
 }
 
 async function refreshPipeline() {
@@ -780,6 +848,8 @@ async function refreshPipeline() {
   }
   if (ctx.refKey !== state.refKey) {
     state.refKey = ctx.refKey;
+    state.dirtyCellIds.clear();
+    state.activeCellId = null;
     state.openRevisions.clear();
     state.revisionsByCell.clear();
     state.editingTextCells.clear();
@@ -800,6 +870,7 @@ async function refreshPipeline() {
       safeFetch("claims", () => ctx.api.listClaims(ctx.ref)),
     ]);
     state.cells = rCells.ok && Array.isArray(rCells.data) ? rCells.data : [];
+    if (!state.cells.some((cell) => cell.cell_id === state.activeCellId)) state.activeCellId = state.cells[0]?.cell_id || null;
     state.deps = rDeps.ok && Array.isArray(rDeps.data) ? rDeps.data : [];
     state.plan = rPlan.ok ? (rPlan.data || null) : null;
     state.claims = rClaims.ok && Array.isArray(rClaims.data) ? rClaims.data : [];
@@ -892,11 +963,12 @@ async function importActiveChartsIntoCells() {
 
 async function runSingleCell(cell, sourceCode, titleVal, { silent = false } = {}) {
   const ctx = getContext();
-  if (!ctx || !ws()?.runLocalPython) return false;
+  const run = cell.cell_type === "sql" ? ws()?.runLocalSql : ws()?.runLocalPython;
+  if (!ctx || typeof run !== "function") return false;
   state.runningCellId = cell.cell_id;
   renderCellsSection();
   try {
-    const result = await ws().runLocalPython(sourceCode, { timeoutMs: 60_000 });
+    const result = await run(sourceCode, { timeoutMs: 60_000 });
     if (!result || result.status !== "succeeded") {
       const errMsg = result?.error?.message || "Erreur d’exécution du code.";
       state.cellErrors.set(cell.cell_id, { message: errMsg, code: sourceCode });
@@ -909,7 +981,9 @@ async function runSingleCell(cell, sourceCode, titleVal, { silent = false } = {}
     const usable = ws()?.usableChartsFrom?.([result]) || [];
     const firstSvg = usable.find((r) => r?.spec?.figure_svg)?.spec?.figure_svg || "";
     const stdout = typeof result?.results?.output === "string" ? result.results.output : "";
-    const tables = Array.isArray(result?.results?.tables) ? result.results.tables : [];
+    let tables = Array.isArray(result?.results?.tables) ? result.results.tables : [];
+    const sqlTable = cell.cell_type === "sql" ? notebookSqlResultTable(result?.results) : null;
+    if (sqlTable) tables = [sqlTable];
     await ctx.api.updateCell(ctx.ref, cell.cell_id, {
       title: titleVal,
       source: sourceCode,
@@ -919,12 +993,13 @@ async function runSingleCell(cell, sourceCode, titleVal, { silent = false } = {}
         output: stdout,
         tables,
       },
-      summary: "Exécution locale Pyodide",
+      summary: cell.cell_type === "sql" ? "Exécution locale SQL (DuckDB-WASM)" : "Exécution locale Pyodide",
     });
+    state.dirtyCellIds.delete(cell.cell_id);
     if (!silent) {
       const msg = firstSvg
         ? `Graphique généré pour « ${titleVal || "cellule"} ».`
-        : tables.length
+      : tables.length
           ? `Tableau affiché pour « ${titleVal || "cellule"} ».`
           : "Cellule exécutée avec succès.";
       setStatus(msg, "ok");
@@ -1231,8 +1306,8 @@ async function runAllCells() {
   const ctx = getContext();
   if (!ctx) return setStatus("Chargez d’abord un dataset.", "error");
   const orderIds = state.plan?.execution_order || [];
-  const codeCells = state.cells.filter((c) => c.cell_type === "python");
-  if (!codeCells.length) return setStatus("Aucune cellule Code à exécuter.", "neutral");
+  const codeCells = state.cells.filter((c) => c.cell_type === "python" || c.cell_type === "sql");
+  if (!codeCells.length) return setStatus("Aucune cellule Code ou SQL à exécuter.", "neutral");
   const ordered = orderIds.length
     ? [
         ...orderIds.map((id) => codeCells.find((c) => c.cell_id === id)).filter(Boolean),
@@ -1314,6 +1389,8 @@ function renderCellsSection() {
       class: "hex-cell-title",
       value: cell.title || "",
       placeholder: "Titre de la cellule",
+      onfocus: () => { state.activeCellId = cell.cell_id; },
+      oninput: () => markCellDirty(cell.cell_id),
     });
     const sourceInput = el("textarea", {
       class: "hex-cell-editor",
@@ -1323,7 +1400,11 @@ function renderCellsSection() {
         : cell.cell_type === "python"
           ? ""
           : "# Titre\n\nÉcrivez votre analyse en **Markdown**…",
-      onfocus: () => { state.lastFocusedTextarea = sourceInput; },
+      onfocus: () => {
+        state.lastFocusedTextarea = sourceInput;
+        state.lastFocusedCellType = cell.cell_type;
+        state.activeCellId = cell.cell_id;
+      },
     });
     sourceInput.value = cell.source || "";
 
@@ -1391,12 +1472,12 @@ function renderCellsSection() {
       onclick: () => void moveCell(idx, 1),
     });
 
-    const runBtn = cell.cell_type === "python"
+    const runBtn = cell.cell_type === "python" || cell.cell_type === "sql"
       ? el("button", {
           type: "button",
           class: "st-btn st-btn-primary st-btn-sm",
           disabled: isRunning || state.runningAll,
-          text: isRunning ? "Exécution…" : "▶ Exécuter",
+        text: isRunning ? "Exécution…" : "▶ Exécuter",
           onclick: async () => {
             await runSingleCell(cell, sourceInput.value, titleInput.value.trim());
             await refreshPipeline();
@@ -1422,6 +1503,7 @@ function renderCellsSection() {
                   metadata: { ...(cell.metadata || {}), rendered_md: true },
                   summary: "Rendu Markdown",
                 });
+                state.dirtyCellIds.delete(cell.cell_id);
                 state.editingTextCells.delete(cell.cell_id);
                 setStatus(`Markdown rendu pour « ${titleInput.value.trim() || "Texte"} ».`, "ok");
                 await refreshPipeline();
@@ -1434,28 +1516,14 @@ function renderCellsSection() {
 
     const saveBtn = el("button", {
       type: "button",
-      class: "st-btn st-btn-secondary st-btn-sm",
+      class: "st-btn st-btn-secondary st-btn-sm hex-cell-save-btn",
       text: "Enregistrer",
+      disabled: !state.dirtyCellIds.has(cell.cell_id),
       onclick: async () => {
-        const ctx = getContext();
-        if (!ctx) return;
         saveBtn.disabled = true;
-        try {
-          await ctx.api.updateCell(ctx.ref, cell.cell_id, {
-            title: titleInput.value.trim(),
-            source: sourceInput.value,
-            summary: "Modification depuis le Carnet",
-          });
-          setStatus(`Cellule « ${titleInput.value.trim() || typeLabels[cell.cell_type] || cell.cell_type} » enregistrée.`, "ok");
-          if (state.openRevisions.has(cell.cell_id)) {
-            state.revisionsByCell.set(cell.cell_id, await ctx.api.listCellRevisions(ctx.ref, cell.cell_id));
-          }
-          await refreshPipeline();
-        } catch (err) {
-          setStatus(err?.message || "Erreur lors de l’enregistrement.", "error");
-        } finally {
-          saveBtn.disabled = false;
-        }
+        if (await saveCell(cell, document.querySelector(`[data-hex-cell-id="${cell.cell_id}"]`))) {
+          setStatus(`Fichier « ${titleInput.value.trim() || notebookFileName(cell)} » enregistré.`, "ok");
+        } else saveBtn.disabled = false;
       },
     });
 
@@ -1490,6 +1558,8 @@ function renderCellsSection() {
         if (!ctx) return;
         try {
           await ctx.api.deleteCell(ctx.ref, cell.cell_id);
+          state.dirtyCellIds.delete(cell.cell_id);
+          if (state.activeCellId === cell.cell_id) state.activeCellId = null;
           state.openRevisions.delete(cell.cell_id);
           state.editingTextCells.delete(cell.cell_id);
           state.cellErrors.delete(cell.cell_id);
@@ -1603,6 +1673,7 @@ function renderCellsSection() {
       sourceInput.setAttribute("spellcheck", "false");
       sourceInput.setAttribute("autocomplete", "off");
       sourceInput.addEventListener("input", () => {
+        markCellDirty(cell.cell_id);
         autoHeight();
         syncHighlight();
       });
@@ -1639,7 +1710,9 @@ function renderCellsSection() {
     }
     cardChildren.push(outputHost);
 
-    const cellErr = cell.cell_type === "python" ? state.cellErrors.get(cell.cell_id) : null;
+    const cellErr = cell.cell_type === "python" || cell.cell_type === "sql"
+      ? state.cellErrors.get(cell.cell_id)
+      : null;
     if (cellErr) {
       const isFixing = state.fixingCellId === cell.cell_id;
       const fixIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1655,12 +1728,12 @@ function renderCellsSection() {
       fixIcon.style.verticalAlign = "-2px";
       fixIcon.style.marginRight = "5px";
       fixIcon.innerHTML = '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>';
-      const fixBtn = el("button", {
+      const fixBtn = cell.cell_type === "python" ? el("button", {
         type: "button",
         class: "st-btn st-btn-primary st-btn-sm hex-fix-btn",
         disabled: isFixing || isRunning || state.runningAll,
         onclick: () => void fixCellWithAgent(cell, sourceInput.value),
-      }, isFixing ? ["Correction…"] : [fixIcon, document.createTextNode("Corriger avec l’agent")]);
+      }, isFixing ? ["Correction…"] : [fixIcon, document.createTextNode("Corriger avec l’agent")]) : null;
       const dismissErrBtn = el("button", {
         type: "button",
         class: "st-btn st-btn-ghost st-btn-sm",
@@ -1675,8 +1748,8 @@ function renderCellsSection() {
       cardChildren.push(
         el("div", { class: "hex-cell-error" }, [
           el("div", { class: "hex-cell-error-head" }, [
-            el("span", { class: "hex-cell-error-title", text: "Erreur d’exécution Pyodide" }),
-            el("div", { class: "hex-cell-error-actions" }, [fixBtn, dismissErrBtn]),
+            el("span", { class: "hex-cell-error-title", text: cell.cell_type === "sql" ? "Erreur d’exécution SQL" : "Erreur d’exécution Python" }),
+            el("div", { class: "hex-cell-error-actions" }, [fixBtn, dismissErrBtn].filter(Boolean)),
           ]),
           el("pre", { class: "hex-cell-error-msg", text: cellErr.message }),
         ]),
@@ -1875,6 +1948,8 @@ function renderReportPreview() {
   const tabMd = $("st-pipe-report-tab-md");
   if (!pre || !visual) return;
 
+  updateReportAvailability();
+
   if (!state.reportDraft) {
     pre.hidden = true;
     visual.hidden = true;
@@ -2047,6 +2122,17 @@ function renderReportPreview() {
   }
 }
 
+function updateReportAvailability() {
+  const available = notebookReportHasContent(state.cells, state.claims);
+  const emptyState = $("st-pipe-report-empty");
+  if (emptyState) emptyState.hidden = available;
+  for (const id of ["st-pipe-report-btn", "st-pipe-report-dl-html", "st-pipe-report-dl-ipynb", "st-pipe-report-dl"]) {
+    const button = $(id);
+    if (button) button.disabled = !available;
+  }
+  if (!available) state.reportDraft = null;
+}
+
 function buildIpynbObject() {
   const ctx = getContext();
   const info = ctx ? extractDatasetInfo(ctx.state) : { projectName: "Rapport", datasetName: "Dataset", versionId: "" };
@@ -2216,6 +2302,7 @@ function renderPipeline() {
 
 function bindEvents() {
   $("st-pipe-import-charts")?.addEventListener("click", () => void importActiveChartsIntoCells());
+  $("st-pipe-save-all")?.addEventListener("click", () => void saveAllFiles());
   $("st-pipe-run-all")?.addEventListener("click", () => void runAllCells());
   $("st-pipe-refresh")?.addEventListener("click", () => void refreshPipeline());
 
@@ -2236,25 +2323,42 @@ function bindEvents() {
     setStatus("Notebook Jupyter (.ipynb) exporté.", "ok");
   });
 
+  document.addEventListener("keydown", (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
+    const card = event.target?.closest?.("[data-hex-cell-id]")
+      || state.lastFocusedTextarea?.closest?.("[data-hex-cell-id]");
+    if (!card) return;
+    const cell = state.cells.find((item) => item.cell_id === card.getAttribute("data-hex-cell-id"));
+    if (!cell) return;
+    event.preventDefault();
+    void saveCell(cell, card);
+  });
+  window.addEventListener("beforeunload", (event) => {
+    if (!state.dirtyCellIds.size) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+
   document.querySelectorAll("[data-pipe-add]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const ctx = getContext();
       if (!ctx) return setStatus("Chargez d’abord un dataset.", "error");
       const cellType = btn.getAttribute("data-pipe-add");
-      const defaultTitles = { python: "Cellule Code", sql: "Requête SQL", text: "Note Markdown", result: "Résultat clé" };
       const defaultSources = {
         python: "",
-        sql: "SELECT COUNT(*) FROM data",
+        sql: "SELECT * FROM dataset LIMIT 20",
         text: "# Titre\n\nÉcrivez votre analyse en **Markdown**…",
         result: "",
       };
       try {
-        await ctx.api.createCell(ctx.ref, {
+        const fileName = uniqueNotebookFileName(state.cells, cellType);
+        const created = await ctx.api.createCell(ctx.ref, {
           cell_type: cellType,
-          title: defaultTitles[cellType] || "Cellule",
+          title: fileName,
           source: defaultSources[cellType] ?? "",
         });
-        setStatus(`Cellule ${defaultTitles[cellType] || cellType} ajoutée.`, "ok");
+        state.activeCellId = created?.cell_id || null;
+        setStatus(`Fichier « ${fileName} » créé et enregistré.`, "ok");
         await refreshPipeline();
       } catch (err) {
         setStatus(err?.message || "Erreur lors de l’ajout de la cellule.", "error");
@@ -2333,11 +2437,16 @@ function bindEvents() {
       const panel = $("hex-ai-cell-panel");
       if (panel) panel.hidden = true;
       await refreshPipeline();
+      let executionSucceeded = true;
       if (created?.cell_id) {
-        await runSingleCell(created, generatedCode, cellTitle);
+        executionSucceeded = await runSingleCell(created, generatedCode, cellTitle);
         await refreshPipeline();
       }
-      setStatus(res?.summary || "Cellule générée et exécutée.", "ok");
+      if (executionSucceeded) {
+        setStatus(res?.summary || "Cellule générée et exécutée.", "ok");
+      } else {
+        setStatus("La cellule IA a été créée, mais son exécution a échoué. Vérifiez le code et le message d’erreur.", "error");
+      }
     } catch (err) {
       setStatus(err?.message || "Impossible de générer la cellule IA.", "error");
     } finally {
@@ -2368,6 +2477,10 @@ function bindEvents() {
   $("st-pipe-report-btn")?.addEventListener("click", async () => {
     const ctx = getContext();
     if (!ctx) return;
+    if (!notebookReportHasContent(state.cells, state.claims)) {
+      setStatus("Ajoutez une cellule ou une conclusion avant de générer le rapport.", "neutral");
+      return;
+    }
     try {
       state.reportDraft = await ctx.api.getReportDraft(ctx.ref, "json");
       state.reportTab = "visual";

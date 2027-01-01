@@ -20,6 +20,11 @@ export class WorkspaceApiClient {
       ...options, headers, credentials: "same-origin", cache: "no-store",
     });
     if (!response.ok) {
+      if (response.status === 401 && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("dc:auth-required", {
+          detail: { message: "La session a expiré. Reconnecte-toi pour reprendre l’analyse." },
+        }));
+      }
       let message = `Erreur API HTTP ${response.status}.`;
       try {
         const body = await response.json();
@@ -39,6 +44,10 @@ export class WorkspaceApiClient {
 
   async listProjects() {
     return (await (await this.request("/api/projects")).json()).projects;
+  }
+
+  async listConversations() {
+    return (await (await this.request("/api/conversations")).json()).conversations || [];
   }
 
   async createProject(name) {
@@ -350,6 +359,13 @@ export class WorkspaceApiClient {
     const qs = `?format=${encodeURIComponent(format)}`;
     const res = await this.request(`${this._cellsBase(ref)}/report-draft${qs}`);
     return format === "markdown" ? res.text() : res.json();
+  }
+
+  async sendReportEmail(ref, payload) {
+    return (await (await this.request(`${this._cellsBase(ref)}/report-email`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })).json());
   }
 
   async listClaims(ref) {

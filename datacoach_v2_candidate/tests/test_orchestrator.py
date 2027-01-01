@@ -7,7 +7,7 @@ import unittest
 from backend.agent.capabilities import CapabilitySet
 from backend.agent.memory import AnalyticMemory
 from backend.agent.model_gateway import ModelTurn
-from backend.agent.orchestrator import Orchestrator
+from backend.agent.orchestrator import Orchestrator, _execution_retry_guidance
 from backend.data.contracts import DatasetRef
 
 
@@ -127,7 +127,28 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         response = await orchestrator.run("Quelle est la moyenne ?")
 
         self.assertEqual(response.status, "needs_review")
-        self.assertTrue(any("ne figurent pas" in warning for warning in response.warnings))
+        self.assertNotIn("16", response.answer)
+        self.assertTrue(any("affirmation chiffrée" in warning for warning in response.warnings))
+
+    async def test_unsupported_causal_sentence_is_removed_from_final_answer(self):
+        def execute(request):
+            return execution_result(request.code, results={"mean": 15})
+
+        gateway = SequenceGateway([
+            tool_turn("result = {'mean': 15}"),
+            ModelTurn("La moyenne est de 15. Cette hausse est causée par la sécheresse.", [], "test-model", {}),
+        ])
+        orchestrator = Orchestrator(
+            gateway, CapabilitySet(REF, lambda _request: {}, execute),
+            AnalyticMemory(project_id="p1", dataset_id="d1", version_id="v1"),
+        )
+
+        response = await orchestrator.run("Quelle est la moyenne et pourquoi ?")
+
+        self.assertEqual(response.status, "needs_review")
+        self.assertIn("La moyenne est de 15.", response.answer)
+        self.assertNotIn("causée par la sécheresse", response.answer)
+        self.assertTrue(any("causale" in warning for warning in response.warnings))
 
     async def test_model_gets_execution_error_then_can_retry_with_corrected_code(self):
         attempts = []
@@ -156,6 +177,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("corrigée" in warning for warning in response.warnings))
         self.assertEqual(response.evidence[-1]["status"], "succeeded")
         self.assertIn("KeyError: date", gateway.messages[1][-1]["content"])
+        self.assertIn("interpréteur neuf", gateway.messages[1][-1]["content"])
 
     async def test_two_consecutive_execution_failures_stop_the_retry_loop(self):
         attempts = []
@@ -180,6 +202,18 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(attempts), 2)
         self.assertEqual(response.status, "needs_review")
         self.assertIn("après deux tentatives", response.answer)
+
+    def test_retry_guidance_targets_dataframe_slices_and_sql_statement_errors(self):
+        slice_hint = _execution_retry_guidance("python", "KeyError: slice(None, 8, None)")
+        sql_hint = _execution_retry_guidance("sql", "Une seule requête SELECT ou WITH est autorisée.")
+        self.assertIn("frame.iloc", slice_hint)
+        self.assertIn("une seule instruction", sql_hint)
+        self.assertIn("Python", sql_hint)
+
+    def test_retry_guidance_explains_fresh_python_scope_for_name_errors(self):
+        hint = _execution_retry_guidance("python", "NameError: name 'sub' is not defined")
+        self.assertIn("interpréteur neuf", hint)
+        self.assertIn("bloc complet", hint)
 
 
 if __name__ == "__main__":

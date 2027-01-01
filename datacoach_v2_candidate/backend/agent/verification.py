@@ -134,6 +134,46 @@ def numeric_claims_supported(answer: str, evidence: list[dict[str, Any]]) -> boo
     return True
 
 
+_CAUSAL_CLAIM = re.compile(
+    r"\b(?:cause(?:s|d)?|caus(?:e|es|ed|al|ale|aux|ales|é|ée|és|ées)|"
+    r"provoqu(?:e|ent|é|ée|és|ées)|entra(?:î|i)ne(?:nt|d|s)?|"
+    r"explique(?:nt|d|s)?|résult(?:e|ent|at|ats) de|"
+    r"(?:à cause de|en raison de|dû à|due to|because of)|"
+    r"caused by|leads? to|results? in|drives?)\b",
+    re.IGNORECASE,
+)
+_CAUSAL_CAVEAT = re.compile(
+    r"\b(?:ne\s+permet(?:tent)?\s+pas\s+de\s+(?:conclure|démontrer|prouver|déterminer)"
+    r"|(?:pas|aucune?)\s+(?:de\s+)?(?:conclusion|preuve)\s+causal|"
+    r"(?:no|not)\s+(?:causal\s+)?(?:conclusion|evidence|proof)|"
+    r"cannot\s+(?:establish|prove|show)\s+(?:a\s+)?caus)",
+    re.IGNORECASE,
+)
+
+
+def sanitize_answer(answer: str, evidence: list[dict[str, Any]]) -> tuple[str, list[str]]:
+    """Retire les phrases contenant des chiffres non prouvés ou une causalité affirmée."""
+    if not answer.strip():
+        return answer, []
+    pieces = re.split(r"(?<=[.!?;])\s+|\n+", answer.strip())
+    kept: list[str] = []
+    reasons: set[str] = set()
+    for piece in pieces:
+        candidate = piece.strip()
+        if not candidate:
+            continue
+        if _CAUSAL_CLAIM.search(candidate) and not _CAUSAL_CAVEAT.search(candidate):
+            reasons.add("causal")
+            continue
+        if _answer_claims(candidate) and not numeric_claims_supported(candidate, evidence):
+            reasons.add("numeric")
+            continue
+        kept.append(candidate)
+    if reasons and not kept:
+        kept.append("Je ne peux pas confirmer cette affirmation à partir des preuves d’exécution disponibles.")
+    return "\n".join(kept), sorted(reasons)
+
+
 def validate_execution(result: ExecutionResult, expected_ref: DatasetRef) -> ExecutionResult:
     if result.ref != expected_ref:
         raise ValueError("La preuve d’exécution appartient à une autre version du dataset.")

@@ -89,6 +89,7 @@ export function buildStandaloneReportHtml({
   scope = "",
   exportedAt = new Date().toLocaleString("fr-FR"),
   kpis = [],
+  automaticInsights = [],
   chartSvgs = [],
   summaryText = "",
   warnings = [],
@@ -112,6 +113,19 @@ export function buildStandaloneReportHtml({
       ${item.caption ? `<figcaption>${esc(item.caption)}</figcaption>` : ""}
     </figure>`;
   }).join("");
+
+  const conclusionsHtml = automaticInsights.length
+    ? `<ol class="conclusions-list">${automaticInsights.slice(0, 6).map((insight) => `
+        <li><strong>${esc(insight.title || "Constat")}</strong> ${esc(insight.fact || insight.text || "")}</li>`).join("")}</ol>`
+    : `<p class="muted">Le profil ne contient pas encore assez d’éléments pour établir des constats automatiques.</p>`;
+  const insightsHtml = automaticInsights.map((insight, index) => `
+    <article class="finding">
+      <div class="finding-heading"><span>Analyse ${index + 1} · ${esc(insight.kind || "Analyse automatique")}</span><h3>${esc(insight.title || "Constat")}</h3></div>
+      <section><h4>Fait mesuré</h4><p>${esc(insight.fact || insight.text || "")}</p></section>
+      <section><h4>Explication possible · hypothèse</h4><p>${esc(insight.hypothesis || "Aucune explication causale n’a été testée.")}</p></section>
+      <section><h4>Ce qu’il faut en retenir</h4><p>${esc(insight.takeaway || "Interpréter ce constat avec les limites de la méthode.")}</p></section>
+      <div class="certainty-line"><strong>Niveau de certitude</strong><span>${esc(insight.certainty || "Constat descriptif; aucune causalité établie.")}</span></div>
+    </article>`).join("");
 
   const warningsHtml = warnings.length
     ? `<ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`
@@ -190,6 +204,21 @@ export function buildStandaloneReportHtml({
     .chart { margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); break-inside: avoid; }
     .chart svg { display: block; width: 100%; height: auto; }
     .chart figcaption { margin-top: 6px; font-family: ui-monospace, Consolas, monospace; font-size: 11px; color: var(--muted); }
+    .conclusions { margin: 0 0 23px; padding: 16px 19px; border: 1px solid var(--line); border-radius: 9px; background: #F4F7FA; }
+    .conclusions h2 { color: #1E3A5F; }
+    .conclusions-list { margin: 0; padding-left: 20px; color: var(--ink); font-size: 13px; }
+    .conclusions-list li { margin: 6px 0; padding-left: 3px; }
+    .findings { display: grid; gap: 13px; margin: 0 0 24px; }
+    .finding { padding: 16px 19px; border: 1px solid var(--line); border-left: 3px solid var(--cyan); border-radius: 9px; background: var(--surface); break-inside: avoid; }
+    .finding-heading { margin-bottom: 12px; }
+    .finding-heading span { color: var(--cyan); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+    .finding-heading h3 { margin: 4px 0 0; color: #1E3A5F; font-size: 16px; }
+    .finding section { margin-top: 9px; }
+    .finding h4 { margin: 0 0 3px; color: #1E3A5F; font-size: 11.5px; }
+    .finding p { margin: 0; color: var(--ink); font-size: 12.5px; }
+    .certainty-line { display: flex; flex-wrap: wrap; gap: 5px 8px; margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--line); color: var(--muted); font-size: 10.5px; }
+    .certainty-line strong { color: var(--cyan); }
+    .certainty-table { margin: 0 0 22px; }
     .dc-chart__title { fill: var(--ink); font-size: 16px; font-weight: 700; }
     .dc-chart__axis { stroke: var(--outline); stroke-width: 1.2; }
     .dc-chart__grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 3; }
@@ -233,8 +262,19 @@ export function buildStandaloneReportHtml({
       ${sha256 ? `<div class="fingerprint">SHA-256 dataset : ${esc(sha256)}</div>` : ""}
     </header>
 
+    <section class="conclusions"><h2>Conclusions principales</h2>${conclusionsHtml}</section>
     ${kpiCards ? `<section><h2>Indicateurs clés</h2><div class="kpis">${kpiCards}</div></section>` : ""}
+    ${insightsHtml ? `<section><h2>Analyses détaillées</h2><div class="findings">${insightsHtml}</div></section>` : ""}
     ${chartsHtml ? `<section><h2>Visualisations</h2><div class="charts">${chartsHtml}</div></section>` : ""}
+
+    <section class="certainty-table">
+      <h2>Niveau de certitude</h2>
+      <table><thead><tr><th>Statut</th><th>Éléments</th></tr></thead><tbody>
+        <tr><td><strong>Faits mesurés</strong></td><td>Valeurs, effectifs et graphiques calculés sur la version active du dataset.</td></tr>
+        <tr><td><strong>Hypothèses</strong></td><td>Explications possibles présentées comme pistes; elles ne sont pas démontrées par ces statistiques descriptives.</td></tr>
+        <tr><td><strong>Inconnu</strong></td><td>Causes, représentativité et éléments externes non fournis ou non testés.</td></tr>
+      </tbody></table>
+    </section>
 
     <div class="two-col">
       <div class="card" style="margin-bottom:0">

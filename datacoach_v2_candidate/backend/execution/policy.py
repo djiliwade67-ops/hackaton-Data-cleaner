@@ -30,7 +30,10 @@ def validate_request(request: ExecuteRequest, limits: ResourceLimits):
     if request.language == "sql":
         sql = re.sub(r"--[^\n]*|/\*.*?\*/", " ", code, flags=re.S).strip()
         if ";" in sql.rstrip(";") or not re.match(r"(?is)^(select|with)\b", sql):
-            raise ExecutionDenied("Une seule requête SELECT ou WITH est autorisée.")
+            raise ExecutionDenied(
+                "Une seule requête SELECT ou WITH est autorisée. Regroupe les étapes dans des CTE; "
+                "pour une analyse en plusieurs étapes ou un graphique, utilise Python."
+            )
         if re.search(r"(?i)\b(attach|detach|install|load|copy|export|import|pragma|call|create|alter|drop|delete|insert|update|httpfs)\b", sql):
             raise ExecutionDenied("Instruction SQL non autorisée.")
     return code

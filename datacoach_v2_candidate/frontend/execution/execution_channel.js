@@ -26,7 +26,7 @@ export class BrowserExecutionClient {
     this.transport.removeEventListener("message", this.onMessage);
   }
 
-  async runLocalAnalysis({ ref, code, parameters = {}, filters = [], timeoutMs = 60_000 }) {
+  async datasetCsvFor(ref) {
     if (!ref || !["project_id", "dataset_id", "version_id"].every((key) =>
       typeof ref[key] === "string" && ref[key].length > 0)) {
       throw new TypeError("La référence du dataset est requise.");
@@ -40,7 +40,17 @@ export class BrowserExecutionClient {
     let csvText;
     try { csvText = await csvPromise; }
     catch (failure) { this.datasetCsvCache.delete(refKey); throw failure; }
+    return csvText;
+  }
+
+  async runLocalAnalysis({ ref, code, parameters = {}, filters = [], timeoutMs = 60_000 }) {
+    const csvText = await this.datasetCsvFor(ref);
     return this.runner.run({ ref, language: "python", code, csvText, parameters, filters, timeoutMs });
+  }
+
+  async runLocalSql({ ref, code, parameters = {}, filters = [], timeoutMs = 60_000 }) {
+    const csvText = await this.datasetCsvFor(ref);
+    return this.sqlRunner.run({ ref, language: "sql", code, csvText, parameters, filters, timeoutMs });
   }
 
   async onMessage(event) {

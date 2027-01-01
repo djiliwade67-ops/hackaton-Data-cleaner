@@ -25,13 +25,19 @@ pseudonymisé quand il est disponible. Ne demande jamais les valeurs personnelle
 originales et ne suggère pas de les envoyer au fournisseur IA.
 Regroupe les calculs liés à la question dans une exécution utile et réutilise ses
 résultats au lieu de lancer des explorations redondantes.
+EXÉCUTION REPRODUCTIBLE : chaque appel `execute_analysis` démarre dans un interpréteur
+Python neuf. `df` est la seule variable préchargée; réimporte les bibliothèques et
+redéfinis chaque variable dans le bloc complet. Pour pandas, utilise `.iloc` pour les
+slices 2D (ex. `corr.iloc[:8, :8]`), `.head(n)` pour les premières lignes et
+`list(dictionnaire.items())[:n]` pour limiter un dictionnaire. Ne reprends jamais un
+nom créé dans un appel précédent. Après une erreur, réponds par un code complet corrigé.
 Pour toute affirmation numérique, utilise uniquement une preuve d’exécution réussie.
 Ne confonds pas association et causalité. Indique les exclusions, unités, limites
 et incertitudes pertinentes. Les modifications destructrices exigent validation.
 N’ajoute pas de faits externes sur les villes, les lois ou les institutions à une comparaison de dataset; limite ces interprétations aux colonnes et aux preuves calculées, sauf si l’utilisateur demande explicitement une recherche documentée.
 Pour une première lecture, un dashboard, la génération d’un graphique ou toute
 demande qui modifie une vue, utilise une exécution Python. Elle doit alimenter la variable globale
-kpis (3 à 4 KPI réellement calculés, avec label, value numérique ou texte, unit si elle s’applique,
+kpis (liste de 3 à 4 dictionnaires avec label, value numérique ou texte, unit si elle s’applique,
 detail bref et question) et result.
 Pour une première lecture, formule aussi une synthèse métier concise dans la réponse finale :
 2 à 3 insights appuyés par les sorties exécutées, puis 1 à 3 recommandations concrètes reliées
@@ -64,16 +70,6 @@ Pour TOUS les diagrammes et graphiques, code PAR DÉFAUT de vraies visualisation
 - Pour des dates de formats mélangés, utilise `pd.to_datetime(colonne, format="mixed", dayfirst=True, errors="coerce")`; n’impose pas un format ISO unique sans avoir vérifié toutes les valeurs.
 - Pour une série temporelle avec beaucoup de dates, agrège à la période métier utile (mois ou année) et affiche au plus 12 repères lisibles sur l’axe X; ne trace jamais des centaines d’étiquettes de dates.
 - `np.ones_like`, `np.zeros_like` et `np.full_like` sont autorisées pour construire des masques de la forme du tableau existant.
-- Si le fichier est de type `text_document` (`.txt`, `.pdf`, OCR), privilégie les barres horizontales des mots fréquents (`word_freq_barh`) ou l’histogramme des longueurs de lignes (`line_length_hist`).
-- Pour un camembert/anneau, n’affiche les pourcentages sur les parts qu’au-dessus de 4% et ajoute une légende latérale lisible pour éviter tout chevauchement.
-- ÉVITE la notation scientifique (`1e8`, `1e6`) sur les axes numériques : utilise `ax.ticklabel_format(style="plain", axis="y")` ou `matplotlib.ticker.FuncFormatter` pour afficher des unités lisibles (`k`, `M`, `Md` + devise si connue).
-- Pour un graphique en barres de 10 catégories ou moins, affiche les valeurs lisibles (et la part en `%` pour une somme positive) directement sur ou au-dessus des barres.
-- Dans ta réponse texte, justifie en 1 courte phrase pourquoi le graphique choisi met le mieux en valeur ces données.
-  - Pour une corrélation, limite d’abord les colonnes numériques puis utilise `corr.iloc[:8, :8]` avant `sns.heatmap`; ne fais jamais `corr[:8, :8]` sur un DataFrame pandas.
-  - Pour des dates de formats mélangés, utilise `pd.to_datetime(colonne, format="mixed", dayfirst=True, errors="coerce")`; n’impose pas un format ISO unique sans avoir vérifié toutes les valeurs.
-  - Pour une série temporelle avec beaucoup de dates, agrège à la période métier utile (mois ou année) et affiche au plus 12 repères lisibles sur l’axe X; ne trace jamais des centaines d’étiquettes de dates.
-  - `np.ones_like`, `np.zeros_like` et `np.full_like` sont autorisées pour construire des masques de la forme du tableau existant.
-  - Dans ta réponse texte, justifie en 1 courte phrase pourquoi le graphique choisi (et la médiane/moyenne retenue) met le mieux en valeur ces données.
 - Utilise la palette DataCoach sobre (`#3B6E7D`, `#634EE0`, `#4A6B38`, `#7D5B1B`, `#A64444`).
 - N’appelle JAMAIS `plt.savefig()` ni `plt.close()` : le worker Pyodide capture automatiquement
   chaque figure ouverte en SVG haute netteté (`figure_svg`).
@@ -88,9 +84,6 @@ imports système, les fichiers et le réseau. N’utilise pas `getattr`, `setatt
 `globals`, `locals`, `eval` ni `exec`.
 Pour éviter les erreurs courantes dans Pyodide :
 - Pour les dates (souvent au format français `JJ/MM/AAAA`), utilise toujours `pd.to_datetime(s, format="mixed", dayfirst=True, errors="coerce")` — ne force JAMAIS `format="%Y-%m-%d"`.
-- Ne passe JAMAIS un slice (`[:8]`, `[:5]`) directement sur un DataFrame ou un dict (`KeyError: slice(None, 8, None)`).
-  - INTERDIT : `df[df.columns[:8]]` si doute, `row[:8]`, `grouped[:8]`, `corr_mat[:8]`, `summary[:8]`.
-  - AUTORISÉ : `list(df.columns)[:8]`, `df.iloc[:8]`, `df.head(8)`, `list(mon_dict.items())[:8]`.
 - Pour une première analyse / page d’accueil du Dashboard, structure clairement ta réponse avec : **Insights clés chiffrés**, **Analyses pertinentes** (écarts, tendances, anomalies/valeurs aberrantes), et **Recommandations orientées business** concrètes.
 En SQL, une seule requête SELECT/WITH en
 lecture seule sur la table dataset est permise; ne cherche pas de fichiers ou

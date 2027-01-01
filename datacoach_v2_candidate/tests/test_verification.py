@@ -1,6 +1,6 @@
 import unittest
 
-from backend.agent.verification import numeric_claims_supported
+from backend.agent.verification import numeric_claims_supported, sanitize_answer
 
 
 class NumericClaimVerificationTests(unittest.TestCase):
@@ -43,6 +43,25 @@ class NumericClaimVerificationTests(unittest.TestCase):
     def test_percentage_claim_still_requires_matching_evidence(self):
         evidence = [{"status": "succeeded", "results": {"share": 0.24}}]
         self.assertFalse(numeric_claims_supported("La part est de 25 %.", evidence))
+
+    def test_sanitizer_removes_unsupported_number_but_keeps_supported_sentence(self):
+        evidence = [{"status": "succeeded", "results": {"total": 42}}]
+        answer, reasons = sanitize_answer("Le total est de 42. Le revenu est de 43 euros.", evidence)
+        self.assertEqual(answer, "Le total est de 42.")
+        self.assertEqual(reasons, ["numeric"])
+
+    def test_sanitizer_removes_numeric_claim_when_there_is_no_execution_evidence(self):
+        answer, reasons = sanitize_answer("Le total est de 42.", [])
+        self.assertNotIn("42", answer)
+        self.assertEqual(reasons, ["numeric"])
+
+    def test_sanitizer_removes_causal_claim_but_keeps_causality_caveat(self):
+        answer, reasons = sanitize_answer(
+            "La hausse des prix provoque une baisse des achats. Ces données ne permettent pas de conclure à la cause.",
+            [],
+        )
+        self.assertEqual(answer, "Ces données ne permettent pas de conclure à la cause.")
+        self.assertEqual(reasons, ["causal"])
 
 
 if __name__ == "__main__":

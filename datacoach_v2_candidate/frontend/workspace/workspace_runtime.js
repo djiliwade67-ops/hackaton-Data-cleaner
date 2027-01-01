@@ -1,5 +1,5 @@
 /** Assemble le canal API et les runners navigateur sans clés fournisseur. */
-import { BrowserExecutionClient } from "../execution/execution_channel.js?v=20261224-4";
+import { BrowserExecutionClient } from "../execution/execution_channel.js?v=20270103-notebook-fixes-v1";
 import { DuckDbWasmSessionFactory } from "../execution/duckdb_wasm_session.js?v=20261224-2";
 import { PyodideRunner } from "../execution/pyodide_runner.js?v=20261229-agentfix";
 import { SqlRunner } from "../execution/sql_runner.js?v=20261224-3";
